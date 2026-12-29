@@ -39,7 +39,7 @@ async function spawnHostProcess(opts: {
       opts.dataDir,
       "--port",
       String(opts.port ?? 0),
-      "--model-base-url",
+      "--allow-synthetic-fake-model", "--model-base-url",
       opts.modelBaseUrl,
       "--smtp-host",
       opts.smtpHost,
@@ -165,7 +165,11 @@ function scanFilesForSecrets(filePaths: string[], secretMarkers: string[]): Arra
   return hits;
 }
 
-export async function runEffectRecovery(opts?: { dataDir?: string; evidenceDir?: string }) {
+export async function runEffectRecovery(opts?: {
+  dataDir?: string;
+  evidenceDir?: string;
+  inspectRecovered?: (url: string, token: string, proposalId: string, effectId: string) => Promise<void>;
+}) {
   const runId = `external-effect-recovery_${randomUUID().slice(0, 8)}`;
   const rootDir = path.resolve(opts?.dataDir ?? `.tmp-external-effect-recovery-${Date.now()}`);
   const hostDataDir = path.join(rootDir, "host-data");
@@ -221,12 +225,12 @@ export async function runEffectRecovery(opts?: { dataDir?: string; evidenceDir?:
     });
     logStep("host1_started", { pid: host1.pid, baseUrl: host1.baseUrl, runtimeEpoch: host1.runtimeEpoch });
 
-    // Verify View 1 HTML is served on /
-    const view1HtmlResp = await fetch(`${host1.baseUrl}/`);
-    assert.equal(view1HtmlResp.status, 200);
-    const view1Html = await view1HtmlResp.text();
-    assert.ok(view1Html.includes("AegisPi v2 · 视图①"), "View 1 page must be served");
-    assert.ok(!view1Html.includes("cdn.tailwindcss.com"), "View 1 must not load external Tailwind CDN");
+    const page = await fetch(host1.baseUrl + "/");
+    assert.equal(page.status, 200);
+    assert.match(page.headers.get("content-security-policy") ?? "", /(?:^|; )script-src 'self';/);
+    const html = await page.text();
+    assert.match(html, /<script type="module"[^>]+src="\/assets\//);
+    assert.ok(!html.includes("cdn.tailwindcss.com"));
 
     const cookie1 = await login(host1.baseUrl, consoleToken);
 
@@ -250,7 +254,7 @@ export async function runEffectRecovery(opts?: { dataDir?: string; evidenceDir?:
     });
     assert.equal(chatRes.status, 200);
 
-    // Wait until View 1 snapshot shows the PENDING approval card (G3: snapshot must NOT expose plaintext nonce!)
+    // Wait until console snapshot shows the PENDING approval card (G3: snapshot must NOT expose plaintext nonce!)
     let pendingCard: {
       proposalId: string;
       approvalId: string;
@@ -291,7 +295,7 @@ export async function runEffectRecovery(opts?: { dataDir?: string; evidenceDir?:
       }
       await new Promise((r) => setTimeout(r, 50));
     }
-    assert.ok(pendingCard, "W1-B: pending approval card must appear in View 1 snapshot");
+    assert.ok(pendingCard, "W1-B: pending approval card must appear in console snapshot");
     assert.equal(pendingCard.nonce, undefined, "W1-B/G3: snapshot must NOT contain plaintext nonce");
 
     // G3: Fetch single-use approval challenge via dedicated authorized endpoint
@@ -306,7 +310,7 @@ export async function runEffectRecovery(opts?: { dataDir?: string; evidenceDir?:
     assert.ok(chBody.nonce && chBody.nonce.length > 8);
     const approvalNonce = chBody.nonce;
 
-    logStep("proposal_pending_in_view1", {
+    logStep("proposal_pending_in_console", {
       proposalId: pendingCard.proposalId,
       approvalId: pendingCard.approvalId,
       revision: pendingCard.revision,
@@ -316,7 +320,7 @@ export async function runEffectRecovery(opts?: { dataDir?: string; evidenceDir?:
       uiStatusLabel: pendingCard.uiStatusLabel,
     });
 
-    // 3. Approve from View 1 endpoint (POST /api/approvals/decide)
+    // 3. Approve from console endpoint (POST /api/approvals/decide)
     const decisionKey = `dk_${runId}_approve`;
     const decideRes = await fetch(`${host1.baseUrl}/api/approvals/decide`, {
       method: "POST",
@@ -404,7 +408,7 @@ export async function runEffectRecovery(opts?: { dataDir?: string; evidenceDir?:
     // Wait briefly to confirm recovery scheduling settles with ZERO resends
     await new Promise((r) => setTimeout(r, 400));
 
-    // 8. Repeated wakeup (BOTH HTTP decide replay AND real SDK signal re-delivery!) & View 1 refresh on Host #2
+    // 8. Repeated wakeup (BOTH HTTP decide replay AND real SDK signal re-delivery!) & console refresh on Host #2
     const cookie2 = await login(host2.baseUrl, consoleToken);
     const replayDecide = await fetch(`${host2.baseUrl}/api/approvals/decide`, {
       method: "POST",
@@ -476,13 +480,13 @@ export async function runEffectRecovery(opts?: { dataDir?: string; evidenceDir?:
     assert.ok(card2 && card2.effect);
     assert.equal(card2.effect.effectId, effectId);
     assert.equal(card2.effect.state, "UNKNOWN");
-    assert.equal(card2.uiStatusLabel, "结果待核对", "W1-B: View 1 must display 结果待核对 after restart #1");
+    assert.equal(card2.uiStatusLabel, "结果待核对", "W1-B: console must display 结果待核对 after restart #1");
 
     const smtpStatsAfterHost2 = await fakeSmtp.stats();
     assert.equal(smtpStatsAfterHost2.totalReceived, 1, "W1-B: fake SMTP totalReceived must still be 1 after restart #1");
     logStep("host2_refreshed_and_verified", {
       smtpTotalReceived: smtpStatsAfterHost2.totalReceived,
-      view1Label: card2.uiStatusLabel,
+      consoleLabel: card2.uiStatusLabel,
       effectState: card2.effect.state,
       duplicateSdkWakeup: {
         sdkResult: sdkWakeBody.sdkResult,
@@ -520,8 +524,9 @@ export async function runEffectRecovery(opts?: { dataDir?: string; evidenceDir?:
     const card3 = snap3.proposals.find((p) => p.proposalId === pendingCard!.proposalId);
     assert.ok(card3 && card3.effect);
     assert.equal(card3.effect.state, "UNKNOWN");
-    assert.equal(card3.uiStatusLabel, "结果待核对", "W1-B: View 1 must still display 结果待核对 after restart #2");
+    assert.equal(card3.uiStatusLabel, "结果待核对", "W1-B: console must still display 结果待核对 after restart #2");
 
+    await opts?.inspectRecovered?.(host3.baseUrl, consoleToken, pendingCard.proposalId, effectId);
     const finalGov = readGovEffectState(govDbPath, effectId);
     assert.equal(finalGov.effect?.["state"], "UNKNOWN");
     assert.equal(finalGov.claimCount, 1, "W1-B: successful claim count MUST remain exactly 1");
@@ -548,7 +553,7 @@ export async function runEffectRecovery(opts?: { dataDir?: string; evidenceDir?:
       claimCount: finalGov.claimCount,
       approvalCount: finalGov.approvalCount,
       smtpTotalReceived: finalSmtpStats.totalReceived,
-      view1Label: card3.uiStatusLabel,
+      consoleLabel: card3.uiStatusLabel,
       secretLeaksCount: secretLeaks.length,
     });
 
@@ -585,7 +590,7 @@ export async function runEffectRecovery(opts?: { dataDir?: string; evidenceDir?:
           replySent: r.replySent,
         })),
       },
-      finalView1Evidence: {
+      finalConsoleEvidence: {
         conversationId,
         proposalId: card3.proposalId,
         effectId: card3.effect.effectId,

@@ -1,3 +1,6 @@
+import { disclosureRoute } from "../support/disclosure-route.ts";
+import { firstTokenMs } from "../performance/verdict.ts";
+import { ensureScope } from "../../src/governance/approvals.ts";
 import { chooseField } from "../support/select-field.ts";
 import { killProcessForce } from "../fakes/platform-helpers.ts";
 import assert from "node:assert/strict";
@@ -8,11 +11,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { upsertMemoryNote } from "../../src/capabilities/memory/store.ts";
-import { ensureScope } from "../../src/governance/approvals.ts";
 import { openGovernanceDb } from "../../src/governance/db.ts";
 import { approveMcpToolDefinition, pinMcpServerBinary, sha256File } from "../../src/governance/mcp-pin.ts";
 import { grantModelDisclosure, grantSourceRead } from "../../src/governance/policy.ts";
-import { ensureActiveEpochAndManifest } from "../../src/governance/recovery.ts";
 import {
   LOCKED_NODE_EXE,
   startFakeImapServer,
@@ -26,7 +27,7 @@ import {
   type HeadlessBrowserHandle,
 } from "../support/cli-helpers.ts";
 
-interface SpawnedStage2Host {
+interface SpawnedConsoleHost {
   pid: number;
   baseUrl: string;
   port: number;
@@ -35,7 +36,7 @@ interface SpawnedStage2Host {
   stop: () => Promise<void>;
 }
 
-async function spawnStage2Host(opts: {
+async function spawnConsoleHost(opts: {
   dataDir: string;
   modelBaseUrl?: string;
   smtpHost?: string;
@@ -44,7 +45,7 @@ async function spawnStage2Host(opts: {
   connectorsConfigPath?: string;
   taskLimitMu?: number;
   env: Record<string, string>;
-}): Promise<SpawnedStage2Host> {
+}): Promise<SpawnedConsoleHost> {
   const env = { ...process.env };
   for (const key of Object.keys(env)) {
     if (key.startsWith("AEGISPI_")) delete env[key];
@@ -53,10 +54,6 @@ async function spawnStage2Host(opts: {
     LOCKED_NODE_EXE,
     [
       path.resolve("src/index.ts"),
-      "--stage",
-      "2",
-      "--ui-mode",
-      "stage2",
       "--data-dir",
       opts.dataDir,
       "--port",
@@ -66,7 +63,7 @@ async function spawnStage2Host(opts: {
       "--console-token",
       opts.consoleToken,
       ...(opts.connectorsConfigPath ? ["--connectors-config", opts.connectorsConfigPath] : []),
-      ...(opts.taskLimitMu ? ["--task-limit-mu", String(opts.taskLimitMu)] : []),
+      ...(opts.taskLimitMu !== undefined ? ["--task-limit-mu", String(opts.taskLimitMu)] : []),
     ],
     {
       stdio: ["pipe", "pipe", "pipe"],
@@ -79,7 +76,7 @@ async function spawnStage2Host(opts: {
   let stderr = "";
   const ready = await new Promise<{ pid: number; baseUrl: string; port: number; runtimeEpoch: string }>(
     (resolve, reject) => {
-      const t = setTimeout(() => reject(new Error(`Stage 2 host start timeout. stderr=${stderr}`)), 25_000);
+      const t = setTimeout(() => reject(new Error(`host start timeout. stderr=${stderr}`)), 25_000);
       child.stderr.on("data", (d: Buffer) => {
         stderr += d.toString("utf8");
       });
@@ -111,7 +108,7 @@ async function spawnStage2Host(opts: {
       child.stdout.on("data", onOut);
       child.once("exit", (c) => {
         clearTimeout(t);
-        reject(new Error(`Stage 2 host exited early (${String(c)}). stderr=${stderr}`));
+        reject(new Error(`host exited early (${String(c)}). stderr=${stderr}`));
       });
     },
   );
@@ -137,6 +134,7 @@ async function spawnStage2Host(opts: {
 }
 
 export async function runGovernanceBrowser(opts?: { dataDir?: string; evidenceDir?: string }) {
+  await disclosureRoute();
   const runId = `governance-console_${randomUUID().slice(0, 8)}`;
   const rootDir = opts?.dataDir ? path.resolve(opts.dataDir) : mkdtempSync(path.join(tmpdir(), "aegis-stage2-browser-"));
   const evidenceDir = path.resolve(opts?.evidenceDir ?? path.join(rootDir, "evidence"));
@@ -152,6 +150,9 @@ export async function runGovernanceBrowser(opts?: { dataDir?: string; evidenceDi
   const browserPat = `github_pat_synthetic_${randomUUID().replaceAll("-", "")}`;
   const deepseekKey = `sk-synthetic-${randomUUID()}`;
 
+  // Install a complete current-generation pair before seeding any governance rows.
+  const initial = await spawnConsoleHost({dataDir:hostDataDir,consoleToken,env:{}});
+  await initial.stop();
   const fakeModel = await startFakeModelServer(path.join(rootDir, "fake-model"));
   const fakeSmtp = await startFakeSmtpServer(path.join(rootDir, "fake-smtp"), { mode: "normal" });
   const fakeImap = await startFakeImapServer(path.join(rootDir, "fake-imap"), {
@@ -168,23 +169,10 @@ export async function runGovernanceBrowser(opts?: { dataDir?: string; evidenceDi
   // Seed governance DB with memory notes, read grants, and MCP binary/tool pins
   const now = Date.now();
   const { db: seedDb } = openGovernanceDb(path.join(hostDataDir, "aegis-gov.sqlite"));
-  ensureActiveEpochAndManifest(seedDb, now);
   ensureScope(seedDb, {
-    scopeId: "scope:default",
-    allowedPrincipals: ["owner"],
-    allowedTools: [
-      "send_email",
-      "run_worker",
-      "memory_recall",
-      "mail_read_latest",
-      "github_read_file",
-      "github_write_file",
-      "workspace_write_managed",
-      "skill_read_body",
-      "skill_run_script",
-      "routine_create",
-    ],
-    allowedTargets: ["*"],
+    scopeId: "scope:default", allowedPrincipals: ["owner"], allowedTargets: ["*"],
+    allowedTools: ["send_email", "run_worker", "memory_recall", "memory_save", "mail_read_latest",
+      "github_read_file", "github_write_file", "workspace_write_managed", "skill_read_body", "routine_create"],
   });
   grantSourceRead(seedDb, {
     principalId: "owner",
@@ -227,7 +215,7 @@ export async function runGovernanceBrowser(opts?: { dataDir?: string; evidenceDi
     slotName: "*",
     now,
   });
-  upsertMemoryNote(seedDb, {
+  upsertMemoryNote(seedDb, { operator: true,
     noteId: "note_s2_l0_focus",
     principalId: "owner",
     scopeId: "scope:default",
@@ -237,7 +225,7 @@ export async function runGovernanceBrowser(opts?: { dataDir?: string; evidenceDi
     body: "Active project: Project Helios (NorthAdb/project-helios). Prefer concise direct answers.",
     now,
   });
-  upsertMemoryNote(seedDb, {
+  upsertMemoryNote(seedDb, { operator: true,
     noteId: "note_s2_l1_milestone",
     principalId: "owner",
     scopeId: "scope:default",
@@ -306,7 +294,6 @@ export async function runGovernanceBrowser(opts?: { dataDir?: string; evidenceDi
             operations: ["create_or_update_file"],
             allowedRefs: ["refs/heads/main"],
             allowedPaths: ["BROWSER-TEST.md"],
-            tier: 2,
           }],
           credentialSlotId: "slot:github-mcp-pat",
           secretEnvVar: "AEGISPI_GITHUB_MCP_PAT",
@@ -318,11 +305,11 @@ export async function runGovernanceBrowser(opts?: { dataDir?: string; evidenceDi
     "utf8",
   );
 
-  let host: SpawnedStage2Host | null = null;
+  let host: SpawnedConsoleHost | null = null;
   let browser: HeadlessBrowserHandle | null = null;
-  let setupHost: SpawnedStage2Host | null = null;
+  let setupHost: SpawnedConsoleHost | null = null;
 
-  const startHost = () => spawnStage2Host({
+  const startHost = () => spawnConsoleHost({
       dataDir: hostDataDir,
       modelBaseUrl: fakeModel.baseUrl,
       smtpHost: fakeSmtp.host,
@@ -350,7 +337,7 @@ export async function runGovernanceBrowser(opts?: { dataDir?: string; evidenceDi
     });
     await cdp.send("Page.navigate", { url: host.baseUrl });
 
-    // 1. Login in Stage 2 React Console
+    // 1. Login in React Console
     await cdp.waitFor(`document.querySelector('[data-login-token]') !== null`, 15_000);
     await cdp.evalJs(`(() => {
       const inp = document.querySelector('[data-login-token]');
@@ -407,9 +394,11 @@ export async function runGovernanceBrowser(opts?: { dataDir?: string; evidenceDi
       `Array.from(document.querySelectorAll('[data-message-role="assistant"]')).some(e => (e.textContent || '').includes('第三段实时流式内容：全部核对完成。'))`,
       15_000,
     );
+    await cdp.waitFor(`/^(?:首 Token\\s+)?[0-9]+(?:\\.[0-9]+)? ms$/.test(document.querySelector('[data-metric-first-token]')?.textContent || '')`, 15000);
     const firstTokenText = await cdp.evalJs<string>(
       `document.querySelector('[data-metric-first-token]')?.textContent || ''`,
     );
+    assert.notEqual(firstTokenMs(firstTokenText), undefined);
 
     // 3. View ①: Inline Draft Edit (dirty disables Approve) -> Save -> Approve -> Unique Fake SMTP = 1
     await fakeModel.queue({
@@ -440,19 +429,50 @@ export async function runGovernanceBrowser(opts?: { dataDir?: string; evidenceDi
     await cdp.waitFor(`document.querySelector('[data-approval-card]') !== null`, 15_000);
 
     // Edit draft body -> verify approve button disabled while dirty!
-    const editedBody = "浏览器内联改稿后的最终正文（Stage 2 E2E）。";
-    await cdp.evalJs(`(() => {
+    const editedBody = "浏览器内联改稿后的最终正文（E2E）。";
+    const editBody = (body: string) => cdp.evalJs(`(() => {
       const ta = document.querySelector('[data-field="draft-body"]');
       const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
-      setter.call(ta, ${JSON.stringify(editedBody)});
+      setter.call(ta, ${JSON.stringify(body)});
       ta.dispatchEvent(new Event('input', { bubbles: true }));
     })()`);
+    await editBody("待核实的第一次保存");
     const dirtyState = await cdp.evalJs<{ approveDisabled: boolean; warningVisible: boolean }>(`(() => ({
       approveDisabled: Boolean(document.querySelector('[data-action="approve"]')?.disabled),
       warningVisible: document.querySelector('[data-dirty-warning]') !== null
     }))()`);
     assert.equal(dirtyState.approveDisabled, true, "Approve MUST be disabled while draft has unsaved edits");
     assert.equal(dirtyState.warningVisible, true);
+
+    // Hold a successful save across unmount and a newer edit. Remount twice
+    // so React state cannot hide a late receipt deleting the newer draft.
+    await cdp.evalJs(`(() => {
+      const original = window.fetch;
+      window.fetch = async (...args) => {
+        const response = await original.apply(window, args);
+        if (String(args[0]).endsWith('/draft') && response.ok) {
+          window.fetch = original;
+          await new Promise(resolve => { window.releaseSave = resolve; });
+        }
+        return response;
+      };
+      document.querySelector('[data-action="save-draft"]').click();
+    })()`);
+    await cdp.waitFor("!!window.releaseSave", 10_000);
+    const reopenChat = async () => {
+      await cdp.evalJs(`document.querySelector('[data-nav-view="workspace"]').click()`);
+      await cdp.waitFor(`!!document.querySelector('[data-view-panel="workspace"]')`, 10_000);
+      await cdp.evalJs(`document.querySelector('[data-nav-view="chat"]').click()`);
+      await cdp.waitFor(`!!document.querySelector('[data-field="draft-body"]')`, 10_000);
+    };
+    await reopenChat();
+    await editBody(editedBody);
+    await cdp.evalJs("window.releaseSave()");
+    await reopenChat();
+    assert.equal(await cdp.evalJs(`document.querySelector('[data-field="draft-body"]').value`), editedBody);
+    await cdp.waitFor(`!!document.querySelector('[data-approval-draft-conflict]')`, 10_000);
+    await cdp.evalJs(`document.querySelector('[data-action="keep-local-draft"]').click()`);
+    await cdp.waitFor(`document.querySelector('[data-action="save-draft"]')?.disabled === false`, 10_000);
 
     // Save draft -> approve becomes enabled -> click Approve
     await cdp.evalJs(`document.querySelector('[data-action="save-draft"]').click()`);
@@ -469,24 +489,35 @@ export async function runGovernanceBrowser(opts?: { dataDir?: string; evidenceDi
     assert.equal(smtpStats.totalReceived, 1, "Fake SMTP MUST receive exactly 1 message");
     assert.ok(smtpStats.records[0]!.rawData.includes(editedBody), "Delivered SMTP body MUST match edited draft");
 
-    // 4. View ②: Connectors Status + Connectivity Test + Skills L2/L3 Disclosure + Natural Language Routine
+    // 4. View ②: Connectors Status + Connectivity Test + Skills body Disclosure + Natural Language Routine
     await cdp.evalJs(`document.querySelector('[data-nav-view="workspace"]').click()`);
     await cdp.waitFor(`document.querySelector('[data-view-panel="workspace"]') !== null`, 10_000);
+    await cdp.evalJs(`(() => {
+      const details = document.querySelector('[data-advanced-workspace]');
+      if (!details.open) details.querySelector('summary').click();
+    })()`);
+    await cdp.waitFor("document.querySelector('[data-action=test-all-connectors]')?.getClientRects().length > 0");
     const gmailLabel = await cdp.evalJs<string>(
       `document.querySelector('[data-connector-card="gmail"]')?.textContent || ''`,
     );
     assert.ok(gmailLabel.includes("Host Adapter"), "Gmail MUST be shown as Host Adapter, not MCP");
     await cdp.evalJs(`document.querySelector('[data-action="test-all-connectors"]').click()`);
-    await cdp.waitFor(`document.querySelector('[data-connectivity-result]') !== null`, 10_000);
+    await cdp.waitFor(`document.querySelector('[data-connectivity-result]')?.innerText.includes('GitHub MCP')`, 10_000);
 
-    // Skills on-demand L2/L3 disclosure
+    const probe = await cdp.evalJs<string>("document.querySelector('[data-connectivity-result]').innerText");
+    assert.match(probe, /IMAP .*SMTP /);
+    assert.match(probe, /GitHub MCP/);
+    assert(!probe.includes("approvedTools"));
+
+    // Skills on-demand body disclosure
     await cdp.waitFor(`document.querySelector('[data-skill-card="weekly-brief-helper"]') !== null`, 10_000);
     await cdp.evalJs(`document.querySelector('[data-skill-card="weekly-brief-helper"] [data-action="inspect-skill"]').click()`);
     await cdp.waitFor(`document.querySelector('[data-skill-disclosure-panel]') !== null`, 10_000);
     const skillText = await cdp.evalJs<string>(
       `document.querySelector('[data-skill-disclosure-panel]')?.textContent || ''`,
     );
-    assert.ok(skillText.includes("format-weekly-brief.cjs"), "Skill L3 reviewed script metadata must be disclosed");
+    assert.match(skillText, /milestone mismatch/);
+    assert.doesNotMatch(skillText, /format-weekly-brief/);
 
     // Natural language routine preview -> confirm -> pause -> resume
     await cdp.evalJs(`(() => {
@@ -590,7 +621,11 @@ export async function runGovernanceBrowser(opts?: { dataDir?: string; evidenceDi
       }
       document.querySelector('[data-action="save-model-settings"]').click();
     })()`);
-    await cdp.waitFor(`document.querySelector('[data-settings-restart]') !== null`, 10_000);
+    await cdp.waitFor(`fetch('/api/operator-settings').then(r => r.json()).then(({settings}) =>
+      [settings.active, settings.saved].every(item => item.routerModelId === 'fake-worker-1' &&
+        item.routerMaxTokens === 768 && item.workerMaxTokens === 1536) && !settings.pendingRestart
+    )`, 10_000);
+    assert.equal(await cdp.evalJs("!!document.querySelector('[data-settings-restart]')"), false);
     assert.equal(await cdp.evalJs<number>(`fetch('/api/operator-settings', {
       method: 'PATCH', headers: {'content-type':'application/json'}, body: JSON.stringify({ gmailMailbox: 'unapproved' })
     }).then(r => r.status)`), 400);
@@ -609,7 +644,8 @@ export async function runGovernanceBrowser(opts?: { dataDir?: string; evidenceDi
     await chooseField(cdp, '[data-setting="gmail-mailbox"]', "Archive");
     await cdp.evalJs(`Array.from(document.querySelectorAll('[data-settings-dialog] button')).find(b => b.textContent === '保存邮箱设置').click()`);
     await cdp.waitFor(`fetch('/api/operator-settings').then(r => r.json()).then(r =>
-      r.settings.active.gmailMailbox === 'INBOX' && r.settings.saved.gmailMailbox === 'Archive'
+      r.settings.active.gmailMailbox === 'INBOX' && r.settings.saved.gmailMailbox === 'Archive' && r.settings.pendingRestart &&
+      !!document.querySelector('[data-settings-restart]')
     )`, 10_000);
     await cdp.evalJs(`document.querySelector('[data-action="back-to-connectors"]').click()`);
     await cdp.evalJs(`document.querySelector('[data-settings-connector="github_mcp"]').click()`);
@@ -674,7 +710,7 @@ export async function runGovernanceBrowser(opts?: { dataDir?: string; evidenceDi
       if (sentCaps.length >= 3) break;
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
-    assert.deepEqual(sentCaps.sort(), ["fake-router-1:768", "fake-worker-1:1536", "fake-worker-1:768"]);
+    assert.deepEqual(sentCaps.sort(), ["fake-worker-1:1536", "fake-worker-1:768", "fake-worker-1:768"]);
 
     async function browserLogin(url: string) {
       await cdp.send("Page.navigate", { url });
@@ -698,7 +734,11 @@ export async function runGovernanceBrowser(opts?: { dataDir?: string; evidenceDi
         form.elements.namedItem('authorize').checked = true;
         form.requestSubmit();
       })()`);
-      await cdp.waitFor(`document.querySelector('[data-action="apply-settings"]') !== null`, 30_000);
+      if (kind === "model") {
+        await cdp.waitFor(`document.querySelector('[data-settings-dialog]').textContent.includes('模型接入配置已生效')`, 15_000);
+      } else {
+        await cdp.waitFor(`document.querySelector('[data-action="apply-settings"]') !== null`, 30_000);
+      }
     }
     async function applyAccounts() {
       await cdp.waitFor(`document.querySelector('[data-action="apply-settings"]:enabled') !== null`, 15_000);
@@ -849,7 +889,9 @@ export async function runGovernanceBrowser(opts?: { dataDir?: string; evidenceDi
     assert.ok(resumed, "An existing synthetic model checkpoint must continue on its original provider after apply");
 
     const setupDataDir = path.join(rootDir, "setup-only-host");
-    setupHost = await spawnStage2Host({ dataDir: setupDataDir, consoleToken, taskLimitMu: 1, env: {} });
+    // The local nightly memory scan also reserves one microdollar before settling at zero.
+    // Exclude both paths and still require the model bound to exceed the original one-unit cap.
+    setupHost = await spawnConsoleHost({ dataDir: setupDataDir, consoleToken, taskLimitMu: 0, env: {} });
     await browserLogin(setupHost.baseUrl);
     await cdp.evalJs(`document.querySelector('[data-action="new-conversation"]').click()`);
     await cdp.waitFor(`document.querySelector('[data-settings-dialog]') !== null`, 10_000);
@@ -860,7 +902,7 @@ export async function runGovernanceBrowser(opts?: { dataDir?: string; evidenceDi
     assert.deepEqual(catalog.providers.filter((provider) => provider.models.some((model) => model.verifiedEndpoints.length)).map((provider) => provider.id), ["deepseek"]);
     await cdp.waitFor(`document.querySelector('[data-edit-connection="model"]') !== null`, 10_000);
     await fillAccount("model", { secret: deepseekKey });
-    await applyAccounts();
+    await cdp.evalJs(`document.querySelector('[aria-label="关闭设置"]').click()`);
     const actual = await cdp.evalJs<string>(`fetch('/api/operator-settings').then(r => r.text())`);
     assert.equal(JSON.parse(actual).connections.active.model.modelId, "deepseek-flash");
     assert.ok(!actual.includes(deepseekKey));
@@ -873,7 +915,8 @@ export async function runGovernanceBrowser(opts?: { dataDir?: string; evidenceDi
       const timeout = performance.now() + 15_000;
       while (performance.now() < timeout && budgetDenials === 0) {
         budgetDenials = Number(readDb.prepare(`SELECT count(*) AS n FROM audit_events
-          WHERE event_type = 'budget_denied' AND json_extract(details_json, '$.code') = 'task_budget_exceeded'`).get()?.["n"]);
+          WHERE event_type = 'budget_denied' AND json_extract(details_json, '$.code') = 'task_budget_exceeded'
+            AND json_extract(details_json, '$.upperMu') > 1`).get()?.["n"]);
         if (budgetDenials === 0) await new Promise((resolve) => setTimeout(resolve, 100));
       }
       reservations = Number(readDb.prepare("SELECT count(*) AS n FROM budget_reservations").get()?.["n"]);
@@ -894,7 +937,7 @@ export async function runGovernanceBrowser(opts?: { dataDir?: string; evidenceDi
         principalId: "owner", scopeId: "scope:default", sourceType: "memory",
         resourceId: "memory:default", operations: ["read"], now: Date.now(),
       });
-      upsertMemoryNote(memoryFixtureDb, {
+      upsertMemoryNote(memoryFixtureDb, { operator: true,
         noteId, principalId: "owner", scopeId: "scope:default", domain: "default",
         tier: "L0", title: "Synthetic consent fixture", body: "Synthetic memory body.",
         now: Date.now(),
@@ -922,7 +965,8 @@ export async function runGovernanceBrowser(opts?: { dataDir?: string; evidenceDi
             SELECT 1 FROM audit_events WHERE seq > ? AND event_type = 'budget_denied'
               AND json_extract(details_json, '$.conversationId') = ?
               AND json_extract(details_json, '$.code') = ?
-          `).get(before, id, expectedDenial));
+              AND (? <> 'task_budget_exceeded' OR json_extract(details_json, '$.upperMu') > 1)
+          `).get(before, id, expectedDenial, expectedDenial));
           if (!denied) await new Promise((resolve) => setTimeout(resolve, 100));
         }
         assert.ok(denied, `Expected ${expectedDenial} for synthetic conversation ${id}`);
@@ -980,7 +1024,7 @@ export async function runGovernanceBrowser(opts?: { dataDir?: string; evidenceDi
       runId,
       status: "PASS",
       executedAt: new Date().toISOString(),
-      formalEntrypoint: "src/index.ts --stage 2 --ui-mode stage2",
+      formalEntrypoint: "src/index.ts",
       desktopViewport: "1280x800",
       narrowViewport: "390x844",
       progressivePartialRendersObserved: seenPartials.size,
@@ -988,7 +1032,7 @@ export async function runGovernanceBrowser(opts?: { dataDir?: string; evidenceDi
       dirtyBlockedApprove: dirtyState.approveDisabled,
       fakeSmtpTotalReceived: smtpStats.totalReceived,
       editedDraftMatchedDeliveredSmtp: true,
-      view2ConnectorsTestAndSkillsL3AndRoutineVerified: true,
+      view2ConnectorsTestAndSkillBodyAndRoutineVerified: true,
       view3ApprovalsAndRuleRevokeVerified: true,
       view4MemoryForgetTombstoneReceipt: forgetReceipt,
       narrowScreenThreadsDrawerOk: threadsDrawerVisible,

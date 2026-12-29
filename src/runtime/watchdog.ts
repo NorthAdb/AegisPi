@@ -1,5 +1,4 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { Context } from "@earendil-works/chord/context";
 import {
   defineDoc, defineExtension, defineTask, GenerationTask, hook, hookTask, InboxDoc, LiveDoc,
   type AfterToolsDecision, type TaskId,
@@ -13,21 +12,12 @@ const BUDGET_STEER = "请总结已有发现与阻碍，并收尾当前任务。"
 
 type Target = { principalId: string; scopeId: string; conversationId: string; workerTaskId?: string };
 type Signature = { exact: string; struct: string; isAllError: boolean };
-type Summary = { toolName: string; status: "ok" | "error"; reducedErrorCode?: string; summary: string };
 type Observation = { fingerprint: string; progress: number; reset: boolean; signature?: Signature; reads?: string[] };
-type Round = Observation & { summary?: Summary[]; preface?: Array<Observation & { inputs: number[] }> };
-type Verdict = { action: "continue" | "steer" | "terminate"; hint?: string };
-type Intervention = { key: string; target: Target; generation: number };
-type Checkpoint = { phase: "inspect" } |
-  (Intervention & { phase: "classify"; rounds: Summary[][] }) |
-  (Intervention & { phase: "apply"; verdict: Verdict });
-export type WatchdogClassifier = (req: Target & { taskId: number; rounds: Summary[][] }, context: Context) => Promise<Verdict>;
-
-const READ_TOOLS = new Set(["workspace_read_file", "workspace_list_files", "mail_list_recent",
+type Round = Observation & { project?: boolean; preface?: Array<Observation & { inputs: number[] }> };
+const PROJECT_TOOLS = new Set(["read", "edit", "write", "shell", "managed_find", "managed_read", "managed_create"]);
+const READ_TOOLS = new Set(["read", "managed_find", "managed_read", "workspace_read_file", "workspace_list_files", "mail_list_recent",
   "mail_read_latest", "github_read_file", "memory_recall", "skill_read_body"]);
-const SUMMARY_TOOLS = new Set([...READ_TOOLS, "run_worker", "worker_run_sandbox_job", "memory_save", "tool_search",
-  "workspace_write_managed", "todo_create", "todo_complete", "routine_draft_propose", "ask_user_decision", "send_email", "github_write_file"]);
-const TARGET_KEYS = new Set(["path", "filePath", "uid", "url", "noteId", "repo", "repoId", "ref", "query", "domain", "mailbox", "subjectContains", "skillId"]);
+const TARGET_KEYS = new Set(["file", "path", "filePath", "uid", "url", "noteId", "repo", "repoId", "ref", "query", "domain", "mailbox", "subjectContains", "skillId"]);
 const VOLATILE = /^(?:timestamp|cursor|offset|page|limit|nonce|request[_-]?id|trace[_-]?id|(?:created|updated|fetched|received|generated)[_-]?at)$/i;
 
 export function stableWatchdogOutput(value: unknown): unknown {
@@ -55,15 +45,6 @@ export function updateWatchdogReads(previous: string[], reads: string[]) {
   return { explored, seenReads: [...seen] };
 }
 
-export function parseWatchdogVerdict(text: string): Verdict {
-  const value = JSON.parse(text) as Verdict | null;
-  if (!value || !["continue", "steer", "terminate"].includes(value.action) ||
-      Object.keys(value).some((key) => key !== "action" && key !== "hint") ||
-      (value.hint !== undefined && (typeof value.hint !== "string" || [...value.hint].length > 200))) {
-    throw new Error("invalid_watchdog_verdict");
-  }
-  return value;
-}
 type State = {
   first: number;
   round: number;
@@ -72,12 +53,11 @@ type State = {
   progress: number;
   consecutive: number;
   steered: boolean;
+  hintPending?: boolean;
   window?: Signature[];
   consecutiveErrors?: number;
   seenReads?: string[];
-  classified?: boolean;
   effective?: boolean;
-  summaries?: Summary[][];
   termination?: { key: string; generation: number; assistant: number; target: Target };
 };
 
@@ -108,13 +88,14 @@ export function createWatchdog(options: {
   target: (conversationId: string) => Target | undefined;
   workerAuthorized: (taskId: string, input: unknown) => boolean;
   workerMaxTurns: number;
-  classify?: WatchdogClassifier;
   checkpoint?: (phase: "before_steer" | "after_steer") => void | Promise<void>;
 }) {
   const { db } = options;
   const progress = db.prepare(`
     SELECT (SELECT count(DISTINCT artifact_sha256) FROM managed_file_imports
       WHERE runtime_epoch = $epoch AND conversation_id = $id AND state = 'INSTALLED')
+    + (SELECT count(DISTINCT content_digest) FROM conversation_sources
+      WHERE runtime_epoch = $epoch AND conversation_id = $id AND source_type = 'native_file')
     + (SELECT count(DISTINCT plan_sha256) FROM sandbox_jobs
       WHERE runtime_epoch = $epoch AND worker_task_id = $worker AND phase = 'execution' AND state = 'COMPLETED')
     + (SELECT coalesce(sum(head_rev), 0) FROM proposals WHERE runtime_epoch = $epoch AND conversation_id = $id AND cancelled = 0)
@@ -131,7 +112,6 @@ export function createWatchdog(options: {
   const parked = db.prepare(`
     SELECT 1 FROM proposals p JOIN approvals a ON a.proposal_id = p.proposal_id AND a.revision = p.head_rev
       WHERE p.runtime_epoch = ? AND p.conversation_id = ? AND p.tool_task_id = ?
-        AND (a.decision_key IS NULL OR a.decision_key NOT LIKE 'auto:tier0:%')
     UNION ALL
     SELECT 1 FROM business_decisions WHERE runtime_epoch = ? AND conversation_id = ? AND tool_task_id = ? LIMIT 1
   `);
@@ -142,7 +122,7 @@ export function createWatchdog(options: {
     });
   }
 
-  const inspect = defineTask<Round & { assistant: number }, Checkpoint, AfterToolsDecision | null>({
+  const inspect = defineTask<Round & { assistant: number }, { phase: "inspect" }, AfterToolsDecision | null>({
     name: "aegis.stage3.watchdog-round", version: 1, initial: () => ({ phase: "inspect" }),
     async abort(_task, runtime, context) {
       await runtime.commit(() => ({ status: "terminal", outcome: { status: "aborted" } }), context);
@@ -173,7 +153,7 @@ export function createWatchdog(options: {
           const doc = await tx.doc(WatchdogDoc, id);
           const sameRun = doc.first === first;
           if (sameRun && doc.round >= live.turns) return terminal();
-          const { reset, summary = [], preface = [] } = task.input;
+          const { reset, preface = [] } = task.input;
           const sameInput = sameRun && canonicalJson(inputs) === canonicalJson(doc.inputs);
           const alreadySteered = sameInput && doc.steered;
           let previous: Partial<State> | undefined = sameInput ? doc : undefined;
@@ -193,11 +173,21 @@ export function createWatchdog(options: {
             ((account && account.limit_mu > 0 && account.charged_mu * 5 >= account.limit_mu * 3) ||
              live.turns * 5 >= options.workerMaxTurns * 3);
           const key = `${options.epoch()}:${generation.id}:${live.turns}:${alreadySteered ? 2 : 1}`;
-          const summaries = options.classify && target.workerTaskId
-            ? [...(sameInput ? doc.summaries ?? [] : []), summary].slice(-6) : undefined;
-          Object.assign(doc, next, { first, round: live.turns, inputs, summaries,
-            steered: alreadySteered, classified: sameRun && doc.classified === true });
+          Object.assign(doc, next, { first, round: live.turns, inputs,
+            steered: alreadySteered });
           delete doc.termination;
+          delete doc.hintPending;
+          // A steering submission would change the identity of a delegated run.
+          // Give the next request one hint without changing its user inputs.
+          if (!target.workerTaskId && task.input.project && stalled) {
+            if (alreadySteered) {
+              doc.termination = { key, generation: generation.id, assistant: task.input.assistant, target };
+              return terminal({ terminate: true });
+            }
+            audit("watchdog_loop", key, target);
+            Object.assign(doc, { steered: true, hintPending: true, consecutive: 0, consecutiveErrors: 0, window: [] });
+            return terminal();
+          }
           const eligible = (stalled || budgetGate) && target.workerTaskId;
           if (eligible && (!worker || !options.workerAuthorized(eligible, worker.input))) return terminal();
           if (eligible && !alreadySteered) {
@@ -212,53 +202,12 @@ export function createWatchdog(options: {
             audit("watchdog_observed", key, target);
           }
           if (eligible && alreadySteered) {
-            if (options.classify && !doc.classified && summaries && summaries.length >= 4) {
-              doc.classified = true;
-              return { status: "running", checkpoint: { phase: "classify", key, target, generation: generation.id, rounds: summaries } };
-            }
             doc.termination = { key, generation: generation.id, assistant: task.input.assistant, target };
             return terminal({ terminate: true });
           }
           return terminal();
         }, context);
         if (steered) await options.checkpoint?.("after_steer");
-      },
-      classify: async (task, runtime, context) => {
-        const { key, target, rounds, generation } = task.state.checkpoint;
-        let verdict: Verdict = { action: "terminate" };
-        // Claim before dispatch so a crash during transport cannot retry the classifier.
-        const claimed = writeAuditEvent(db, { entityType: "watchdog", entityId: key, eventKey: "classify_claimed",
-          eventType: "watchdog_classify_claimed", occurredAt: options.now(), details: target });
-        if (claimed && options.classify && !context.abortSignal?.aborted) {
-          try { verdict = await options.classify({ ...target, taskId: task.id, rounds }, context); }
-          catch { audit("watchdog_classifier_fallback", key, target); }
-        }
-        await runtime.commit(() => ({ status: "running", checkpoint: { phase: "apply", key, target, generation, verdict } }), context);
-      },
-      apply: async (task, runtime, context) => {
-        const { key, target, generation, verdict } = task.state.checkpoint;
-        const id = task.conversationId;
-        const conversation = await runtime.conversation(id, context);
-        await runtime.commit(async (tx) => {
-          let result: AfterToolsDecision | null = null;
-          const owner = task.owner && await tx.task(task.owner);
-          const live = (await tx.doc(LiveDoc, id)).run;
-          const worker = target.workerTaskId ? await tx.task(Number(target.workerTaskId) as TaskId) : undefined;
-          const queued = (await tx.doc(InboxDoc, id)).items.some((item) => item.mode !== "write");
-          if (conversation && owner && !owner.abortRequested && live?.taskId === generation && !queued &&
-              target.workerTaskId && worker && !worker.abortRequested && options.workerAuthorized(target.workerTaskId, worker.input)) {
-            const doc = await tx.doc(WatchdogDoc, id);
-            if (verdict.action === "terminate") {
-              doc.termination = { key, generation, assistant: task.input.assistant, target };
-              result = { terminate: true };
-            } else {
-              Object.assign(doc, { window: [], consecutive: 0, consecutiveErrors: 0 });
-              if (verdict.action === "steer") await conversation.admit(tx, { type: "input", requestId: `s3-watchdog:${key}`,
-                content: verdict.hint || WATCHDOG_STEER, whenBusy: "steer", whenIdle: "reject" });
-            }
-          }
-          return { status: "terminal", outcome: { status: "completed", result } };
-        }, context);
       },
     },
   });
@@ -278,6 +227,17 @@ export function createWatchdog(options: {
 
   return defineExtension({
     name: "aegis-stage3-watchdog", tasks: [inspect, receipt], hooks: [hook(GenerationTask, {
+      beforeRequest: async ({ messages }, api, context) => {
+        const last = messages.at(-1);
+        if (last?.role !== "toolResult" || !PROJECT_TOOLS.has(last.toolName)) return;
+        const state = await api.snapshot(WatchdogDoc, api.conversationId, context);
+        if (!state?.hintPending) return;
+        const run = (await api.snapshot(LiveDoc, api.conversationId, context))?.run;
+        if (!run || run.first !== state.first || run.turns !== state.round ||
+            canonicalJson(run.inputs) !== canonicalJson(state.inputs)) return;
+        return { messages: [...messages.slice(0, -1), { ...last,
+          content: [...last.content, { type: "text" as const, text: WATCHDOG_STEER }] }] };
+      },
       afterTools: async (assistant, results, api, context) => {
         const conversationId = String(api.conversationId);
         const target = options.target(conversationId);
@@ -301,10 +261,10 @@ export function createWatchdog(options: {
           outputs.map(({ toolName, isError, code, content }) => [toolName, isError, code ?? content])]));
         const structs = [];
         const reads: string[] = [];
-        const summary: Summary[] = [];
         for (const call of calls) {
           const output = byCall.get(call.id);
-          const targetKeys = Object.keys(call.arguments).filter((key) => TARGET_KEYS.has(key)).sort();
+          const targetKeys = Object.keys(call.arguments).filter((key) => TARGET_KEYS.has(key) ||
+            (call.name==="shell" && (key==="command" || key==="cwd"))).sort();
           const target = targetKeys.map((key) => {
             const value = call.arguments[key];
             return [key, key === "query" && typeof value === "string" ? value.trim().replace(/\s+/g, " ") : value];
@@ -314,18 +274,14 @@ export function createWatchdog(options: {
           if (output && !output.isError && READ_TOOLS.has(call.name)) {
             reads.push(sha256Hex(canonicalJson([call.name, target, stableWatchdogOutput(output.content)])));
           }
-          if (options.classify && output && summary.length < 12) summary.push({
-            toolName: SUMMARY_TOOLS.has(call.name) ? call.name : "other_tool",
-            status: output.isError ? "error" : "ok", ...(output.code ? { reducedErrorCode: output.code } : {}),
-            summary: output.isError ? "Tool returned an error." : "Tool returned a result.",
-          });
         }
         const signature = { exact, struct: sha256Hex(canonicalJson(structs)),
           isAllError: outputs.length > 0 && outputs.length === calls.length && outputs.every((output) => output.isError === true) };
         const observation = { fingerprint: exact, reset, progress: count, signature, reads };
         const run = live?.run;
-        if (!target.workerTaskId && run?.first !== undefined && run.turns <= 2) {
-          // A foreground observer cannot intervene, and a stall needs three rounds.
+        const project = calls.length > 0 && calls.every(call => PROJECT_TOOLS.has(call.name));
+        if (!project && !target.workerTaskId && run?.first !== undefined && run.turns <= 2) {
+          // A stall needs three rounds.
           // Persist the first two rounds on the generation task without scheduling a child.
           const inbox = await api.snapshot(InboxDoc, api.conversationId, context);
           await api.memo(`aegis-watchdog:${run.first}:${run.turns}`, {
@@ -340,7 +296,8 @@ export function createWatchdog(options: {
             if (prior) preface.push(prior as Observation & { inputs: number[] });
           }
         }
-        return { tasks: [hookTask(inspect, { assistant, ...observation, summary, preface })] };
+        return { tasks: [hookTask(inspect, { assistant, ...observation, preface,
+          project })] };
       },
       afterRun: async (run, api, context) => {
         if (run.reason !== "terminate") return;

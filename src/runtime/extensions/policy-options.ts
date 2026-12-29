@@ -5,7 +5,7 @@ import type { ToolExecutionApi } from "@earendil-works/pi-durable";
 import type { ImapEndpointConfig } from "../../capabilities/mail/imap-client.ts";
 import type { WebHttpFixture } from "../../capabilities/web/http.ts";
 import type { openWebSearch } from "../../capabilities/web/search.ts";
-import type { HostCredentialVault, StageEgressPolicy } from "../../governance/credentials.ts";
+import type { HostCredentialVault, EgressPolicy } from "../../governance/credentials.ts";
 import type { GithubWriteAllowlistEntry } from "../../governance/rules.ts";
 import type { GitHubMcpBridge } from "../mcp-bridge.ts";
 import type { CustomMcpRegistry } from "../custom-mcp-registry.ts";
@@ -23,7 +23,6 @@ export interface ManagedWorkspaceWriteHandler {
     logicalKey: string;
     relPath: string;
     content: string;
-    useDockerSandbox?: boolean;
     authorityStillValid: () => boolean;
   }): Promise<{
     ok: boolean;
@@ -53,21 +52,10 @@ export interface AegisPolicyExtensionOptions {
   defaultMemoryDomain?: string;
   resolveConversationAuth?: (conversationId: string) => { principalId: string; scopeId: string };
   smtpConfig: SmtpEndpointConfig;
-  egressPolicy?: StageEgressPolicy;
-  strictPlainTextEmail?: boolean;
+  egressPolicy?: EgressPolicy;
   allowedEmailRecipients?: string[];
   githubWriteAllowlist?: GithubWriteAllowlistEntry[];
   resolveSkillLockKey?: (conversationId: string) => string;
-  skillScriptRunner?: (params: {
-    skillId: string;
-    scriptId: string;
-    scriptSha256: string;
-    sourceCode: string;
-    inputJson: string;
-    conversationId: string;
-    principalId: string;
-    scopeId: string;
-  }) => Promise<{ ok: boolean; code: string; output: string; error?: string }>;
   imapEndpoint?: () => ImapEndpointConfig | null;
   githubMcpBridge?: () => GitHubMcpBridge | null;
   githubWriteMcpBridge?: () => GitHubMcpBridge | null;
@@ -81,6 +69,7 @@ export interface AegisPolicyExtensionOptions {
   } | undefined;
   onWorkerToolOutput?: (conversationId: string, text: string) => void;
   codeModeEnabled?: boolean;
+  bridgeEnabled?: boolean;
   runSandboxJob?: (params: {
     conversationId: string; taskId: string; callId: string; templateId: string; signal: AbortSignal;
   }) => Promise<{ state: string; reason?: string }>;

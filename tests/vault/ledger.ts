@@ -11,7 +11,6 @@ import { AegisHostRuntime } from "../../src/runtime/harness.ts";
 import { checkpointPairedBackupTrace, inspectPairedBackupTraceIdentity } from "../../src/runtime/pi-sdk/index.ts";
 import { startFakeModelServer } from "../fakes/client.ts";
 import { rmDirWithRetry } from "../support/cli-helpers.ts";
-import { historicalV19 } from "../migration/historical-v19.ts";
 
 const root = mkdtempSync(path.join(tmpdir(), "aegis-vault-upgrade-"));
 const dataDir = path.join(root, "live");
@@ -30,40 +29,15 @@ const fake = await startFakeModelServer(path.join(root, "fake"));
 
 try {
   const empty = openGovernanceDb(":memory:").db;
-  assert.equal(schema(empty), 25);
+  assert.equal(schema(empty), 5000);
   observeVaultSource(empty, owner, { ...sample, restriction: "local-only" });
   const alternate = observeVaultSource(empty, owner, { ...sample, path: "wiki/topics/note.md", fileId: "1:6:10" });
   assert.equal(alternate.restriction, process.platform === "win32" ? "local-only" : "normal");
   empty.close();
-  const legacy = (await historicalV19(root)).openGovernanceDb(prior).db;
-  assert.equal(schema(legacy), 19);
-  legacy.exec("INSERT INTO scopes(scope_id,scope_epoch,policy_version) VALUES('scope:default',1,1)");
-  insert(legacy, "wildcard");
-  insert(legacy, "path", "vault_read", "vault:wiki/topics/Old.md");
-  insert(legacy, "unrelated", "memory");
-  legacy.exec(`CREATE TRIGGER interrupt BEFORE UPDATE OF revoked_at ON model_disclosure_grants
-    BEGIN SELECT RAISE(ABORT,'fixture interrupted'); END`);
-  legacy.close();
-  assert.throws(() => openGovernanceDb(prior), /fixture interrupted/);
-  const failed = new DatabaseSync(prior);
-  assert.equal(schema(failed), 19);
-  assert.equal(failed.prepare("SELECT 1 FROM sqlite_schema WHERE name='vault_versions'").get(), undefined);
-  assert.deepEqual(active(failed), ["path", "unrelated", "wildcard"]);
-  failed.exec("DROP TRIGGER interrupt");
-  failed.close();
-  for (let i = 0; i < 2; i++) {
-    const { db } = openGovernanceDb(prior);
-    assert.equal(schema(db), 25);
-    assert.deepEqual(active(db), ["unrelated"]);
-    assert.equal(db.prepare("SELECT count(*) n FROM vault_revocations").get()?.n, 2);
-    assert.equal(db.prepare("SELECT count(*) n FROM audit_events WHERE event_key='migrate:vault-authority:20'").get()?.n, 1);
-    db.close();
-  }
-
   const vault = new HostCredentialVault();
   vault.registerSlot({ slotId: "fixture", provider: "fake-local", allowedModelIds: ["fixture"],
     allowedBaseUrls: [fake.baseUrl], priceVersion: "fixture" }, "SYNTHETIC_LEDGER_FIXTURE");
-  const host = await AegisHostRuntime.start({ dataDir, vault, egressPolicy: { stage: 3 },
+  const host = await AegisHostRuntime.start({ dataDir, vault,
     smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "fixture@local.test" },
     modelSlots: [{ slotName: "router", provider: "fake-local", modelId: "fixture", baseUrl: fake.baseUrl,
       contextWindow: 8192, maxTokens: 128, credentialSlotId: "fixture", outboundAuthorized: true,
@@ -109,30 +83,23 @@ try {
   assert.ok(!active(current).includes("after-backup"));
   const revision = vaultPolicyRevision(current, owner);
   current.close();
-  await restorePairedBackupSnapshot(dataDir, backup, inspectPairedBackupTraceIdentity);
+  await assert.rejects(restorePairedBackupSnapshot(dataDir, backup, inspectPairedBackupTraceIdentity), /separate empty/);
+  const live = openGovernanceDb(gov).db;
+  assert.equal(live.prepare("SELECT cancelled FROM scopes WHERE scope_id='scope:default'").get()?.cancelled, 1);
+  assert.equal(vaultPolicyRevision(live, owner), revision);
+  live.close();
   assert.deepEqual(await verifyPairedBackupManifest(backup, inspectPairedBackupTraceIdentity), manifest);
-  const restored = openGovernanceDb(gov).db;
-  assert.equal(schema(restored), 25);
-  assert.equal(restored.prepare("SELECT cancelled FROM scopes WHERE scope_id='scope:default'").get()?.cancelled, 1);
-  assert.equal(restored.prepare("SELECT count(*) n FROM vault_revocations WHERE grant_id IN ('at-backup','after-backup')").get()?.n, 2);
-  assert.ok(!active(restored).includes("at-backup"));
-  assert.notEqual(vaultPolicyRevision(restored, owner), revision);
-  assert.equal(observeVaultSource(restored, owner, { ...moved, fileId: "1:7:10" }).restriction, "local-only");
-  assert.equal(observeVaultSource(restored, owner, { ...sample, fileId: "1:8:10" }).restriction, "private");
-  assert.equal(observeVaultSource(restored, owner, { ...sample, path: "new.md", fileId: "1:9:10" }).restriction, "normal");
-  assert.equal(restored.prepare("PRAGMA integrity_check").get()?.integrity_check, "ok");
-  restored.close();
-
   const missing = path.join(root, "missing-current");
   await restorePairedBackupSnapshot(missing, backup, inspectPairedBackupTraceIdentity);
   const uncertain = openGovernanceDb(path.join(missing, "aegis-gov.sqlite")).db;
   assert.equal(observeVaultSource(uncertain, owner, sample).restriction, "unknown");
   assert.ok(!active(uncertain).includes("at-backup"));
+  assert.notEqual(vaultPolicyRevision(uncertain, owner), revision);
+  assert.equal(uncertain.prepare("PRAGMA integrity_check").get()?.integrity_check, "ok");
   uncertain.close();
   assert.equal((await fake.stats()).totalPhysicalRequests, 0);
   console.log(JSON.stringify({ status: "PASS", node: process.version, sqlite: process.versions.sqlite,
-    schema: [19, 25, 25], interruptedSchema: 19, oldGrantsRevoked: 2, unrelatedPreserved: 1,
-    pairedRestore: "merged", missingCurrent: "blocked", modelRequests: 0 }));
+    schema: 5000, pairedRestore: "restricted", missingCurrent: "blocked", modelRequests: 0 }));
 } finally {
   await fake.stop();
   await rmDirWithRetry(root);

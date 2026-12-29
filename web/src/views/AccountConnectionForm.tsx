@@ -10,11 +10,10 @@ const field = "mt-1 w-full rounded-lg border border-line bg-canvas px-3 py-2 tex
 const label = "block text-xs font-medium text-ink";
 const title = { model: "模型 API", gmail: "Gmail", github: "GitHub" };
 
-export function AccountConnectionForm({ kind, saved, busy, onSave, standard = false }: {
+export function AccountConnectionForm({ kind, saved, busy, onSave }: {
   kind: ConnectionKind;
   saved: Saved;
   busy: boolean;
-  standard?: boolean;
   onSave: (fields: Record<string, unknown>) => Promise<boolean>;
 }) {
   const [editing, setEditing] = useState(false);
@@ -23,7 +22,6 @@ export function AccountConnectionForm({ kind, saved, busy, onSave, standard = fa
   const [model, setModel] = useState(saved.model?.modelId ?? "deepseek-flash");
   const [url, setUrl] = useState(saved.model?.baseUrl ?? "https://api.deepseek.com");
   const [catalogFailed, setCatalogFailed] = useState(false);
-  const [showCatalog, setShowCatalog] = useState(false);
   const [query, setQuery] = useState("");
   const [allowLoopback, setAllowLoopback] = useState(Boolean(saved.model?.allowLoopback));
   useEffect(() => {
@@ -39,15 +37,15 @@ export function AccountConnectionForm({ kind, saved, busy, onSave, standard = fa
   const entry = saved[kind];
   const choices = providers.find((item) => item.id === provider)?.models ?? [];
   const selected = choices.find((item) => item.id === model);
-  const custom = standard && provider === "custom-openai";
-  const canSelect = (entry: CatalogProvider["models"][number]) => standard ? entry.apiKeySupported : entry.verified;
+  const custom = provider === "custom-openai";
+  const canSelect = (entry: CatalogProvider["models"][number]) => entry.apiKeySupported || entry.verified;
   const endpointVerified = selected?.verifiedEndpoints.includes(url.trim().replace(/\/+$/, "")) ?? false;
-  const canSaveModel = endpointVerified || standard && (custom || selected?.apiKeySupported);
+  const canSaveModel = endpointVerified || custom || selected?.apiKeySupported;
   const matches = (value: string) => value.toLowerCase().includes(query.trim().toLowerCase());
   const providerChoices = providers.filter((entry) => entry.id === provider ||
-    (showCatalog || entry.models.some(canSelect)) && (matches(entry.id + " " + entry.name) || entry.models.some((m) => matches(m.id + " " + m.name))));
+    entry.models.some(canSelect) && (matches(entry.id + " " + entry.name) || entry.models.some((m) => matches(m.id + " " + m.name))));
   const modelChoices = choices.filter((entry) => entry.id === model ||
-    (showCatalog || canSelect(entry)) && (matches(provider) || matches(entry.id + " " + entry.name)));
+    canSelect(entry) && (matches(provider) || matches(entry.id + " " + entry.name)));
   return (
     <section className="space-y-3 rounded-xl border border-line bg-canvas p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -85,21 +83,9 @@ export function AccountConnectionForm({ kind, saved, busy, onSave, standard = fa
       }}>
         {kind === "model" && <>
           {catalogFailed && <p role="alert" className="text-xs text-critical">无法读取模型目录。</p>}
-          {standard && <label className={label}>搜索供应商或模型
+          <label className={label}>搜索供应商或模型
             <input type="search" className={field} value={query} onChange={(event) => setQuery(event.target.value)} />
-          </label>}
-          {!standard && providers.length > 0 && <label className="flex items-center gap-2 text-xs text-ink">
-            <input type="checkbox" checked={showCatalog} onChange={(event) => {
-              setShowCatalog(event.target.checked);
-              if (!event.target.checked && !selected?.verifiedEndpoints.length) {
-                const available = providers.find((item) => item.models.some((m) => m.verifiedEndpoints.length));
-                const verified = available?.models.find((m) => m.verifiedEndpoints.length);
-                setProvider(available?.id ?? "");
-                setModel(verified?.id ?? "");
-                setUrl(verified?.verifiedEndpoints[0] ?? "");
-              }
-            }} /> 查看 SDK 目录（含暂不可启用的模型）
-          </label>}
+          </label>
           <label className={label}>供应商
             <SelectField name="provider" className={field} value={provider} disabled={!providers.length} onChange={(event) => {
               const id = event.target.value;
@@ -107,10 +93,10 @@ export function AccountConnectionForm({ kind, saved, busy, onSave, standard = fa
               const first = models.find(canSelect) ?? models[0];
               setProvider(id);
               setModel(first?.id ?? "");
-              setUrl(id === "custom-openai" ? "" : standard ? first?.defaultBaseUrl ?? "" : first?.verifiedEndpoints[0] ?? "");
+              setUrl(id === "custom-openai" ? "" : first?.defaultBaseUrl ?? "");
             }}>
               {providerChoices.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-              {standard && <option value="custom-openai">自定义 OpenAI 兼容</option>}
+              <option value="custom-openai">自定义 OpenAI 兼容</option>
             </SelectField>
           </label>
           {custom ? <>
@@ -134,9 +120,9 @@ export function AccountConnectionForm({ kind, saved, busy, onSave, standard = fa
             <SelectField name="modelId" className={field} value={model} disabled={!choices.length} onChange={(event) => {
               setModel(event.target.value);
               const choice = choices.find((item) => item.id === event.target.value);
-              setUrl((standard ? choice?.defaultBaseUrl : choice?.verifiedEndpoints[0]) ?? "");
+              setUrl(choice?.defaultBaseUrl ?? "");
             }}>
-              {modelChoices.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.verified ? "已核验" : item.apiKeySupported && standard ? "可接入" : "仅 SDK 目录"}</option>)}
+              {modelChoices.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.verified ? "已核验" : item.apiKeySupported ? "可接入" : "仅 SDK 目录"}</option>)}
             </SelectField>
           </label>}
           <label className={label}>API 地址

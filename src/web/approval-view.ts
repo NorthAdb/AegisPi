@@ -75,6 +75,5 @@ export function readApprovalView(db: DatabaseSync, p: ProposalRow, now: number, 
     effect: projectEffectForAuthorization(effect, redacted),
     uiStatusLabel: uiStatusLabelFor(effectiveApprovalState, effect?.state ?? null),
   };
-  const autoIssuedTier0 = typeof apr.decision_key === "string" && apr.decision_key.startsWith("auto:tier0:");
-  return { view, autoIssuedTier0 };
+  return view;
 }

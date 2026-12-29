@@ -10,6 +10,7 @@ import {
 } from "../../src/capabilities/workspace/docker-sandbox.ts";
 import { ensureScope } from "../../src/governance/approvals.ts";
 import { openGovernanceDb } from "../../src/governance/db.ts";
+import { createEmptyPair } from "../support/empty-pair.ts";
 import { createSaltedMarkerCommitments, scanBufferInMemory } from "../../src/governance/leak-scanner.ts";
 import { approveMcpToolDefinition, pinMcpServerBinary, sha256File } from "../../src/governance/mcp-pin.ts";
 import { grantModelDisclosure, grantSourceRead } from "../../src/governance/policy.ts";
@@ -65,12 +66,12 @@ async function spawnFormalHostForS6(opts: {
   const proc = spawn(
     LOCKED_NODE_EXE,
     [
-      "src/index.ts",
+      "tests/support/instrumented-host.ts",
       "--data-dir",
       opts.dataDir,
       "--port",
       "0",
-      "--model-base-url",
+      "--allow-synthetic-fake-model", "--model-base-url",
       opts.modelBaseUrl,
       "--smtp-host",
       opts.smtpHost,
@@ -272,6 +273,7 @@ export async function runCredentialLeakChecks(opts?: { dataDir?: string; evidenc
   const mcpSha = sha256File(mcpScript);
   const mcpArgs = [mcpScript, "--log-path", mcpLogPath, "--commitments-file", mcpCommitmentsPath];
 
+  await createEmptyPair(hostDataDir);
   // Pre-seed governance DB with grants & MCP pins for formal src/index.ts
   const now = Date.now();
   const { db: seedDb } = openGovernanceDb(path.join(hostDataDir, "aegis-gov.sqlite"));

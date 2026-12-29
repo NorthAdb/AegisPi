@@ -6,7 +6,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { extractWikilinks } from "../../src/capabilities/cognitive/wiki-store.ts";
 import { summarizePromptCache, type BudgetReservationRow } from "../../src/governance/budget.ts";
 import { cognitiveVerdicts } from "../../src/governance/cognitive-store.ts";
-import { openCognitiveBenchForks } from "../../src/runtime/pi-sdk/cognitive-bench-fork.ts";
+import { openCognitiveBenchForks } from "./cognitive-bench-fork.ts";
 import { resolveOperatorModel } from "../../src/runtime/models.ts";
 import { startFakeModelServer } from "../../tests/fakes/client.ts";
 import { eventually, openCognitiveFixture, owner, router, triage, worker } from "../../tests/fakes/cognitive-fixture.ts";

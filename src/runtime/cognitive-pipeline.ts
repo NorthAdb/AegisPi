@@ -93,20 +93,19 @@ export function createCognitivePipeline(options: {
     if (value.includes(CREDENTIAL_REDACTION)) throw new Error("cognitive_sensitive_data_blocked");
     rejectWebSecret(value, [...config.vault.registeredSecretMarkersForAudit(), ...(config.consoleCredentials?.values() ?? [])]);
   };
-  function binding(owner: Pick<CognitiveOwner, "principalId" | "scopeId">, requireStandard = true) {
+  function binding(owner: Pick<CognitiveOwner, "principalId" | "scopeId">) {
     const active = options.vault.binding(host().govDb, owner);
-    if (requireStandard && active.trustProfile !== "standard") throw new Error("vault_standard_required");
     return active;
   }
-  function permission(owner: CognitiveOwner, role: "router" | "worker", requireStandard = true) {
+  function permission(owner: CognitiveOwner, role: "router" | "worker") {
     return createCognitiveDisclosure(host(), owner, role, () => {
-      const active = binding(owner, requireStandard);
+      const active = binding(owner);
       if (active.id !== owner.vaultBinding) throw new Error("vault_binding_changed");
       return active.root;
     }, guard);
   }
-  function wiki(owner: CognitiveOwner, requireStandard = true, disclosure = permission(owner, "router", requireStandard)) {
-    const active = binding(owner, requireStandard);
+  function wiki(owner: CognitiveOwner, disclosure = permission(owner, "router")) {
+    const active = binding(owner);
     if (active.id !== owner.vaultBinding) throw new Error("vault_binding_changed");
     const writer = options.vault.writer(host().govDb, owner, host().config.zone);
     return createWikiStore({ db: host().govDb, owner, root: active.root, writer, guard, zone: host().config.zone,
@@ -115,7 +114,7 @@ export function createCognitivePipeline(options: {
   function reviews(owner: CognitiveOwner) {
     const disclosure = permission(owner, "worker");
     return createWikiReview({ db: host().govDb, owner, root: binding(owner).root,
-      knowledge: wiki(owner, true, disclosure), disclosure,
+      knowledge: wiki(owner, disclosure), disclosure,
       emit: id => emit(owner, "wiki_proposal_updated", id) });
   }
   function update(owner: CognitiveOwner, item: CognitiveItem, to: CognitiveItem["status"],
@@ -254,7 +253,7 @@ export function createCognitivePipeline(options: {
         let connections: { path: string; relation: string; evidence: string }[] = [];
         try {
           const disclosure = permission(owner, "router");
-          const knowledge = wiki(owner, true, disclosure);
+          const knowledge = wiki(owner, disclosure);
           const body = archiveBody(owner, item, disclosure);
           disclosure.triage(item);
           const query = relatedQuery(item.title, body, JSON.parse(item.triage_json!));
@@ -295,7 +294,7 @@ export function createCognitivePipeline(options: {
         const linked = item.error_code !== "cognitive_link_unavailable";
         if (item.compile_requested || (automatic && linked)) {
           const disclosure = permission(owner, "worker");
-          const knowledge = wiki(owner, true, disclosure);
+          const knowledge = wiki(owner, disclosure);
           const body = archiveBody(owner, item, disclosure);
           const compiler = createWikiCompiler({ db: host().govDb, owner, knowledge, disclosure });
           const draft = compiler.prepare(item, body);
@@ -471,10 +470,10 @@ export function createCognitivePipeline(options: {
       return () => { listeners.delete(listener); };
     },
     console(principalId: string, scopeId: string) {
-      const active = binding({ principalId, scopeId }, false);
+      const active = binding({ principalId, scopeId });
       const owner = { principalId, scopeId, vaultBinding: active.id };
       const repository = store();
-      const knowledge = wiki(owner, false);
+      const knowledge = wiki(owner);
       const get = (id: string) => repository.getItem(owner, id);
       const requestCompile = (id: string, rebuild = false) => {
         if (binding(owner).id !== owner.vaultBinding) throw new Error("vault_binding_changed");
@@ -515,7 +514,9 @@ export function createCognitivePipeline(options: {
         owner,
         radar: radar.console(owner),
         research: research.service(owner),
-        canCapture: active.trustProfile === "standard",
+        get canCapture() {
+          try { return binding(owner).id === owner.vaultBinding; } catch { return false; }
+        },
         preview(text: string, mode: CaptureMode) {
           const entries = parseCaptureBatch(text, mode);
           return { count: entries.length, links: new Set(entries.flatMap(entry => entry.url ? [entry.url] : [])).size };
@@ -555,7 +556,7 @@ export function createCognitivePipeline(options: {
           const verified = new WeakMap<CognitiveItem, ReturnType<typeof describe>>();
           return repository.listItems(owner, filters, item => {
             try {
-              if (binding(owner, false).id !== owner.vaultBinding) return false;
+              if (binding(owner).id !== owner.vaultBinding) return false;
               const source = knowledge.read(item.raw_rel_path + "/source.md").content;
               if (!source) return false;
               verified.set(item, describe(item, source));
@@ -612,7 +613,7 @@ export function createCognitivePipeline(options: {
               !/^# [^\r\n]+\r?\n/u.test(data.raw) || data.snapshots.some(s => s.basis === "wiki_file")) throw new Error("wiki_revision_stale");
           const disclosure = permission(owner, "worker");
           const body = archiveBody(owner, item, disclosure);
-          const draft = createWikiCompiler({ db, owner, knowledge: wiki(owner, true, disclosure), disclosure }).prepare(item, body, { id, title: heading });
+          const draft = createWikiCompiler({ db, owner, knowledge: wiki(owner, disclosure), disclosure }).prepare(item, body, { id, title: heading });
           if (!draft.newPage || !body.includes(heading)) throw new Error("wiki_revision_stale");
           const next = draft.propose(data.raw.replace(/^# [^\r\n]+/u, "# " + heading));
           notifyCreation(owner, next.proposal_id);
@@ -625,7 +626,7 @@ export function createCognitivePipeline(options: {
           return requestCompile(record.origin_id, true);
         },
         proposals: (status: WikiProposal["status"] | null, limit: number, offset: number, origin?: WikiProposal["origin_kind"]) => {
-          if (binding(owner, false).id !== owner.vaultBinding) return [];
+          if (binding(owner).id !== owner.vaultBinding) return [];
           return repository.listProposals(owner, status, limit, offset, origin, knowledge.locallyVisible).map(projectProposal);
         },
         reviewEpoch: () => vaultPolicyRevision(host().govDb, owner),
@@ -641,7 +642,7 @@ export function createCognitivePipeline(options: {
           return proposal && projectProposal(proposal);
         },
         reject(id: string) {
-          if (binding(owner, false).id !== owner.vaultBinding) return null;
+          if (binding(owner).id !== owner.vaultBinding) return null;
           const current = repository.getProposal(owner, id);
           if (!current || !knowledge.locallyVisible(current)) return null;
           if (repository.decideProposal(owner, id, "REJECTED")) emit(owner, "wiki_proposal_updated", id);

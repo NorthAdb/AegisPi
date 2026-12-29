@@ -46,7 +46,7 @@ async function until<T>(check: () => Promise<T | undefined | false>): Promise<T>
 }
 try {
   host = await AegisHostRuntime.start({
-    dataDir: path.join(root, "data"), vault, egressPolicy: { stage: 3 }, compactionKeepRecentTokens: 10,
+    dataDir: path.join(root, "data"), vault, compactionKeepRecentTokens: 10,
     smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "fixture@local.test" },
     modelSlots: [{ slotName: "router", provider: "fake-local", modelId, baseUrl: fake.baseUrl, contextWindow: 32_768,
       maxTokens: 1024, credentialSlotId: "fixture", outboundAuthorized: true,
@@ -54,7 +54,7 @@ try {
         syntheticFixedUpperMu: 100, syntheticFixedActualMu: 60 } }],
   });
   const runtime = host;
-  server = await startWebServer({ host, uiMode: "stage2", port: 0, consoleToken: token, consoleTokens: { observer } });
+  server = await startWebServer({ host, port: 0, consoleToken: token, consoleTokens: { observer } });
   const origin = server.baseUrl;
   const epoch = host.runtimeEpoch;
   const login = async (secret: string) => {

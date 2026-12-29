@@ -1,5 +1,4 @@
 import { bodyLimit } from "hono/body-limit";
-import { streamSSE } from "hono/streaming";
 import {
   deleteMemoryNoteWithTombstone,
   freezeDomainL0Snapshot,
@@ -22,8 +21,8 @@ import {
 import type { WebApp, RouteServices } from "./route-services.ts";
 
 export function registerMemory(app: WebApp, services: Pick<RouteServices,
-  "config" | "nowFn" | "projectionHub" | "canManageSettings" | "checkOperatorSettings" | "memoryScope" | "stageThreeMemory" | "isMemoryClosing" | "activeRouterDestination">) {
-  const { config, nowFn, projectionHub, canManageSettings, checkOperatorSettings, memoryScope, stageThreeMemory, isMemoryClosing, activeRouterDestination } = services;
+  "config" | "nowFn" | "projectionHub" | "canManageSettings" | "checkOperatorSettings" | "memoryScope" | "activeRouterDestination">) {
+  const { config, nowFn, projectionHub, canManageSettings, checkOperatorSettings, memoryScope, activeRouterDestination } = services;
 
   const readable = (note: MemoryNoteRow, principalId: string, scopeId: string, now: number) =>
     checkSourceReadAuthorized(config.host.govDb, { principalId, scopeId, sourceType: "memory",
@@ -31,16 +30,15 @@ export function registerMemory(app: WebApp, services: Pick<RouteServices,
     isNoteAccessible(config.host.govDb, note, { principalId, scopeId, now });
 
   const memoryDisclosureContext = (principalId: string) => {
-    const stageThree = config.host.config.egressPolicy?.stage === 3;
-    const model = stageThree ? activeRouterDestination(principalId) : config.operatorConnections?.active.model;
-    if (!model || !config.host.config.l0RequiresDisclosure) return null;
+    const model = activeRouterDestination(principalId);
+    if (!model) return null;
     const scopeId = config.host.config.defaultScopeId ?? "scope:default";
     const domain = config.host.config.defaultMemoryDomain ?? "default";
     const { provider, modelId, baseUrl } = model;
     const target = { principalId, scopeId, provider, modelId, baseUrl };
     const grants = listDestinationDisclosureGrants(config.host.govDb, { ...target, slotName: "router" });
     const snapshot = freezeDomainL0Snapshot(config.host.govDb, { principalId, scopeId, domain, now: nowFn() });
-    const additional = stageThree && hasActiveScopeAccess(config.host.govDb, scopeId, principalId)
+    const additional = hasActiveScopeAccess(config.host.govDb, scopeId, principalId)
       ? (config.host.govDb.prepare(`
           SELECT * FROM memory_notes WHERE principal_id = ? AND scope_id = ? AND tier IN ('L1', 'L2')
             AND deleted_at IS NULL AND quarantined = 0 AND (expires_at IS NULL OR expires_at > ?)
@@ -97,34 +95,7 @@ export function registerMemory(app: WebApp, services: Pick<RouteServices,
     return c.json({ ok: true });
   });
 
-  app.get("/api/memory/events", (c) => {
-    if (!stageThreeMemory) return c.json({ error: "stage3_required" }, 404);
-    const session = c.get("authSession");
-    const scopeId = c.req.query("scopeId") ?? memoryScope;
-    const runtimeEpoch = config.host.runtimeEpoch;
-    if (!hasActiveScopeAccess(config.host.govDb, scopeId, session.principalId)) {
-      return c.json({ error: "memory_forbidden" }, 403);
-    }
-    return streamSSE(c, async (stream) => {
-      let previous = "";
-      while (!isMemoryClosing() && !stream.aborted && config.host.runtimeEpoch === runtimeEpoch) {
-        const now = nowFn();
-        const live = config.host.govDb.prepare("SELECT 1 FROM sessions WHERE token_digest = ? AND revoked_at IS NULL AND expires_at > ?")
-          .get(session.tokenDigest, now);
-        if (!live || !hasActiveScopeAccess(config.host.govDb, scopeId, session.principalId)) break;
-        const review = memoryConsole(config.host, session.principalId, scopeId, now).review();
-        const digest = sha256Hex(JSON.stringify(review));
-        if (digest !== previous) {
-          await stream.writeSSE({ event: "memory_changed", data: "{}" });
-          previous = digest;
-        }
-        await stream.sleep(1000);
-      }
-    });
-  });
-
   app.post("/api/memory", bodyLimit({ maxSize: 64_000 }), async (c) => {
-    if (!stageThreeMemory) return c.json({ ok: false, error: "stage3_required" }, 404);
     const body: unknown = await c.req.json().catch(() => null);
     const scope = body && typeof body === "object" && "scopeId" in body ? body.scopeId : memoryScope;
     if (typeof scope !== "string") return c.json({ ok: false, error: "invalid_memory_scope" }, 400);
@@ -141,7 +112,6 @@ export function registerMemory(app: WebApp, services: Pick<RouteServices,
   });
 
   app.post("/api/memory/dreaming/suggestions/:id/decide", bodyLimit({ maxSize: 2048 }), async (c) => {
-    if (!stageThreeMemory) return c.json({ ok: false, error: "stage3_required" }, 404);
     const body = await c.req.json<{ action?: unknown; revision?: unknown; scopeId?: unknown }>().catch(() => null);
     const scope = body?.scopeId ?? memoryScope;
     if (!body || (body.action !== "accept" && body.action !== "ignore") || typeof body.revision !== "string" ||
@@ -158,7 +128,6 @@ export function registerMemory(app: WebApp, services: Pick<RouteServices,
   });
 
   app.post("/api/memory/:noteId/restore", bodyLimit({ maxSize: 2048 }), async (c) => {
-    if (!stageThreeMemory) return c.json({ ok: false, error: "stage3_required" }, 404);
     const body = await c.req.json<{ scopeId?: unknown; version?: unknown }>().catch(() => null);
     if (!body || typeof body.scopeId !== "string" || typeof body.version !== "number" ||
         !Number.isSafeInteger(body.version) || body.version < 1) return c.json({ ok: false, error: "invalid_memory" }, 400);
@@ -178,10 +147,10 @@ export function registerMemory(app: WebApp, services: Pick<RouteServices,
     const domain = c.req.query("domain") ?? config.host.config.defaultMemoryDomain ?? "default";
     const scopeId = c.req.query("scopeId") ?? config.host.config.defaultScopeId ?? "scope:default";
     const now = nowFn();
-    if (stageThreeMemory && !hasActiveScopeAccess(config.host.govDb, scopeId, session.principalId)) {
+    if (!hasActiveScopeAccess(config.host.govDb, scopeId, session.principalId)) {
       return c.json({ ok: false, error: "memory_forbidden" }, 403);
     }
-    const review = stageThreeMemory ? memoryConsole(config.host, session.principalId, scopeId, now).review() : undefined;
+    const review = memoryConsole(config.host, session.principalId, scopeId, now).review();
 
     const l0 = freezeDomainL0Snapshot(config.host.govDb, {
       principalId: session.principalId,
@@ -232,11 +201,7 @@ export function registerMemory(app: WebApp, services: Pick<RouteServices,
             LIMIT 100`,
         )
         .all(session.principalId, scopeId, now) as unknown as MemoryNoteRow[];
-      notes = rawRows.filter((n) => {
-        if (!stageThreeMemory && !n.note_id.startsWith("dream:")) return true;
-        return hasActiveScopeAccess(config.host.govDb, scopeId, session.principalId) &&
-          readable(n, session.principalId, scopeId, now);
-      }).map((n) => ({
+      notes = rawRows.filter((n) => readable(n, session.principalId, scopeId, now)).map((n) => ({
         noteId: n.note_id,
         domain: n.domain,
         tier: n.tier,
@@ -253,11 +218,11 @@ export function registerMemory(app: WebApp, services: Pick<RouteServices,
         `SELECT t.note_id, t.deleted_at, t.reason, n.title, n.domain
            FROM memory_tombstones t
            LEFT JOIN memory_notes n ON n.note_id = t.note_id
-          WHERE ${stageThreeMemory ? "n.principal_id = ? AND n.scope_id = ?" : "n.principal_id = ? OR n.principal_id IS NULL"}
+          WHERE n.principal_id = ? AND n.scope_id = ?
           ORDER BY t.deleted_at DESC
           LIMIT 50`,
       )
-      .all(...(stageThreeMemory ? [session.principalId, scopeId] : [session.principalId])) as Array<{
+      .all(session.principalId, scopeId) as Array<{
       note_id: string;
       deleted_at: number;
       reason: string;
@@ -300,7 +265,7 @@ export function registerMemory(app: WebApp, services: Pick<RouteServices,
       return c.json({ ok: false, error: "memory_note_not_found" }, 404);
     }
     if (existing.principal_id !== session.principalId ||
-        (stageThreeMemory && !hasActiveScopeAccess(config.host.govDb, existing.scope_id, session.principalId))) {
+        (!hasActiveScopeAccess(config.host.govDb, existing.scope_id, session.principalId))) {
       return c.json({ ok: false, error: "forbidden" }, 403);
     }
     const now = nowFn();

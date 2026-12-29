@@ -198,7 +198,7 @@ export function CaptureComposer({
             <option value="batch">普通批量投递</option>
           </SelectField>
           <span role="status" className="text-xs text-muted">
-            {!canCapture ? "绑定 Vault 并启用标准信任档后可投递。" : feedback || preview}
+            {!canCapture ? "绑定 Vault后可投递。" : feedback || preview}
           </span>
         </div>
       </form>

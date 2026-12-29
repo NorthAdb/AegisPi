@@ -1,3 +1,4 @@
+import { probeConnector } from "../client/connector-probe";
 import { SelectField } from "../components/SelectField";
 import { ChatMarkdown } from "../components/ChatMarkdown";
 import { currencyInput, Money, useMoney } from "../client/money";
@@ -22,8 +23,8 @@ const card = "rounded-xl border border-line bg-canvas p-4";
 const detail = "rounded-lg bg-surface px-3 py-2.5";
 
 type Section = "models" | "connectors" | "persona" | "workspace";
+export type SettingsTarget = Section | "privacy-router" | "privacy-worker" | { reference: string };
 type Connector = "gmail" | "github_mcp";
-type Probe = { ok?: boolean; tlsVerified?: boolean };
 
 function Credential({ configured, synthetic }: { configured?: boolean; synthetic?: boolean }) {
   return (
@@ -40,13 +41,13 @@ export function SettingsPanel({ onWorkspaceSaved, onBudgetRefresh, onClose, dayL
   dayLimitMu: number;
   onOpenConversation: (id: string) => void;
   onOpenPins: () => void;
-  initialSection?: Section | "privacy-router" | "privacy-worker";
+  initialSection?: SettingsTarget;
 }) {
   const phone = usePhoneLayout();
   const [jump, setJump] = useState(0);
   const [sectionIndex, setSectionIndex] = useState(false);
   const privacy = initialSection === "privacy-router" || initialSection === "privacy-worker";
-  const [section, setSection] = useState<Section>(privacy ? "workspace" : initialSection);
+  const [section, setSection] = useState<Section>(privacy || typeof initialSection === "object" ? "workspace" : initialSection);
   const [connector, setConnector] = useState<Connector | null>(null);
   const [state, setState] = useState<OperatorSettingsResponse | null>(null);
   const [connections, setConnections] = useState<ConnectorsStatus | null>(null);
@@ -84,7 +85,9 @@ export function SettingsPanel({ onWorkspaceSaved, onBudgetRefresh, onClose, dayL
   const [disclosure, setDisclosure] = useState<OperatorDisclosure | null>(null);
   const [confirmDisclosure, setConfirmDisclosure] = useState(false);
   const [previewPersona, setPreviewPersona] = useState(false);
-  const [disclosureQuery, setDisclosureQuery] = useState("");
+  const reference = typeof initialSection === "object" ? initialSection.reference : undefined;
+  const referenceRow = useRef<HTMLDivElement>(null);
+  const [disclosureQuery, setDisclosureQuery] = useState(reference ?? "");
   const [personaText, setPersonaText] = useState("");
   const [personaTemplate, setPersonaTemplate] = useState("");
   const [personaVersion, setPersonaVersion] = useState(0);
@@ -131,14 +134,20 @@ export function SettingsPanel({ onWorkspaceSaved, onBudgetRefresh, onClose, dayL
   }, []);
 
   const settings = state?.settings;
-  const revealPrivacy = useRef(privacy);
+  const revealPrivacy = useRef(privacy || !!reference);
   useEffect(() => {
-    if (!revealPrivacy.current || !settings) return;
+    if (!revealPrivacy.current || !settings || section !== "workspace") return;
+    if (reference && !workspaceDisclosure) return;
+    // Focus the file, never the grant or revoke action under a held Enter key.
+    const target = referenceRow.current;
+    const group = target?.closest("details");
+    if (group) group.open = true;
     revealPrivacy.current = false;
-    const heading = document.getElementById("workspace-section-1");
-    heading?.focus({ preventScroll: true });
-    heading?.scrollIntoView({ block: "start" });
-  }, [settings]);
+    setJump(1);
+    const node = target ?? document.getElementById("workspace-section-1");
+    node?.focus({ preventScroll: true });
+    node?.scrollIntoView({ block: target ? "center" : "start" });
+  }, [settings, section, reference, workspaceDisclosure]);
   const savedWorkspace = settings?.saved.workspace;
   const workspaceDirty = workspace.root.trim() !== (savedWorkspace?.root ?? "") ||
     lines(workspace.read).join("\n") !== (savedWorkspace?.readPaths ?? []).join("\n") ||
@@ -175,6 +184,14 @@ export function SettingsPanel({ onWorkspaceSaved, onBudgetRefresh, onClose, dayL
     }
   }
 
+  function modelWarning(reason: string) {
+    if (reason === "model_endpoint_changed") return "模型地址已变更，请重新选择目录中的地址。";
+    if (reason === "model_price_missing") return "当前目录缺少完整费率，请重新选择模型。";
+    if (reason === "model_window_too_small") return "模型窗口已缩小，请降低输出上限或重新选择模型。";
+    if (reason === "unverified_model_profile") return "请选择当前信任档允许的模型和 API 地址。";
+    return "";
+  }
+
   async function saveConnection(fields: Record<string, unknown>) {
     setBusy(true);
     setIssue("");
@@ -182,10 +199,10 @@ export function SettingsPanel({ onWorkspaceSaved, onBudgetRefresh, onClose, dayL
     try {
       const { data } = await api.saveOperatorConnection(fields);
       if (!data.ok) {
+        const message = modelWarning(data.error ?? "");
         setIssue(data.error === "model_endpoint_blocked" ? "模型端点无法解析或指向受限网络地址。" :
-          data.error === "unverified_model_profile" ? "请选择当前信任档允许的模型和 API 地址。" :
           data.error === "github_binary_unavailable" ? "无法准备或校验官方 GitHub MCP 程序，请检查网络后重试。" :
-          "无法保存接入配置。请检查凭据、授权和读取范围。");
+          message || "无法保存接入配置。请检查凭据、授权和读取范围。");
         return false;
       }
       setState(data);
@@ -304,7 +321,6 @@ export function SettingsPanel({ onWorkspaceSaved, onBudgetRefresh, onClose, dayL
           invalid_vault_root: "请选择现有的 AegisWiki 目录，并确认它与宿主数据目录分开。",
           vault_managed_workspace_overlap: "请选择与受管 Docker 工作区互不重叠的目录。",
           workspace_write_binding_required: "受管写入需要使用已配置沙箱镜像的工作区。",
-          strict_verified_model_required: "请先切换到已核验的官方模型端点，再启用严格档。",
           budget_below_model_reservation: "两项预算都不得低于模型单次保守预留上界。",
         };
         setIssue(issues[data.error ?? ""] ?? "保存失败，请重试。");
@@ -318,9 +334,9 @@ export function SettingsPanel({ onWorkspaceSaved, onBudgetRefresh, onClose, dayL
           write: current?.writePaths.join("\n") ?? "" }));
       }
       if ("vaultRoot" in patch) setVaultRoot(data.settings.active.vaultRoot ?? "");
-      const workspaceChanged = "workspace" in patch || "vaultRoot" in patch || "trustProfile" in patch;
+      const workspaceChanged = "workspace" in patch || "vaultRoot" in patch;
       if (workspaceChanged) {
-        onWorkspaceSaved("vaultRoot" in patch || "trustProfile" in patch);
+        onWorkspaceSaved("vaultRoot" in patch);
         await refreshWorkspaceDisclosure().catch(() => setWorkspaceDisclosure(null));
       }
       setThinking({ router: data.settings.saved.routerThinkingLevel, worker: data.settings.saved.workerThinkingLevel });
@@ -341,17 +357,7 @@ export function SettingsPanel({ onWorkspaceSaved, onBudgetRefresh, onClose, dayL
     setTesting(true);
     setTestResult("");
     try {
-      const { data } = await api.testConnectors(target);
-      if (target === "gmail") {
-        const result = data["gmail"] as { imap?: Probe; smtp?: Probe } | undefined;
-        const label = (step?: Probe) => step?.ok ? (step.tlsVerified ? "连通，TLS 已验证" : "连通") : "未连通";
-        setTestResult(`IMAP ${label(result?.imap)}；SMTP ${label(result?.smtp)}`);
-      } else {
-        const result = data["githubMcp"] as { ok?: boolean; approvedTools?: string[] } | undefined;
-        setTestResult(result?.ok ? `可读取工具清单，已核准 ${result.approvedTools?.length ?? 0} 项。` : "无法读取 GitHub MCP 工具清单。");
-      }
-    } catch {
-      setTestResult("连通性测试未完成，请稍后重试。");
+      setTestResult(await probeConnector(target));
     } finally {
       setTesting(false);
     }
@@ -439,7 +445,7 @@ export function SettingsPanel({ onWorkspaceSaved, onBudgetRefresh, onClose, dayL
                       onPick={(root) => { setVaultRoot(root); setBrowsingVault(false); }} />}
                   </div>
                   <p className="break-all text-muted">{state?.vaultWarning ? "上次保存的 Vault 无法安全打开，请重新选择。" :
-                    settings.active.vaultRoot ? `当前生效目录 ${settings.active.vaultRoot}` : "尚未绑定 Vault，保存后即时生效。"}</p>
+                    settings.active.vaultRoot ? `当前生效目录 ${settings.active.vaultRoot}` : "尚未绑定 Vault。绑定后普通资料可发送至授权模型，私密资料须单独授权，仅本地资料禁止发送。"}</p>
                 </form>
               </section>
             )}
@@ -547,16 +553,6 @@ export function SettingsPanel({ onWorkspaceSaved, onBudgetRefresh, onClose, dayL
                 </form>
                 <section className={card + " space-y-3"}>
                 <h3 tabIndex={-1} id="workspace-section-1" className="text-sm font-semibold">隐私与送模授权</h3>
-                <fieldset className="flex flex-wrap gap-x-4 gap-y-2" disabled={busy}>
-                  <legend className="mb-2 font-semibold">信任档位</legend>
-                  {([["standard", "Standard 个人认知工作台"], ["strict", "Strict 严苛兼容档"]] as const).map(([profile, label]) => (
-                    <label key={profile} className="flex items-center gap-2">
-                      <input type="radio" name="trust-profile" value={profile} checked={settings.active.trustProfile === profile}
-                        onChange={() => void save({ trustProfile: profile })} />{label}
-                    </label>
-                  ))}
-                </fieldset>
-                <p>Standard 支持知识归档和按目录授权。Strict 仅使用核准模型与受管沙箱。切换后立即生效。</p>
                 <p>知识库文件单独受保护，不计入工作区。对话和后台分析分别授权。</p>
                 <div className="flex flex-wrap gap-3">
                   <label>送模用途<SelectField className={field} value={purpose} disabled={busy}
@@ -579,7 +575,9 @@ export function SettingsPanel({ onWorkspaceSaved, onBudgetRefresh, onClose, dayL
                     onChange={(event) => setDisclosureQuery(event.target.value)} />
                   {label === "本机工作区" && workspaceDisclosure.root && <p className="break-all">当前工作区 {workspaceDisclosure.root}</p>}
                   <p className="break-all">接收模型 {workspaceDisclosure.target!.provider} / {workspaceDisclosure.target!.modelId} · {workspaceDisclosure.target!.baseUrl}</p>
-                  {rows.filter((file) => file.relPath.toLowerCase().includes(disclosureQuery.trim().toLowerCase())).map((file) => <div key={file.relPath} className="flex flex-wrap items-center justify-between gap-2">
+                  {rows.filter((file) => file.relPath.toLowerCase().includes(disclosureQuery.trim().toLowerCase())).map((file) => <div key={file.relPath}
+                    ref={file.relPath === reference ? referenceRow : undefined} tabIndex={file.relPath === reference ? -1 : undefined}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg focus:outline-2 focus:outline-accent focus:outline-offset-2">
                     <span className="break-all">{file.relPath} {!file.forbidden && file.managedGrant && !file.granted ? "（当前版本待授权）" : ""}</span>
                     {file.forbidden && <span className="text-muted">禁止发送，仅限本地</span>}
                     {file.forbidden && !file.managedGrant ? null : file.automatic && !file.managedGrant ? <span className="text-muted">由 Standard 档按目录授权</span> : <Button hierarchy="tertiary" className={action} data-workspace-disclosure={file.relPath} disabled={busy || (!file.contentDigest && !file.managedGrant)} onClick={async () => {
@@ -648,10 +646,10 @@ export function SettingsPanel({ onWorkspaceSaved, onBudgetRefresh, onClose, dayL
             ) : !settings || !connections ? (!issue && <p role="status" className="text-sm text-muted">正在读取本机设置…</p>) : section === "models" ? (
               <div className="space-y-4">
               {settings?.active.vaultRoot !== undefined && <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="rounded-full border border-line px-2 py-1">{settings.active.trustProfile === "standard" ? "标准信任档" : "严格信任档"}</span>
                 <Button hierarchy="tertiary" type="button" className={action} onClick={() => setSection("workspace")}>工作区与预算</Button>
               </div>}
-              {accounts?.available && <AccountConnectionForm kind="model" standard={settings?.active.trustProfile === "standard"} saved={accounts.saved} busy={busy} onSave={saveConnection} />}
+              {accounts?.modelWarning && <p role="alert" className="text-xs text-critical">已暂停此模型。{modelWarning(accounts.modelWarning)}</p>}
+              {accounts?.available && <AccountConnectionForm kind="model" saved={accounts.saved} busy={busy} onSave={saveConnection} />}
               {accounts?.active.model && <Button hierarchy="tertiary" type="button" className={action} disabled={busy || testing} onClick={() => void verifyModel()}>测试模型连接（计入预算）</Button>}
               {modelTest && <div role="status" className="space-y-2 rounded-lg bg-surface p-3 text-xs">
                 <p>{modelTest.message}</p>
@@ -741,7 +739,7 @@ export function SettingsPanel({ onWorkspaceSaved, onBudgetRefresh, onClose, dayL
                   </details>
                 ) : (
                   <>
-                    <Button hierarchy="tertiary" type="button" data-action="back-to-connectors" onClick={() => { setConnector(null); setTestResult(""); setNotice(""); }} className={action}>← 所有连接器</Button>
+                    <Button hierarchy="tertiary" type="button" data-action="back-to-connectors" disabled={testing} onClick={() => { setConnector(null); setTestResult(""); setNotice(""); }} className={action}>← 所有连接器</Button>
                     {accounts?.available && <AccountConnectionForm key={connector} kind={connector === "gmail" ? "gmail" : "github"}
                       saved={accounts.saved} busy={busy} onSave={saveConnection} />}
                     <section className={`${card} space-y-4`}>
@@ -807,7 +805,7 @@ export function SettingsPanel({ onWorkspaceSaved, onBudgetRefresh, onClose, dayL
                         <div key={`${entry.repoId}-${index}`} className="break-words"><strong>{entry.repoId}</strong><p className="text-muted">{entry.operations.join("、")} · {entry.allowedRefs.join("、")} · {entry.allowedPaths.join("、")}</p></div>
                       ))}
                       {settings.githubWritesAvailable && <>
-                        <label className="flex items-center gap-2 font-medium"><input type="checkbox" data-setting="github-writes" checked={githubWrites} onChange={(event) => setGithubWrites(event.target.checked)} />允许宿主已配置的仓库写入</label>
+                        <label className="flex items-center gap-2 font-medium"><input type="checkbox" data-setting="github-writes" checked={githubWrites} onChange={(event) => setGithubWrites(event.target.checked)} />允许申请写入已配置的仓库，每次写入均需审批</label>
                         <Button hierarchy="tertiary" type="button" disabled={busy || githubWrites === settings.saved.githubWritesEnabled} onClick={() => void save({ githubWritesEnabled: githubWrites })} className={primary}>保存 GitHub 设置</Button>
                       </>}
                     </div>

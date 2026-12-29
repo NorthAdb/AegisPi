@@ -1,4 +1,4 @@
-import { DatabaseSync, type StatementSync } from "node:sqlite";
+import { DatabaseSync } from "node:sqlite";
 import { setImmediate } from "node:timers/promises";
 import type { BudgetPool } from "./budget.ts";
 
@@ -17,13 +17,6 @@ function ownerLookup(db: DatabaseSync) {
     WHERE runtime_epoch=? AND child_conversation_id=?`);
   const direct = db.prepare(`SELECT parent_conversation_id FROM worker_execution_roots
     WHERE runtime_epoch=? AND worker_conversation_id=?`);
-  let shadow: StatementSync | undefined;
-  function replay(r: Binding, principal: string, scopeId: string) {
-    if (!r.owner_task_id.startsWith("shadow:")) return false;
-    shadow ??= db.prepare(`SELECT 1 FROM shadow_runs WHERE runtime_epoch=? AND shadow_conversation_id=?
-      AND budget_owner_task_id=? AND principal_id=? AND scope_id=?`);
-    return !!shadow.get(r.runtime_epoch,r.conversation_id,r.owner_task_id,principal,scopeId);
-  }
   function resolve(r: Binding) {
     const epoch = r.runtime_epoch;
     let id = r.conversation_id;
@@ -34,7 +27,7 @@ function ownerLookup(db: DatabaseSync) {
     if (child && !matches(child)) return null;
     const identity = { principal: String(owner.principal_id), scope: String(owner.scope_id) };
     const independent = { ...identity, root: null };
-    if (!child || replay(r,identity.principal,identity.scope) || /^(research|cognitive|dreaming):/.test(r.owner_task_id)) return independent;
+    if (!child || /^(research|cognitive|dreaming|shadow):/.test(r.owner_task_id)) return independent;
     const seen = new Set<string>();
     while (!seen.has(id)) {
       seen.add(id);
@@ -48,7 +41,7 @@ function ownerLookup(db: DatabaseSync) {
     }
     return independent;
   }
-  return { resolve, replay };
+  return { resolve };
 }
 
 export function usageOwner(db: DatabaseSync, r: Binding) {
@@ -149,8 +142,6 @@ function* scanUsage(db: DatabaseSync, ...[principal,chargeDay,zone,target]: Usag
     const owner = r.usage_kind === null ? historical(r) :
       { principal: r.principal_id, scope: r.scope_id, root: r.root_conversation_id };
     if (owner?.principal !== principal || !owner.scope) continue;
-    // Early v25 builds persisted the private fork as a chat root.
-    if (r.usage_kind !== null && owner.root && lookup.replay(r,principal,owner.scope)) owner.root = null;
     add(lifetime,r,!owner.root);
     if (r.charge_day === chargeDay && r.zone === zone) add(today,r,!owner.root);
     if (target && current && r.runtime_epoch === target.runtimeEpoch && owner.root === target.conversationId &&

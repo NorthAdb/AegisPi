@@ -124,10 +124,10 @@ async function verifyHandoff(page: MinimalCdpClient, title: string, expected = [
 
 try {
   host = await AegisHostRuntime.start({
-    dataDir, vault: new HostCredentialVault(), modelSlots: [], egressPolicy: { stage: 3 },
+    dataDir, vault: new HostCredentialVault(), modelSlots: [],
     smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "fixture@local.test" },
   });
-  web = await startWebServer({ host, uiMode: "stage2", port: 0, consoleToken: token });
+  web = await startWebServer({ host, port: 0, consoleToken: token });
   browser = await launchReliableHeadlessBrowser();
   const { cdp } = browser;
   await watchConsole(cdp);
@@ -645,7 +645,7 @@ try {
     await clickConsole(page, "[data-chat-unlink]");
     await page.waitFor("!!document.querySelector('[data-chat-choose]')");
     await page.send("Page.reload");
-    await page.waitFor("document.querySelector('[data-chat-project] summary')?.innerText.trim()==='关联项目'");
+    await page.waitFor("document.querySelector('[data-chat-project] summary')?.innerText.trim()==='关联项目 · 继续到新对话'");
     assert.equal(await page.evalJs("!!document.querySelector('[data-chat-unavailable]')"),false);
     assert.equal(db.prepare("SELECT COUNT(*) n FROM conversation_sources WHERE source_type='project_context'").get()?.n,0);
     await clickConsole(page, "[data-nav-view=approvals]");

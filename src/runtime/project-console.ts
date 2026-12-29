@@ -1,3 +1,6 @@
+import { hasInteractiveConversation } from "../governance/conversation-authority.ts";
+import { projectCommands } from "../governance/local-operation.ts";
+import { directoryConsole } from "./directory-console.ts";
 import { rejectWebSecret } from "../capabilities/web/reader.ts";
 import { CREDENTIAL_REDACTION } from "../governance/leak-scanner.ts";
 import { createProjectStore, ProjectError, type ProjectAction, type ProjectCommand } from "../governance/project-store.ts";
@@ -8,7 +11,7 @@ import { describeSource } from "../governance/project-links.ts";
 import { processPending } from "../governance/project-impacts.ts";
 import { hasActiveScopeAccess } from "../governance/access.ts";
 import type { HandoffAction } from "./project-handoff.ts";
-import { projectContext, projectDisclosure } from "./project-context.ts";
+import { projectContext, projectDisclosure, projectContinuation } from "./project-context.ts";
 import { forgetProjectConfirmation, projectRecord } from "../governance/project-disclosure.ts";
 import type { QuoteCheck } from "./project-quote.ts";
 
@@ -27,9 +30,10 @@ export function startProjectUpdates(host:AegisHostRuntime) {
   return () => clearInterval(timer);
 }
 
-const actions: Record<"list" | "detail" | "save" | "search" | "highlight" | "handoff" | "context" | "quote", ProjectAction[]> = {
+const actions: Record<"list" | "detail" | "save" | "search" | "highlight" | "handoff" | "context" | "withdraw" | "quote", ProjectAction[]> = {
   quote: ["read"],
-  context: ["read"],
+  context: ["read","continuity"],
+  withdraw: ["read","continuity"],
   handoff: ["read"],
   list: ["list", "read"],
   detail: ["read"],
@@ -40,11 +44,11 @@ const actions: Record<"list" | "detail" | "save" | "search" | "highlight" | "han
 
 export function projectConsole(host: AegisHostRuntime, principalId: string, current: () => boolean,
   consoleSecrets: readonly string[], operation: keyof typeof actions, input: unknown,
-  handoff: HandoffAction, session:string, quoteCheck?: QuoteCheck, signal?: AbortSignal) {
+  handoff: HandoffAction, session:string, quoteCheck?: QuoteCheck, signal?: AbortSignal, direct=false) {
   const owner = { principalId, scopeId: host.config.defaultScopeId ?? "scope:default" };
   const access = projectSources(host,owner);
   const store = createProjectStore(host.govDb, (target, action) =>
-    target.principalId === principalId && target.scopeId === owner.scopeId && actions[operation].includes(action) && current(), access);
+    target.principalId === principalId && target.scopeId === owner.scopeId && actions[operation].includes(action) && current(), access,host.config.now);
   const invalid = () => new ProjectError(400, "invalid_project_input");
   if (!input || typeof input !== "object" || Array.isArray(input)) throw invalid();
   const config = host.config;
@@ -53,31 +57,53 @@ export function projectConsole(host: AegisHostRuntime, principalId: string, curr
     return quoteCheck({host, owner, session, current, guard, signal}, input as Record<string,unknown>);
   }
   if (operation === "context") {
-    const {conversationId,runtimeEpoch,confirm,revoke} = input as Record<string,unknown>;
-    if (Object.keys(input).length !== (confirm!==undefined || revoke!==undefined ? 3 : 2) ||
+    const {conversationId,runtimeEpoch,confirm,revoke,selection} = input as Record<string,unknown>;
+    if (Object.keys(input).length !== (confirm!==undefined || revoke!==undefined || selection!==undefined ? 3 : 2) ||
         (confirm!==undefined && typeof confirm!=="string") || (revoke!==undefined && revoke!==true) ||
         typeof conversationId !== "string" ||
         !/^\d{1,20}$/.test(conversationId) || runtimeEpoch !== host.runtimeEpoch) throw invalid();
-    if (!current() || !hasActiveScopeAccess(host.govDb,owner.scopeId,principalId) ||
-        !access.resolve("conversation",conversationId)) throw new ProjectError(403,"project_forbidden");
+    const auth = {...owner,conversationId,runtimeEpoch};
+    const request = selection as Record<string,unknown>|undefined;
+    const directoryAction = typeof request?.mode==="string" && request.mode.startsWith("directory");
+    const stopping = directoryAction && String(request?.mode).startsWith("directoryStop");
+    if (!current() || !hasInteractiveConversation(host.govDb,auth) ||
+        (!stopping && !access.resolve("conversation",conversationId))) throw new ProjectError(403,"project_forbidden");
     const link = host.govDb.prepare(`SELECT project_id,link_id FROM project_sources JOIN projects USING(project_id)
       WHERE principal_id=? AND scope_id=? AND status='active' AND kind='conversation'
         AND source_id=? AND runtime_epoch=? AND detached_at IS NULL AND entry_id IS NULL`)
       .get(principalId,owner.scopeId,conversationId,host.runtimeEpoch);
     if (!link) {
-      if (confirm!==undefined || revoke) throw new ProjectError(409,"project_changed");
+      if (confirm!==undefined || revoke || selection!==undefined) throw new ProjectError(409,"project_changed");
+      return {context:null};
+    }
+    // File changes may prevent reading a conversation. Only withdrawal of an
+    // existing grant is independent of the contents of that file.
+    if (stopping && request) {
+      if (typeof request.projectId!=="string" || request.projectId!==link.project_id ||
+          typeof request.revision!=="number") throw invalid();
+      directoryConsole(host,store,auth,request.projectId,request.revision,String(link.link_id),session,request,direct);
       return {context:null};
     }
     if (revoke) {
       const record = projectRecord(host.govDb,host.runtimeEpoch,conversationId);
+      if (record?.version_ref.startsWith("v26:")) throw new ProjectError(409,"project_changed");
       if (record) forgetProjectConfirmation(host.govDb,record.record_id);
       return {context:null};
     }
     const project = store.get(owner,String(link.project_id));
     const source = project.sources.find(s => s.linkId===link.link_id);
-    if (!source || !current()) return {context:null};
-    return {context:{projectId:project.projectId,revision:project.revision,linkId:source.linkId,
-      ...projectContext(project),disclosure:projectDisclosure(host,project,owner,conversationId,
+    if (!source || !current()) {
+      if (selection!==undefined || confirm!==undefined) throw new ProjectError(409,"project_changed");
+      return {context:null};
+    }
+    if (directoryAction && request?.root) guard(request.root);
+    const directory = directoryConsole(host,store,{...owner,conversationId,runtimeEpoch},project.projectId,
+      project.revision,source.linkId,session,directoryAction ? request : undefined,direct);
+    if (directoryAction) return {directory};
+    const continuation = projectContinuation(host,store,project,owner,conversationId,source.linkId,session,guard,selection);
+    if (selection !== undefined) return {context:null};
+    return {context:{projectId:project.projectId,revision:project.revision,linkId:source.linkId,continuation,directory,
+      ...projectContext(project,!!continuation?.active),disclosure:projectDisclosure(host,project,owner,conversationId,
         source.linkId,current,guard,session,confirm)}};
   }
   if (operation === "search") {
@@ -112,7 +138,20 @@ export function projectConsole(host: AegisHostRuntime, principalId: string, curr
   if (operation === "detail") {
     if (Object.keys(input).length !== 1 || !("projectId" in input) || typeof input.projectId !== "string" ||
         !/^project_[a-f0-9]{32}$/.test(input.projectId)) throw invalid();
-    return { project: store.get(owner, input.projectId) };
+    const project = store.get(owner,input.projectId);
+    const hasBackground = !!host.govDb.prepare(`SELECT 1 FROM continuity_grants WHERE project_id=?
+      AND operation='background' AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?)`)
+      .get(project.projectId,host.config.now?.() ?? Date.now());
+    return { project: {...project,hasBackground,
+      ...(direct ? {commands:projectCommands(host.govDb,owner,project.projectId)} : {})} };
+  }
+  if (operation==="withdraw") {
+    const {action,receipt,projectId,expectedRevision} = input as Record<string,unknown>;
+    if (Object.keys(input).length!==4 || action!=="withdraw" || typeof receipt!=="string" ||
+        typeof projectId!=="string" || typeof expectedRevision!=="number") throw invalid();
+    guard(input);
+    return store.save(owner,{action:"continuity",projectId,expectedRevision,receipt,
+      choice:{kind:"withdraw",compressionOnly:false}});
   }
   function guard(value: unknown, key = "", depth = 0) {
     if (depth > 6) throw invalid();

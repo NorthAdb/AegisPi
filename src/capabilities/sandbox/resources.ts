@@ -41,7 +41,7 @@ interface ResourceIdentity {
   attempt: number;
 }
 
-export function stageThreeResources(identity: ResourceIdentity): SandboxResource[] {
+export function sandboxResources(identity: ResourceIdentity): SandboxResource[] {
   const roles = identity.phase === "acquisition" ? ROLE_ORDER :
     ROLE_ORDER.filter((role) => role !== "proxy" && role !== "internal" && role !== "egress");
   const key = sha256Hex(JSON.stringify([
@@ -296,17 +296,6 @@ function inventoryPending(db: DatabaseSync, installationId: string): boolean {
   ).get(installationId)?.["event_type"] === "sandbox_inventory_pending_reconcile";
 }
 
-export async function checkSandboxDowngrade(db: DatabaseSync, installationId: string): Promise<boolean> {
-  if (inventoryPending(db, installationId)) return false;
-  try {
-    return (await listInstallationResources(installationId)).length === 0;
-  } catch {
-    // Installations with a sandbox history need the engine to prove resources are gone.
-    if (db.prepare("SELECT 1 FROM sandbox_jobs WHERE installation_id = ? LIMIT 1").get(installationId)) return false;
-    return !await dockerIdentity().catch(() => false);
-  }
-}
-
 export async function reconcileSandboxResources(db: DatabaseSync, installationId: string, requireDocker = true) {
   const rows = db.prepare("SELECT * FROM sandbox_jobs WHERE installation_id = ?").all(installationId) as unknown as TrackedRow[];
   const unresolved = rows.filter((row) => row.cleanup_state !== "CLEANED" || ["PREPARED", "RUNNING", "PENDING_RECONCILE"].includes(row.state));
@@ -341,7 +330,7 @@ export async function reconcileSandboxResources(db: DatabaseSync, installationId
   let cleaned = 0;
   let conflicts = 0;
   for (const row of rows) {
-    const resources = stageThreeResources({
+    const resources = sandboxResources({
       installationId, runtimeEpoch: row.runtime_epoch, jobId: row.job_id, phase: row.phase, attempt: row.attempt,
     });
     for (const resource of resources) known.set(resource.name, row);
@@ -370,7 +359,7 @@ export async function reconcileSandboxResources(db: DatabaseSync, installationId
       const jobId = labels[PREFIX + "job"];
       if ((phase !== "acquisition" && phase !== "execution") || !Number.isSafeInteger(attempt) || attempt < 1 ||
           !runtimeEpoch || !jobId) throw new Error("sandbox_inventory_labels_invalid");
-      const resources = stageThreeResources({ installationId, runtimeEpoch, jobId, phase, attempt });
+      const resources = sandboxResources({ installationId, runtimeEpoch, jobId, phase, attempt });
       if (!resources.some((r) => r.name === name && r.kind === kind)) throw new Error("sandbox_inventory_name_invalid");
       if (row && (row.engine_identity !== engine || JSON.stringify(resources) !== row.resources_json)) {
         throw new Error("sandbox_engine_changed");

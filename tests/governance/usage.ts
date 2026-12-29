@@ -36,18 +36,18 @@ try {
   } finally { db.close(); }
 } finally { await rmDirWithRetry(scratch); }
 
-for (const trustProfile of ["standard","strict"] as const) {
+{
   const dataDir = mkdtempSync(path.join(tmpdir(),"aegis-usage-http-"));
   const token = "SYNTHETIC_USAGE_TEST_CREDENTIAL", observer = "SYNTHETIC_USAGE_OBSERVER_TOKEN";
   const now = Date.UTC(2026,3,1,15,59,59);
   const zone = DEFAULT_TIME_ZONE;
   const host = await AegisHostRuntime.start({ dataDir, vault: new HostCredentialVault(), modelSlots: [],
     vaultWorkspace: createVaultWorkspace({dataDir,owner:{principalId:"owner",scopeId:"scope:default"},
-      legacyRoot:()=>undefined,preferences:()=>({trustProfile,vaultRoot:null})}),
-    egressPolicy: { stage: 3 }, fetchImpl: async () => { throw new Error("unexpected request"); },
+      legacyRoot:()=>undefined,preferences:()=>({vaultRoot:null})}),
+    fetchImpl: async () => { throw new Error("unexpected request"); },
     smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "fixture@local.test" } });
   const db = host.govDb, epoch = host.runtimeEpoch;
-  const web = await startWebServer({ host, uiMode:"stage2", port:0, consoleToken:token, consoleTokens:{ observer }, now:()=>now });
+  const web = await startWebServer({ host, port:0, consoleToken:token, consoleTokens:{ observer }, now:()=>now });
   try {
     const origin = web.baseUrl;
     async function login(secret: string) {
@@ -150,7 +150,7 @@ for (const trustProfile of ["standard","strict"] as const) {
     assert.deepEqual(await overflow.json(),{ok:false,error:"usage_total_overflow"});
     db.prepare("UPDATE scopes SET cancelled=1 WHERE scope_id=?").run(scope);
     assert.equal((await get(query)).status,404);
-    console.log(trustProfile,"PASS three pools 60 / legacy 10, current 177, lifetime 188, gaps, epochs, scopes");
+    console.log("PASS three pools 60 / legacy 10, current 177, lifetime 188, gaps, epochs, scopes");
   } finally {
     await web.close();
     await host.close();

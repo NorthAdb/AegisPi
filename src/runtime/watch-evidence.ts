@@ -24,7 +24,7 @@ export function createWatchEvidence(host: AegisHostRuntime, owner: CognitiveOwne
   const research = createResearchEvidence(host, owner);
   function activeRoot() {
     const active = host.config.vaultWorkspace?.binding(db, owner);
-    if (!active || active.trustProfile !== "standard" || active.id !== owner.vaultBinding) return hidden();
+    if (!active || active.id !== owner.vaultBinding) return hidden();
     return active.root;
   }
   function rootEpoch() {

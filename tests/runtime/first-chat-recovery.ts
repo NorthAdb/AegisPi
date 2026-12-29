@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { request } from "node:http";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -32,6 +33,42 @@ async function exercise(root: string, interrupt: boolean) {
     assert.ok(Number(before)>0);
     assert.deepEqual(host.govDb.prepare("SELECT event_key FROM audit_events WHERE entity_type='first_chat'")
       .all().map(r=>r.event_key),["begin"]);
+    const setCookie = login.headers.get("set-cookie")!;
+    assert.match(setCookie,/; HttpOnly;/);
+    assert.match(setCookie,/; SameSite=Strict;/);
+    assert(!setCookie.includes(tokens.owner));
+    const me = (base:string, cookie:string)=>fetch(base+"/api/auth/me",{headers:{cookie}});
+    assert.equal((await me(origin,"")).status,401);
+    assert.equal((await me(origin,cookie)).status,200);
+    const secondVault = path.join(root,"second-vault");
+    mkdirSync(secondVault);
+    const other = await openCognitiveFixture(path.join(root,"second"),secondVault,"http://127.0.0.1:9/v1");
+    try {
+      // A browser can send the first host's cookie to the second port.
+      assert.equal((await me(other.origin,cookie)).status,401);
+      assert.equal((await fetch(origin+"/api/auth/logout",{method:"POST",headers:{origin:other.origin,cookie}})).status,403);
+      const wrongHost = await new Promise<number|undefined>((resolve,reject)=>{
+        request(origin+"/api/health",{headers:{host:new URL(other.origin).host}},res=>{
+          res.resume();
+          resolve(res.statusCode);
+        }).on("error",reject).end();
+      });
+      assert.equal(wrongHost,403);
+      assert.equal((await me(origin,cookie)).status,200);
+      const missing = ()=>fetch(other.origin+"/api/auth/login",{method:"POST",headers:{origin:other.origin}});
+      for (let i=0;i<20;i++) assert.equal((await missing()).status,401);
+      assert.equal((await missing()).status,429);
+      assert.equal(other.host.govDb.prepare("SELECT count(*) n FROM budget_reservations").get()?.n,0);
+    } finally { await other.close(); }
+    assert.equal((await post("auth/logout",{},cookie)).status,200);
+    assert.equal((await me(origin,cookie)).status,401);
+    const again = await post("auth/login",{token:tokens.owner});
+    assert.equal(again.status,200);
+    const fresh = again.headers.get("set-cookie")!.split(";")[0]!;
+    assert.equal((await me(origin,fresh)).status,200);
+    host.govDb.prepare("UPDATE sessions SET expires_at=? WHERE revoked_at IS NULL").run(Date.now()-1);
+    assert.equal((await me(origin,fresh)).status,401);
+    console.log("PASS independent hosts, Host/Origin, session expiry, logout and rate limit");
     assert.equal(host.govDb.prepare("SELECT count(*) n FROM budget_reservations").get()?.n,0);
   } finally { await fixture.close(); }
 }

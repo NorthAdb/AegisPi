@@ -38,6 +38,7 @@ export interface ScriptedResponse {
     arguments: Record<string, unknown>;
     deadlineOffsetMs?: number;
   };
+  argumentChunks?: string[];
   toolCalls?: Array<NonNullable<ScriptedResponse["toolCall"]>>;
   httpStatus?: number;
   errorMessage?: string;
@@ -49,6 +50,7 @@ export interface ScriptedResponse {
   };
   delayMs?: number;
   holdBarrierKey?: string;
+  holdUntilRelease?: boolean;
   /** Optional progressive streaming chunks emitted sequentially with chunkDelayMs pauses. */
   chunks?: string[];
   chunkDelayMs?: number;
@@ -314,7 +316,7 @@ const server = http.createServer(async (req, res) => {
         await new Promise((r) => setTimeout(r, script.delayMs));
       }
 
-      if (script.kind === "hold_then_text" && script.holdBarrierKey) {
+      if ((script.kind === "hold_then_text" || script.holdUntilRelease) && script.holdBarrierKey) {
         notifyBarrierArrived(script.holdBarrierKey);
         await new Promise<void>((resolve) => {
           const list = heldBarriers.get(script.holdBarrierKey!) ?? [];
@@ -405,6 +407,7 @@ const server = http.createServer(async (req, res) => {
       }
 
       if (script.kind === "tool_call" && toolCalls.length) {
+        const chunks=script.argumentChunks;
         writeSseEvent(res, {
           id,
           object: "chat.completion.chunk",
@@ -416,12 +419,20 @@ const server = http.createServer(async (req, res) => {
               delta: {
                 role: "assistant",
                 ...(script.text === undefined ? {} : { content: script.text }),
-                tool_calls: toolCalls.map((call, index) => ({ index, id: call.id, type: "function", function: { name: call.name, arguments: JSON.stringify(call.arguments) } })),
+                tool_calls: toolCalls.map((call, index) => ({ index, id: call.id, type: "function", function: { name: call.name, arguments: chunks?.[0] ?? JSON.stringify(call.arguments) } })),
               },
               finish_reason: null,
             },
           ],
         });
+        if (chunks) {
+          if (script.firstChunkBarrierKey) notifyBarrierArrived(script.firstChunkBarrierKey);
+          for (const part of chunks.slice(1)) {
+            await new Promise(resolve=>setTimeout(resolve,script.chunkDelayMs ?? 0));
+            writeSseEvent(res,{id,object:"chat.completion.chunk",created,model:modelName,
+              choices:[{index:0,delta:{tool_calls:[{index:0,function:{arguments:part}}]},finish_reason:null}]});
+          }
+        }
         writeSseEvent(res, {
           id,
           object: "chat.completion.chunk",

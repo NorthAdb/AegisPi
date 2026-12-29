@@ -50,7 +50,7 @@ function durable() {
     const count = (table: string) => db.prepare("SELECT count(*) n FROM " + table).get()!.n;
     return {
       notes: db.prepare("SELECT note_id,version,content_digest,deleted_at FROM memory_notes ORDER BY note_id").all(),
-      related: [count("memory_refs"), count("memory_tombstones"), count("memory_dreaming_suggestions"),
+      related: [count("memory_refs"), count("memory_tombstones"),
         count("dreaming_proposals"), count("proposals")],
       legacy: count("wiki_proposals"),
       revisions: db.prepare("SELECT origin_kind,origin_id,proposal_id,status FROM wiki_revisions").all().map(r => ({ ...r })),

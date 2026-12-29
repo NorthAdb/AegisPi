@@ -33,7 +33,7 @@ let web: Awaited<ReturnType<typeof startWebServer>> | undefined;
 let edge: Awaited<ReturnType<typeof launchReliableHeadlessBrowser>> | undefined;
 try {
   host = await AegisHostRuntime.start({
-    dataDir: path.join(root, "data"), vault, egressPolicy: { stage: 3 }, consoleCredentials: tokens,
+    dataDir: path.join(root, "data"), vault, consoleCredentials: tokens,
     smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "fixture@local.test" },
     modelSlots: [{ slotName: "router", provider: "fake-local", modelId, baseUrl: fake.baseUrl, contextWindow: 32_768,
       maxTokens: 1024, credentialSlotId: "fixture", outboundAuthorized: true,
@@ -43,7 +43,7 @@ try {
   const db = host.govDb;
   const epoch = host.runtimeEpoch;
   ensureScope(db, { scopeId: "scope:observer", allowedPrincipals: ["observer"], allowedTools: [], allowedTargets: [] });
-  web = await startWebServer({ host, uiMode: "stage2", port: 0, consoleToken: tokens.get("owner"),
+  web = await startWebServer({ host, port: 0, consoleToken: tokens.get("owner"),
     consoleTokens: { observer: tokens.get("observer")! } });
   const origin = web.baseUrl;
   const login = async (principal: string) => {

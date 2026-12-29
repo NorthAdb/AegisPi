@@ -1,17 +1,23 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@earendil-works/elanor-react";
 import { projectPost, projectsChanged, searchSources, sourceRef, useProjectRefresh, type Summary } from "../client/projects";
+import { ProjectFiles, type FileRef, type Directory } from "./ProjectFiles";
 import { AUTH_ENDED } from "../client/tab-drafts";
 
 type Context = Pick<Summary,"name"|"goal"|"projectId"|"revision"> & {
-  linkId:string; entries:{entryId:string; kind:string; body:string; conditions?:string; reason?:string}[];
+  directory?:Directory;
+  linkId:string; entries:{entryId:string; kind:string; origin?:string; version:number; body:string; conditions?:string; reason?:string}[];
+  continuation?:{fingerprint:string;preview:string;principal:string;active:boolean;compression:boolean;
+    permission?:{includeFuture:boolean;expiresAt:number|null};target:{provider:string;modelId:string;baseUrl:string}};
   disclosure:{available:false}|{available:true;active:boolean;preview:string;fingerprint:string;characters:number;
     destination:{provider:string;modelId:string;baseUrl:string}};
 };
 
-export function ChatProject({ conversationId, runtimeEpoch, open, nextPage, disabled, onRevoked }: {
+export function ChatProject({ conversationId, runtimeEpoch, open, nextPage, summary, disabled, onRevoked, reference }: {
+  reference:(file:FileRef)=>void;
   onRevoked: () => void;
-  nextPage:(projectId:string,revision:number,fromLinkId:string)=>void;
+  nextPage:(projectId?:string,revision?:number,fromLinkId?:string,linkOnly?:boolean,analysis?:boolean)=>void;
+  summary?:()=>void;
   conversationId:string; runtimeEpoch:string; open:(id:string)=>void; disabled:boolean;
 }) {
   const [context,setContext] = useState<Context|null>();
@@ -19,6 +25,9 @@ export function ChatProject({ conversationId, runtimeEpoch, open, nextPage, disa
   const [error,setError] = useState("");
   const [busy,setBusy] = useState(false);
   const [review,setReview] = useState("");
+  const [future,setFuture] = useState(false);
+  const [compression,setCompression] = useState(false);
+  const [days,setDays] = useState("30");
   const generation = useRef(0);
   function hide() {
     generation.current++;
@@ -72,6 +81,29 @@ export function ChatProject({ conversationId, runtimeEpoch, open, nextPage, disa
     }
   }
   const disclosure = context?.disclosure.available ? context.disclosure : null;
+  const continued = context?.continuation;
+  async function select(mode:"remember"|"reuse"|"withdraw"|"stopCompression"|"allowCompression") {
+    if (!context || !continued || busy) return;
+    const id = ++generation.current;
+    setBusy(true);
+    setError("");
+    try {
+      await projectPost("context",{runtimeEpoch,conversationId,selection:{
+        projectId:context.projectId,revision:context.revision,mode,
+        ...(mode==="allowCompression" ? {fingerprint:continued.fingerprint} : {}),
+        ...(mode==="remember" ? {fingerprint:review,includeFuture:future,compaction:compression,days:Number(days)||null} : {}),
+      }});
+      if (id!==generation.current) return;
+      if (mode==="withdraw" && continued.active) onRevoked();
+      projectsChanged();
+    } catch {
+      if (id===generation.current) setError("项目或许可已变化，请重新核对。草稿已保留。");
+    } finally {
+      if (id===generation.current) {
+        setBusy(false); setReview(""); void reload();
+      }
+    }
+  }
   async function authorize(revoke:boolean) {
     if (!disclosure || busy) return;
     const id = ++generation.current;
@@ -96,27 +128,69 @@ export function ChatProject({ conversationId, runtimeEpoch, open, nextPage, disa
     } finally { if (id===generation.current) setBusy(false); }
   }
   if (context===undefined) return null;
+  const active = disclosure?.active || continued?.active;
+  const kinds: Record<string,string> = {constraint:"限制",decision:"决定",progress:"进展",pending:"待办",next:"下一步"};
   return <details className="border-b border-line px-4 py-1 text-xs shrink-0 max-h-[30vh] overflow-auto break-words" data-chat-project>
-    <summary className="cursor-pointer">{context ? (disclosure?.active ? "已带背景 · " : "仅关联 · ")+context.name : "关联项目"}</summary>
-    {!disclosure?.active && <p className="my-2">仅关联不会把项目背景发送给模型。</p>}
+    <summary className="cursor-pointer">{context ? (active ? "已带背景 · " : "仅关联 · ")+context.name : "关联项目 · 继续到新对话"}</summary>
+    <div className="flex flex-wrap gap-2 my-2">
+      <Button hierarchy="primary" data-project-page disabled={busy || disabled}
+        onClick={()=>nextPage(context?.projectId,context?.revision,context?.linkId)}>继续到新对话</Button>
+      {context?.directory?.bound && context.directory.local && <Button hierarchy="secondary" data-action="new-analysis" disabled={busy||disabled}
+        onClick={()=>nextPage(context.projectId,context.revision,context.linkId,false,true)}>新开仅分析对话并保留输入</Button>}
+      {context && continued?.permission && <Button hierarchy="secondary" disabled={busy||disabled}
+        onClick={()=>nextPage(context.projectId,context.revision,context.linkId,true)}>只关联新对话</Button>}
+      {summary && <Button hierarchy="secondary" data-action="conversation-handoff" disabled={busy||disabled}
+        onClick={summary}>单独生成交接摘要（调用模型）</Button>}
+    </div>
+    <p>{!context ? "未关联项目，将打开空白对话。" : continued?.permission ?
+      "默认重新核验本项目许可并带入有效背景，不复制聊天或生成摘要。" :
+      "新对话仅关联当前项目，不复制聊天或生成摘要。"}</p>
+    {!active && <p className="my-2">仅关联不会把项目背景发送给模型。</p>}
     {context ? <>
       <p>{context.goal}</p>
+      {context.directory && <ProjectFiles key={context.revision} directory={context.directory} reference={reference}
+        identity={{conversationId,runtimeEpoch,projectId:context.projectId,revision:context.revision}}
+        disabled={disabled||busy} refresh={()=>{projectsChanged();void reload();}}/>}
       {context.entries.map(e=><p key={e.entryId} className="my-1 whitespace-pre-wrap">
-        {e.kind==="constraint"?"限制":"决定"} · {e.body}{e.reason && " · "+e.reason}{e.conditions && " · "+e.conditions}
+        {kinds[e.kind]} · {e.origin==="plan"?"计划 · ":""}{e.body}（v{e.version}）{e.reason && " · "+e.reason}{e.conditions && " · "+e.conditions}
       </p>)}
       <div className="flex flex-wrap gap-2 mt-2">
       <Button hierarchy="secondary" onClick={()=>open(context.projectId)}>查看项目</Button>
-      <Button hierarchy="secondary" data-project-page disabled={busy || disabled}
-        onClick={()=>nextPage(context.projectId,context.revision,context.linkId)}>按项目翻页</Button>
       </div>
-      <p className="my-2">项目翻页仅关联新对话，不调用摘要模型，也不复制聊天记录。请在新页核对决定和限制，重新授权后才会带入。</p>
-      {disclosure?.active ? <>
+      {continued && <div className="my-2 space-y-2">
+        <p>受管项目 · {continued.principal} · 无需目录。此处不授予文件读写、索引、本机执行或独立摘要权限。</p>
+        <p>前台对话 · {continued.target.provider} / {continued.target.modelId} · {continued.target.baseUrl}</p>
+        {continued.permission && <>
+          <p>{continued.permission.includeFuture?"包括以后确认的普通修订":"仅限当前事实版本"} ·
+            {continued.permission.expiresAt ? new Date(continued.permission.expiresAt).toLocaleString()+" 到期":"直到撤销"}
+            {continued.compression?" · 含同目标必要压缩":" · 不含压缩"}</p>
+          {!active && <Button hierarchy="secondary" disabled={busy||disabled} onClick={()=>void select("reuse")}>使用已授权背景</Button>}
+          {!continued.compression && <Button hierarchy="secondary" disabled={busy||disabled}
+            onClick={()=>void select("allowCompression")}>按相同范围和期限允许同目标必要压缩</Button>}
+          {continued.compression && <Button hierarchy="tertiary" disabled={busy} onClick={()=>void select("stopCompression")}>仅撤销压缩</Button>}
+          <Button hierarchy="secondary" disabled={busy} data-project-withdraw onClick={()=>void select("withdraw")}>撤销项目持续许可</Button>
+        </>}
+        {continued.active && <details><summary>本次带入的项目记录与版本</summary>
+          <pre className="whitespace-pre-wrap break-all">{continued.preview}</pre></details>}
+        {!active && !continued.permission && <Button hierarchy="secondary" data-project-remember-review disabled={busy||disabled}
+          onClick={()=>setReview(continued.fingerprint)}>核对并记住项目背景</Button>}
+        {!active && review===continued.fingerprint && <>
+          <p>包括用户确认的限制、决定、进展、待办与下一步。排除原句、关联全文、私密资料和外部声明。</p>
+          <pre className="whitespace-pre-wrap break-all" data-project-facts>{continued.preview}</pre>
+          <label className="block">保留期限 <select value={days} onChange={e=>setDays(e.target.value)}>
+            <option value="7">7 天</option><option value="30">30 天</option><option value="0">直到撤销</option></select></label>
+          <label className="block"><input type="checkbox" checked={future} onChange={e=>setFuture(e.target.checked)}/> 包括以后确认的普通修订</label>
+          <label className="block"><input type="checkbox" checked={compression} onChange={e=>setCompression(e.target.checked)}/> 同一目标的必要压缩</label>
+          <Button hierarchy="primary" disabled={busy||disabled} data-project-remember onClick={()=>void select("remember")}>允许并带入</Button>
+        </>}
+      </div>}
+      {continued?.active ? null : disclosure?.active ? <>
         <p>本会话对话和压缩使用 {disclosure.destination.modelId}。撤销后将停止后续披露，需在新对话中继续。</p>
         <Button hierarchy="secondary" data-project-revoke disabled={busy} onClick={()=>void authorize(true)}>撤销背景授权</Button>
       </> : <>
         <Button hierarchy="tertiary" data-chat-unlink disabled={busy||disabled} onClick={()=>void change("unlink",context)}>解除关联</Button>
         <Button hierarchy="secondary" data-project-review disabled={busy||disabled||!disclosure}
-          onClick={()=>setReview(disclosure?.fingerprint ?? "")}>核对模型与背景</Button>
+          onClick={()=>setReview(disclosure?.fingerprint ?? "")}>仅本对话 · 核对目标、限制与决定</Button>
         {!disclosure && <p>模型不可用或背景未通过检查，可保留本地关联。</p>}
         {disclosure && review===disclosure.fingerprint && <div className="my-2">
           <p>本对话及压缩 · {disclosure.destination.provider} / {disclosure.destination.modelId} · {disclosure.destination.baseUrl}</p>

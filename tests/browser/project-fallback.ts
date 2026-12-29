@@ -60,7 +60,9 @@ try {
   async function projects() {
     await click("[data-nav-view=workspace]");
     await cdp.waitFor("!!document.querySelector('[data-action=open-topics]')");
-    if (!await cdp.evalJs("!!document.querySelector('.project-panel')")) await click("[data-action=open-topics]");
+    if (await cdp.evalJs("document.querySelector('[data-action=open-topics]').getAttribute('aria-expanded')==='false'"))
+      await click("[data-action=open-topics]");
+    await cdp.waitFor("!!document.querySelector('fieldset.project-panel:not(:disabled)')");
   }
   async function login(token: string) {
     await input("[data-login-token]", token);
@@ -137,7 +139,7 @@ try {
         assert.equal(db.prepare("SELECT count(*) n FROM project_sources WHERE detached_at IS NOT NULL").get()?.n,2);
         assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(),[]);
       }
-    } finally { await fixture.close(); }
+    } finally { await fixture.close(true); }
   }
   assert.equal((await fake.stats()).totalPhysicalRequests,0);
   console.log("PASS GEM-005 A/B/A, two projects, replay, manual relink, 0 calls");
@@ -268,23 +270,47 @@ try {
     await click(confirm);
     await cdp.waitFor("document.querySelector('article.project-entry')?.innerText.includes('核对后纠正')");
     assert.equal(await cdp.evalJs("document.querySelectorAll('article.project-entry').length"),4);
+    await click("[data-project-new]:enabled");
+    await input("[data-project-name]","MySQL");
+    await click("[data-project-save]");
+    await input(quick,"进展：锁已学完\n下一步：慢 SQL");
+    await click(confirm);
+    await cdp.waitFor("document.querySelectorAll('article.project-entry').length===2");
+    await click("[data-project-continue]:enabled");
+    await click("[data-chat-project] summary");
+    await input("[data-chat-input]","保留本地草稿");
+    await click("[data-project-remember-review]:enabled");
+    await cdp.waitFor("document.querySelector('[data-project-facts]')?.textContent.includes('慢 SQL')");
+    await click("[data-project-remember]:enabled");
+    await cdp.waitFor("document.querySelector('[data-chat-project] summary')?.innerText.includes('已带背景')");
+    assert.equal(await cdp.evalJs("document.querySelector('[data-chat-input]').value"),"保留本地草稿");
+    await reviewConsoleThemes(cdp,evidenceDir,"project-continuation","[data-chat-project]");
+    const count = () => drafts.host.govDb.prepare("SELECT count(*) n FROM conversation_sources WHERE source_type='project_context'").get()?.n;
+    assert.equal(count(),1);
+    await click("[data-project-page]:enabled");
+    await eventually(async()=>count()===2);
+    await cdp.waitFor("document.querySelector('[data-chat-project]:not([open]) summary')?.innerText.includes('已带背景')");
+    assert.equal(drafts.host.govDb.prepare("SELECT count(*) n FROM continuity_grants").get()?.n,1);
+    await click("[data-chat-project] summary");
+    await click("[data-project-withdraw]");
+    await cdp.waitFor("document.body.innerText.includes('已撤销背景授权')");
     assert.equal((await fake.stats()).totalPhysicalRequests,0);
     await click("[data-action=logout]");
     await cdp.waitFor("!!document.querySelector('[data-login-token]')");
     console.log("PASS GEM-028 two tabs, new entry retry, stale correction blocked and unchanged target retried, 0 calls");
-  } finally { second?.close(); await drafts.close(); }
+  } finally { second?.close(); await drafts.close(true); }
 
   mkdirSync(path.join(root,"vault"));
-  const strict = await openCognitiveFixture(path.join(root,"strict"),path.join(root,"vault"),fake.baseUrl,
-    undefined,{ strict:true, now:Date.now() });
+  const detached = await openCognitiveFixture(path.join(root,"detached"),path.join(root,"vault"),fake.baseUrl,
+    undefined,{ unbound:true, now:Date.now() });
   try {
-    await cdp.send("Page.navigate", { url: strict.origin + "/offline.html" });
+    await cdp.send("Page.navigate", { url: detached.origin + "/offline.html" });
     await cdp.waitFor("document.body?.innerText.includes('本机 AegisPi 服务离线')");
     await cdp.evalJs("caches.open('aegispi-static-fixture-old').then(c=>c.put('/api/projects/detail',new Response('严格档隔离标记'))).then(()=>true)");
-    await cdp.send("Page.navigate", { url: strict.origin });
+    await cdp.send("Page.navigate", { url: detached.origin });
     await login(tokens.owner);
     await create("严格档隔离标记");
-    await reviewConsoleThemes(cdp, evidenceDir, "strict-project", "[data-project-picker]");
+    await reviewConsoleThemes(cdp, evidenceDir, "detached-project", "[data-project-picker]");
     await click("[data-action=logout]");
     await login(tokens.observer);
     await checkStorage();
@@ -292,7 +318,7 @@ try {
     assert.equal(await cdp.evalJs("!!document.querySelector('[data-project-new]:disabled')"), true);
     assert.equal(await cdp.evalJs("document.body.innerText.includes('严格档隔离标记')"), false);
     await reviewConsoleThemes(cdp, evidenceDir, "observer-denied", ".project-panel");
-    strict.host.govDb.prepare("UPDATE scopes SET allowed_principals_json=?,scope_epoch=scope_epoch+1 WHERE scope_id='scope:default'")
+    detached.host.govDb.prepare("UPDATE scopes SET allowed_principals_json=?,scope_epoch=scope_epoch+1 WHERE scope_id='scope:default'")
       .run(JSON.stringify(["owner","observer"]));
     await click(".project-panel [data-project-new] + button");
     await cdp.waitFor("!!document.querySelector('[data-project-new]:enabled')");
@@ -302,8 +328,8 @@ try {
     assert.equal((await fake.stats()).totalPhysicalRequests, 0);
     await click("[data-action=logout]");
     await cdp.waitFor("!!document.querySelector('[data-login-token]')");
-    console.log("PASS strict, observer denied then granted, isolated project, conversation only, 0 calls");
-  } finally { await strict.close(); }
+    console.log("PASS detached, observer denied then granted, isolated project, conversation only, 0 calls");
+  } finally { await detached.close(true); }
 
   const vault = new HostCredentialVault();
   const router = "fallback-router", summary = "fallback-summary";
@@ -312,11 +338,11 @@ try {
   const slot = { provider:"fake-local", baseUrl:fake.baseUrl, credentialSlotId:"fixture", outboundAuthorized:true,
     contextWindow:8192, maxTokens:512, priceSchedule:{ priceVersion:"fixture", inputPerMTokMu:0, outputPerMTokMu:0,
       syntheticFixedUpperMu:100, syntheticFixedActualMu:60 } };
-  const host = await AegisHostRuntime.start({ dataDir:path.join(root,"plain"), vault, egressPolicy:{stage:3},
+  const host = await AegisHostRuntime.start({ dataDir:path.join(root,"plain"), vault,
     smtpConfig:{host:"127.0.0.1",port:9,fromAddress:"fixture@local.test"},
     modelSlots:[{...slot,slotName:"router",modelId:router},{...slot,slotName:"summary",modelId:summary,pool:"summary"}] });
   try {
-    const web = await startWebServer({ host, uiMode:"stage2", port:0, consoleToken:tokens.owner });
+    const web = await startWebServer({ host, port:0, consoleToken:tokens.owner });
     try {
       await cdp.send("Page.navigate", { url:web.baseUrl });
       await login(tokens.owner);
@@ -334,6 +360,7 @@ try {
       await click("[data-action=send-chat]:enabled");
       await cdp.waitFor("document.querySelector('[data-chat-stream]')?.innerText.includes('本轮回复保留')");
       await cdp.evalJs("window.confirm = () => true");
+      await click("[data-chat-project]:not([open]) summary");
       await click("[data-action=conversation-handoff]:enabled");
       await cdp.waitFor("document.body.innerText.includes('未能生成交接，可在当前对话继续')");
       assert.equal(await cdp.evalJs("document.querySelector('[data-chat-stream]').innerText.includes('本轮回复保留')"),true);

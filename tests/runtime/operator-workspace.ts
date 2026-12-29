@@ -23,7 +23,7 @@ const token = "SYNTHETIC_OPERATOR_WORKSPACE_TOKEN";
 const other = "SYNTHETIC_OTHER_OPERATOR_TOKEN";
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^AEGISPI_/i.test(key)));
 const fake = await startFakeModelServer(path.join(root, "fake"));
-const nodeArgs = [path.resolve("src/index.ts"), "--stage", "3", "--port", "0", "--data-dir", dataDir,
+const nodeArgs = [path.resolve("src/index.ts"), "--port", "0", "--data-dir", dataDir,
   "--allow-synthetic-fake-model", "--model-base-url", fake.baseUrl];
 const child = spawn(process.execPath, nodeArgs, {
   env: { ...env, AEGISPI_CONSOLE_TOKEN: token, AEGISPI_PRINCIPAL_TOKENS_JSON: JSON.stringify({ observer: other }) },
@@ -194,7 +194,7 @@ try {
   try {
     const marker = "updated synthetic workspace content";
     const tool = '"name":"workspace_read_file"';
-    await fake.queue({ watchMarkers: [marker, tool], scripts: [
+    await fake.queue({ watchMarkers: [marker, tool, "memory_save", "run_worker", "workspace_write_managed"], scripts: [
       { kind: "text", modelId: "fake-router-1", text: "Paused." },
       { kind: "tool_call", modelId: "fake-router-1", toolCall: { id: "read", name: "workspace_read_file", arguments: { path: "fixture.txt" } } },
       { kind: "text", modelId: "fake-router-1", text: "Done." },
@@ -203,6 +203,10 @@ try {
       const { conversationId: id } = await (await call("/api/conversations", "POST", {}, cookie)).json();
       const route = "/api/conversations/" + id;
       if (paused) assert.ok((await call(route + "/workspace-access", "POST", { runtimeEpoch, paused }, cookie)).ok);
+      if (!paused) {
+        const access = await call(route + "/workspace-access","POST",{runtimeEpoch,analysis:true},cookie);
+        assert.equal((await access.json()).analysis,true);
+      }
       const response = await call(route + "/chat", "POST", { runtimeEpoch, chatKey: crypto.randomUUID(), content: "Read fixture.txt" }, cookie);
       assert.ok(response.ok, "chat " + response.status);
       await until(async () => activeDb.prepare("SELECT 1 FROM conversation_runs WHERE conversation_id=? AND status='DONE'").get(id) ?? null);
@@ -210,6 +214,8 @@ try {
       const last = stats.records.at(-1)!;
       assert.equal(Boolean(last.markerHits?.[tool]), !paused, "tool availability");
       assert.equal(Boolean(last.markerHits?.[marker]), !paused, "authorized bytes");
+      for (const name of ["memory_save","run_worker","workspace_write_managed"]) assert.ok(!last.markerHits?.[name]);
+      assert.equal((await call(route + "/workspace-access","POST",{runtimeEpoch,analysis:true},cookie)).status,409);
       if (!paused) {
         await fake.queue({ watchMarkers: [marker, tool, "workspace_write_managed", "tool_search"],
           scripts: [{ kind: "text", modelId: "fake-router-1", text: "Paused after reading." }] });
@@ -253,8 +259,15 @@ try {
     mkdirSync(path.join(launcherFixture, "src"));
     const copiedLauncher = path.join(launcherFixture, "scripts", "start-local.ps1");
     copyFileSync(launcher, copiedLauncher);
+    copyFileSync(path.resolve("scripts/resolve-node.ps1"), path.join(launcherFixture, "scripts", "resolve-node.ps1"));
     writeFileSync(path.join(launcherFixture, "src", "index.ts"), `
       import { createHash } from "node:crypto";
+      import { mkdirSync } from "node:fs";
+      if (process.argv.includes("--initialize-only")) {
+        if (process.argv[2] !== "--data-dir" || process.argv[3] !== process.env.TEST_LAUNCHER_DIR) process.exit(2);
+        mkdirSync(process.argv[3], { recursive: true });
+        process.exit(0);
+      }
       const token = process.env.AEGISPI_CONSOLE_TOKEN ?? "";
       if (!/^[a-f\\d]{64}$/.test(token)) process.exit(1);
       console.log(createHash("sha256").update(token).digest("hex"));
@@ -262,7 +275,7 @@ try {
     const launcherData = path.join(root, "launcher-data");
     const runLauncher = (shell: string, ...flags: string[]) => {
       const run = spawnSync(shell, ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", copiedLauncher,
-        "-NodeExe", process.execPath, "-DataDir", launcherData, "-Port", String(port), ...flags], { env, encoding: "utf8" });
+        "-NodeExe", process.execPath, "-DataDir", launcherData, "-Port", String(port), ...flags], { env: { ...env, TEST_LAUNCHER_DIR: launcherData }, encoding: "utf8" });
       assert.equal(run.status, 0, run.stderr);
       return /^([a-f\d]{64})\r?$/m.exec(run.stdout)?.[1];
     };

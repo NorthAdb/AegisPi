@@ -11,7 +11,7 @@ import {
   StdioTransport,
   type Tool as McpTool,
 } from "@earendil-works/pi-mcp";
-import type { HostCredentialVault, StageProfile } from "../governance/credentials.ts";
+import type { HostCredentialVault } from "../governance/credentials.ts";
 import { writeAuditEvent } from "../governance/db.ts";
 import {
   computeMcpToolFingerprint,
@@ -34,8 +34,8 @@ export interface GitHubMcpBridgeConfig {
   credentialSlotId: string;
   patEnvVarName?: string;
   extraNonSecretEnv?: Record<string, string>;
-  /** Stage profile (defaults to 1 = strictly read-only; Stage 2 allows write mode only when pin read_only_mode=0). */
-  stage?: StageProfile;
+  /** Requires independent opt-in and a verified writable pin. */
+  allowWrites?: boolean;
   govDb: DatabaseSync;
   vault: HostCredentialVault;
   operatorConnectionId?: string;
@@ -113,7 +113,7 @@ function buildMinimalWindowsEnv(extra?: Record<string, string>): Record<string, 
 export class GitHubMcpBridge {
   readonly #config: GitHubMcpBridgeConfig;
   readonly #now: () => number;
-  readonly #stage: StageProfile;
+  readonly #allowWrites: boolean;
   #client: McpClient | null = null;
   #transport: StdioTransport | null = null;
   #loadedTools = new Map<string, McpTool>();
@@ -129,7 +129,7 @@ export class GitHubMcpBridge {
   constructor(config: GitHubMcpBridgeConfig) {
     this.#config = config;
     this.#now = config.now ?? (() => Date.now());
-    this.#stage = config.stage ?? 1;
+    this.#allowWrites = config.allowWrites === true;
   }
 
   get serverId(): string {
@@ -228,12 +228,12 @@ export class GitHubMcpBridge {
       };
     }
     const isReadOnlyPin = binCheck.pin.read_only_mode === 1;
-    if (this.#stage === 1 && !isReadOnlyPin) {
+    if (!this.#allowWrites && !isReadOnlyPin) {
       this.#lastPauseReason = "mcp_not_read_only";
       return {
         ok: false,
         code: "mcp_not_read_only",
-        reason: "Stage 1 requires GitHub MCP server read_only_mode=1",
+        reason: "Read-only bridge requires GitHub MCP server read_only_mode=1",
         approvedTools: [],
         quarantinedTools: [],
       };
@@ -566,7 +566,7 @@ export class GitHubMcpBridge {
 
     const lowerName = toolName.toLowerCase();
     if (WRITE_TOOL_PREFIXES.some((p) => lowerName.startsWith(p))) {
-      return deny("stage1_github_write_disabled", `Read-only path blocks write MCP tool: ${toolName}`);
+      return deny("github_write_disabled", `Read-only path blocks write MCP tool: ${toolName}`);
     }
 
     const liveObservedSha256 = this.#loadedToolFingerprints.get(toolName) ?? null;
@@ -627,8 +627,8 @@ export class GitHubMcpBridge {
   }
 
   /**
-   * Stage 2 controlled write execution. Invoked EXCLUSIVELY by the sole host submitter
-   * AFTER T4 CAS READY -> SUBMITTING commits. Re-checks admission pause, Stage 2 write mode,
+   * Controlled write execution. Invoked EXCLUSIVELY by the sole host submitter
+   * AFTER T4 CAS READY -> SUBMITTING commits. Re-checks admission pause, write permission,
    * live in-memory tool presence/fingerprint, AND live DB pin fingerprint BEFORE sending JSON-RPC.
    *
    * S2-P0-1 & S2-P0-4: Unconfirmed write outcomes require manual reconciliation.
@@ -639,7 +639,7 @@ export class GitHubMcpBridge {
     args: Record<string, unknown>,
     opts: { expectedSchemaSha256: string },
   ): Promise<McpCallOutcome> {
-    if (this.#stage < 2 || this.#readOnlyMode) {
+    if (!this.#allowWrites || this.#readOnlyMode) {
       return {
         ok: false,
         outcome: "failed_local",

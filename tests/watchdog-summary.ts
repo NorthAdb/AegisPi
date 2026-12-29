@@ -21,16 +21,16 @@ if (import.meta.main) {
   if (!RUNNER_TEMP || !GITHUB_STEP_SUMMARY) throw Error("Missing Actions summary paths");
   const lines = [
     "### 循环熔断与额外耗时",
-    `每组交替测量 ${watchdogPairs} 对完整会话，增量 p50 ≤ ${watchdogMedianLimitMs} ms，p95 ≤ ${watchdogLimitMs} ms，额外模型请求必须为零。两组独立判定。`, "",
+    `每组交替测量 ${watchdogPairs} 对完整会话，增量 p50 ≤ ${watchdogMedianLimitMs} ms，p95 ≤ ${watchdogLimitMs} ms，额外模型请求必须为零。`, "",
     "|版本|步骤结果|增量 p50 (ms)|增量 p95 (ms)|诊断|", "|---|---|---:|---:|---|",
   ];
-  for (const [i, label] of ["候选", "知识库签收版（现行阈值）"].entries()) {
-    const outcome = process.argv[2 + i];
-    if (!outcome || (i && process.platform !== "linux")) continue;
+  {
+    const outcome = process.argv[2];
+    if (!outcome) throw Error("Missing candidate outcome");
     let log = "";
-    try { log = readFileSync(join(RUNNER_TEMP, i ? "signed.log" : "candidate.log"), "utf8"); }
+    try { log = readFileSync(join(RUNNER_TEMP, "candidate.log"), "utf8"); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
-    lines.push(watchdogRow(label, outcome, log));
+    lines.push(watchdogRow("候选", outcome, log));
   }
   appendFileSync(GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
 }

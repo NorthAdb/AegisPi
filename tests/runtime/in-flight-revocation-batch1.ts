@@ -233,7 +233,7 @@ try {
       const vaultFile = path.join(vaultDir, "wiki/topics/Private.md");
       writeFileSync(vaultFile, "---\nsensitivity: private\n---\n# Private\nVault secret note.\n", "utf8");
       const vaultWs = createVaultWorkspace({
-        preferences: () => ({ trustProfile: "standard", vaultRoot: vaultDir }),
+        preferences: () => ({ vaultRoot: vaultDir }),
         dataDir: dataDirA02,
         owner: { principalId: "owner", scopeId: "scope:default" },
         legacyRoot: () => undefined,
@@ -565,7 +565,8 @@ try {
       let lastRequestId = "";
       const controller = createHostModelsEgress({
         govDb: db, getRuntimeEpoch: () => epoch, vault, telemetry, slots: [routerSlot, pinnedSlot],
-        egressPolicy: { stage: 2 },
+
+        resolveTaskConversation: () => "1",
         resolveBudgetOwner: () => ({ conversationId: "1", ownerTaskId: "task-a04", purpose: currentPurpose }),
         resolveConversationAuth: () => (returnNullAuth ? null : { principalId: "owner", scopeId: "scope:default" }),
         onReservationRecorded: (info) => { lastRequestId = info.requestId; },
@@ -698,12 +699,15 @@ try {
       currentPurpose = "router";
       returnNullAuth = true;
       const beforeNullAuth = receivedCount;
+      const beforeReservation = lastRequestId;
       const nullAuthMsg = await runInSpan(108, (span) =>
         models.streamSimple(fakeModel, { messages: [{ role: "user", content: "no-auth", timestamp: 2400 }] }, { telemetry: span }).result(),
       );
       returnNullAuth = false;
       assert.equal(receivedCount - beforeNullAuth, 0);
-      assert.equal(nullAuthMsg.stopReason, "aborted");
+      assert.equal(nullAuthMsg.stopReason, "error");
+      assert.match(nullAuthMsg.errorMessage ?? "", /Conversation access or Worker authority/);
+      assert.equal(lastRequestId, beforeReservation, "missing identity must fail before reservation");
 
       // (A05-2) Compaction vs router disclosure slot separation
       currentPurpose = "compaction";
@@ -854,7 +858,7 @@ try {
       registerWorkspaceAuthority(db, {
         canReadLegacy: () => true,
         recordVaultReference: () => true,
-        vaultReadable: () => true,
+        vaultAuthorityGrants: () => [],
       });
       const stripped = verifyRecordedSourceAuthority(db, {
         runtimeEpoch: epoch,

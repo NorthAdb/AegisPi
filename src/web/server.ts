@@ -4,7 +4,6 @@ import { createWikiHttp } from "../runtime/wiki-http.ts";
 import { conversationVisibility, registerConversationQueries } from "./conversation-queries.ts";
 import { isShadowConversation } from "../governance/conversation-authority.ts";
 import {
-  hasStageTwoCapabilities,
   resolveConsoleCredentials,
   synchronizeConsoleTokenFingerprints,
 } from "../governance/credentials.ts";
@@ -44,8 +43,7 @@ import {
   type MobileHttpsConfig,
 } from "./auth.ts";
 import { ConversationProjectionHub } from "./projection.ts";
-import { readStaticDistFile, STAGE2_CONSOLE_CSP } from "./static.ts";
-import { renderMinimalView1Html } from "./view1.ts";
+import { readStaticDistFile, CONSOLE_CSP } from "./static.ts";
 import { registerConversationWrites } from "./conversation-writes-routes.ts";
 import { registerApprovalActions } from "./approval-actions-routes.ts";
 import { registerAttachments } from "./attachments-routes.ts";
@@ -93,7 +91,6 @@ export interface ConnectorReadOnlyStatus {
       operations: string[];
       allowedRefs: string[];
       allowedPaths: string[];
-      tier: 0 | 2;
     }>;
   };
   models: Array<{
@@ -111,9 +108,7 @@ export interface WebServerConfig {
   host: AegisHostRuntime;
   bindHost?: string;
   port?: number;
-  /** UI profile: "stage1" serves minimal View 1 HTML; "stage2" serves built Vite+React+Tailwind web/dist. */
-  uiMode?: "stage1" | "stage2";
-  /** Directory containing built frontend assets (defaults to web/dist in stage2). */
+  /** Directory containing built frontend assets (defaults to web/dist). */
   webDistDir?: string;
   /** Optional explicit Mobile HTTPS profile (__Host- Secure cookie + exact trusted HTTPS Origin). */
   mobileHttps?: MobileHttpsConfig;
@@ -182,8 +177,6 @@ export interface RunningWebServer {
 
 export async function startWebServer(config: WebServerConfig): Promise<RunningWebServer> {
   const bindHost = config.bindHost ?? "127.0.0.1";
-  const uiMode = config.uiMode ?? "stage1";
-  const workflowEnabled = uiMode === "stage2" && hasStageTwoCapabilities(config.host.config.egressPolicy?.stage);
   const webDistDir = path.resolve(config.webDistDir ?? "web/dist");
   const mobileHttps = validateMobileHttpsConfig(config.mobileHttps);
   const cookieName = sessionCookieNameFor(mobileHttps.enabled);
@@ -198,7 +191,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
   // G1: Build host-bound principal credentials map; refuse startup if no token configured!
   const defaultPrincipalId = config.defaultPrincipalId ?? "owner";
   const canManageSettings = (principalId: string) =>
-    uiMode === "stage2" && Boolean(config.operatorSettings) && principalId === defaultPrincipalId;
+    Boolean(config.operatorSettings) && principalId === defaultPrincipalId;
   const principalCredentials = [...resolveConsoleCredentials(defaultPrincipalId, config.consoleToken, config.consoleTokens)]
     .map(([principalId, token]) => ({ principalId, token }));
   if (principalCredentials.length === 0) {
@@ -272,7 +265,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     const isActiveEpoch = targetEpoch === activeEpoch;
     const live = isActiveEpoch
       ? await config.host.readConversationLiveState(convIdStr)
-      : { messages: [], livePartial: null, activeTools: [], workerTasks: [] };
+      : { messages: [], livePartial: null, activeTools: [] };
     const thinking = isActiveEpoch ? await config.host.conversationThinking(convIdStr) : null;
     if (activeEpoch !== config.host.runtimeEpoch || !verifyConversationAccess(targetEpoch, convIdStr, principalId)) return null;
     const now = nowFn();
@@ -298,7 +291,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       .all(targetEpoch, convIdStr) as unknown as ProposalRow[];
 
     const proposals = proposalRows.map((p) => {
-      const { view } = readApprovalView(config.host.govDb, p, now, revokedSourceCount);
+      const view = readApprovalView(config.host.govDb, p, now, revokedSourceCount);
       return { ...view, toolTaskId: p.tool_task_id, callId: p.call_id };
     });
 
@@ -377,11 +370,6 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
           )
         : live.messages;
     const safeLivePartial = revokedSourceCount > 0 ? null : live.livePartial;
-    const safeWorkerTasks =
-      revokedSourceCount > 0
-        ? live.workerTasks.map((w) => ({ ...w, summary: "[redacted_after_source_revocation]" }))
-        : live.workerTasks;
-
     const fileImports = listManagedFileImportsForConversation(
       config.host.govDb,
       targetEpoch,
@@ -402,11 +390,11 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       updatedAt: f.updated_at,
     }));
 
-    const businessDecisions = workflowEnabled ? listBusinessDecisionsForPrincipal(config.host.govDb, {
+    const businessDecisions = listBusinessDecisionsForPrincipal(config.host.govDb, {
       principalId,
       runtimeEpoch: targetEpoch,
       conversationId: convIdStr,
-    }) : [];
+    });
 
     const routineDrafts = listRoutineDraftsForConversation(config.host.govDb, {
       runtimeEpoch: targetEpoch,
@@ -452,14 +440,13 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
         attachmentsAvailable: true, attachmentDestination: config.host.getAttachmentDestination(convIdStr, targetEpoch),
       } : {}),
       livePartial: safeLivePartial,
-      ...(isActiveEpoch && revokedSourceCount === 0 && "contextTokens" in live ? {
+      ...(isActiveEpoch && revokedSourceCount === 0 && "contextTokens" in live && live.contextTokens !== undefined ? {
         contextTokens: live.contextTokens, handoffAvailable: config.host.handoffAvailable,
       } : {}),
       thinking,
       activeTools: live.activeTools,
-      workerTasks: safeWorkerTasks,
-      ...(config.host.config.egressPolicy?.stage === 3 ? { foreground: "foreground" in live ? live.foreground : undefined } : {}),
-      ...(backgroundWorkers.length || config.host.config.egressPolicy?.stage === 3 ? { backgroundWorkers } : {}),
+      ...("foreground" in live && live.foreground ? { foreground: live.foreground } : {}),
+      backgroundWorkers,
       streamMetrics: isActiveEpoch ? config.host.getLastStreamMetrics(convIdStr) : null,
       ...extra,
     };
@@ -493,7 +480,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       conversationId: ev.conversationId,
       reason: ev.kind,
       detail: ev.detail,
-    });
+    }).catch(() => console.warn("projection_refresh_failed"));
   });
 
   const app = new Hono<{ Variables: { authSession: AuthSession } }>();
@@ -535,38 +522,30 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
   });
 
   app.get("/", (c) => {
-    if (uiMode === "stage2") {
-      const idx = readStaticDistFile(webDistDir, "index.html");
-      if (idx.ok) {
-        c.header("content-security-policy", STAGE2_CONSOLE_CSP);
-        c.header("cache-control", "no-store");
-        c.header("x-content-type-options", "nosniff");
-        return c.body(new Uint8Array(idx.body), 200, { "content-type": idx.contentType });
-      }
-      return c.text("Stage 2 frontend build (web/dist/index.html) not found. Run npm --prefix web run build.", 503);
+    const idx = readStaticDistFile(webDistDir, "index.html");
+    if (idx.ok) {
+      c.header("content-security-policy", CONSOLE_CSP);
+      c.header("cache-control", "no-store");
+      c.header("x-content-type-options", "nosniff");
+      return c.body(new Uint8Array(idx.body), 200, { "content-type": idx.contentType });
     }
-    c.header(
-      "content-security-policy",
-      "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'none'; connect-src 'self'",
-    );
-    return c.html(renderMinimalView1Html());
+    return c.text("Console frontend build (web/dist/index.html) not found. Run npm --prefix web run build.", 503);
   });
 
   for (const route of ["/assets/*", "/icons/*", "/manifest.json", "/sw.js", "/offline.html", "/theme-init.js"]) {
     app.get(route, (c) => {
-      if (uiMode !== "stage2") return c.text("Not found", 404);
       const assetRel = c.req.path.slice(1);
       const file = readStaticDistFile(webDistDir, assetRel);
       if (!file.ok) return c.text("Asset not found", 404);
       c.header("x-content-type-options", "nosniff");
       if (assetRel === "sw.js") {
-        c.header("content-security-policy", STAGE2_CONSOLE_CSP);
+        c.header("content-security-policy", CONSOLE_CSP);
         c.header("cache-control", "no-cache");
       } else {
         c.header("x-aegispi-static", "1");
         c.header("cache-control", assetRel.startsWith("assets/")
           ? "public, max-age=31536000, immutable" : "public, max-age=0, must-revalidate");
-        if (assetRel === "offline.html") c.header("content-security-policy", STAGE2_CONSOLE_CSP);
+        if (assetRel === "offline.html") c.header("content-security-policy", CONSOLE_CSP);
       }
       return c.body(new Uint8Array(file.body), 200, { "content-type": file.contentType });
     });
@@ -580,7 +559,6 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
   app.get("/api/health", (c) => {
     return c.json({
       health: config.host.health,
-      uiMode,
       mobileHttpsEnabled: mobileHttps.enabled,
       acceptingCommands: config.host.isAcceptingCommands,
       runtimeEpoch: config.host.runtimeEpoch,
@@ -631,7 +609,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       principalId: matchedPrincipal,
       expiresAt: session.expiresAt,
       canManageSettings: canManageSettings(matchedPrincipal),
-      canManageWorkspace: canManageSettings(matchedPrincipal) && config.host.config.egressPolicy?.stage === 3,
+      canManageWorkspace: canManageSettings(matchedPrincipal),
     });
   });
 
@@ -647,9 +625,6 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       return c.json({ error: "unauthorized" }, 401);
     }
     c.set("authSession", session);
-    if (!workflowEnabled && /^\/api\/(?:decisions|routine-drafts|todos|audit-log|persona|memory\/export)(?:\/|$)/.test(c.req.path)) {
-      return c.json({ error: "stage2_required" }, 404);
-    }
     await next();
   });
 
@@ -660,10 +635,9 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       principalId: session.principalId,
       expiresAt: session.expiresAt,
       activeRuntimeEpoch: config.host.runtimeEpoch,
-      uiMode,
       mobileHttpsEnabled: mobileHttps.enabled,
       canManageSettings: canManageSettings(session.principalId),
-      canManageWorkspace: canManageSettings(session.principalId) && config.host.config.egressPolicy?.stage === 3,
+      canManageWorkspace: canManageSettings(session.principalId),
     });
   });
 
@@ -683,7 +657,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     return c.json({ ok: true });
   });
 
-  registerConversationQueries(app, config, visibility, workflowEnabled);
+  registerConversationQueries(app, config, visibility);
 
   const checkOperatorSettings: MiddlewareHandler<{ Variables: { authSession: AuthSession } }> = async (c, next) => {
     if (!canManageSettings(c.get("authSession").principalId)) {
@@ -694,7 +668,6 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     await next();
   };
   // Snapshots are authoritative on reconnect. Only currently authorized rows enter deltas.
-  const stageThreeMemory = config.host.config.egressPolicy?.stage === 3;
   const memoryScope = config.host.config.defaultScopeId ?? "scope:default";
   let closingMemoryStreams = false;
   const activeRouterDestination = routerDestination(config);
@@ -702,7 +675,6 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     config,
     nowFn,
     projectionHub,
-    workflowEnabled,
     conversationManagement,
     verifyActiveEpochConversationAccess,
     countRevokedSourcesForConversation: scope => reviewConversationSources(config.host, scope).revokedSourceCount,
@@ -715,7 +687,6 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     reviewRefs,
     todoStreams,
     memoryScope,
-    stageThreeMemory,
     isMemoryClosing: () => closingMemoryStreams,
     verifyConversationAccess,
     isWebClosing: () => closingWeb,
@@ -742,8 +713,8 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
   const listen = () => new Promise<ServerType>((resolve, reject) => {
     const srv = serve(
       {
-        fetch: config.requestOperatorRestart ? (request) => {
-          const response = Promise.resolve(app.fetch(request));
+        fetch: config.requestOperatorRestart ? (request, env) => {
+          const response = Promise.resolve(app.fetch(request, env));
           activeRequests.add(response);
           return response.finally(() => { activeRequests.delete(response); });
         } : app.fetch,
@@ -771,7 +742,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     (server as { keepAliveTimeout: number; headersTimeout: number }).headersTimeout = 66_000;
   }
 
-  const stopProjects = workflowEnabled ? startProjectUpdates(config.host) : undefined;
+  const stopProjects = startProjectUpdates(config.host);
   return {
     server,
     port: boundPort,

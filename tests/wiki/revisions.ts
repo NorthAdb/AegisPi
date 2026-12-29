@@ -1,10 +1,8 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { pathToFileURL } from "node:url";
 import { sha256Hex } from "../../src/governance/canonical.ts";
 import { createCognitiveStore } from "../../src/governance/cognitive-store.ts";
 import { openGovernanceDb } from "../../src/governance/db.ts";
@@ -12,7 +10,6 @@ import { observeVaultSource, rotateVaultBinding, vaultPolicyRevision } from "../
 import { classifyVaultPrivacy } from "../../src/governance/vault-privacy.ts";
 import { createWikiRevisions, wikiQuote, type WikiEvidence, type WikiSnapshot } from "../../src/governance/wiki-revisions.ts";
 import { rmDirWithRetry } from "../support/cli-helpers.ts";
-import { historicalV19 } from "../migration/historical-v19.ts";
 
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "aegis-wiki-revisions-")));
 const file = path.join(root, "fixture.sqlite");
@@ -47,82 +44,6 @@ function seed(db: DatabaseSync) {
     base_content_sha256: sha256Hex(old), proposed_content: old + quote, unified_diff: "+" + quote,
     wikilinks_json: "[]", index_summary: quote };
   return { store, item, input };
-}
-
-async function upgradeV19() {
-  const legacyFile = path.join(root, "v19.sqlite");
-  const prior = (await historicalV19(root)).openGovernanceDb(legacyFile).db;
-  assert.equal(schema(prior), 19);
-  prior.exec("INSERT INTO scopes(scope_id,scope_epoch,policy_version) VALUES('scope:default',1,1)");
-  const { store, item, input } = seed(prior);
-  const pending = store.putProposal(owner, input)!;
-  prior.close();
-  for (let i = 0; i < 2; i++) {
-    const upgraded = openGovernanceDb(legacyFile).db;
-    try {
-      const current = createCognitiveStore(upgraded);
-      assert.equal(schema(upgraded), 25);
-      assert.equal(current.getProposal(owner, pending.proposal_id)?.status, "SUPERSEDED");
-      assert.equal(current.getItem(owner, item.item_id)?.raw_rel_path, raw);
-      assert.equal(current.putProposal(owner, input), null);
-      assert.equal(current.decideProposal(owner, pending.proposal_id, "APPLIED"), false);
-      assert.equal(createWikiRevisions(upgraded).verify(owner, pending.proposal_id), false);
-      assert.deepEqual(upgraded.prepare("PRAGMA foreign_key_check").all(), []);
-    } finally { upgraded.close(); }
-  }
-}
-
-async function migrate() {
-  // Execute the actual M1 initializer; changing user_version on a new DB is not an upgrade test.
-  const baseline = "869eca88576a1150dee2c82d435f211e55cefe0c";
-  for (const source of ["db.ts", "wiki-index-schema.ts"]) {
-    writeFileSync(path.join(root, source), execFileSync("git", ["show", baseline + ":src/governance/" + source],
-      { windowsHide: true }), { flag: "wx" });
-  }
-  writeFileSync(path.join(root, "package.json"), JSON.stringify({ type: "module" }), { flag: "wx" });
-  const prior: typeof import("../../src/governance/db.ts") = await import(pathToFileURL(path.join(root, "db.ts")).href);
-  const db = prior.openGovernanceDb(file).db;
-  assert.equal(schema(db), 21);
-  db.exec("INSERT INTO scopes(scope_id,scope_epoch,policy_version) VALUES('scope:default',1,1)");
-  rotateVaultBinding(db, owner.principalId, owner.scopeId, owner.vaultBinding);
-  const policy = vaultPolicyRevision(db, owner);
-  const { store, item, input } = seed(db);
-  const legacy = store.putProposal(owner, input)!;
-  const lint = store.putProposal(owner, { ...input, origin_kind: "lint", origin_id: "lint-old" })!;
-  const history = ["APPLIED", "REJECTED", "CONFLICT_SAVED"] as const;
-  const decided = history.map(status => {
-    const row = store.putProposal(owner, { ...input, target_rel_path: "wiki/topics/" + status + ".md" })!;
-    assert.ok(store.decideProposal(owner, row.proposal_id, status, status === "CONFLICT_SAVED" ? "_conflicts/old.md" : null));
-    return store.getProposal(owner, row.proposal_id)!;
-  });
-  db.exec("CREATE TRIGGER interrupt BEFORE UPDATE OF status ON wiki_proposals BEGIN SELECT RAISE(ABORT,'fixture interrupted'); END");
-  db.close();
-  assert.throws(() => openGovernanceDb(file), /fixture interrupted/u);
-  const failed = new DatabaseSync(file);
-  assert.equal(schema(failed), 21);
-  assert.equal(failed.prepare("SELECT COUNT(*) n FROM wiki_proposals WHERE status='PENDING'").get()?.n, 2);
-  for (const name of ["wiki_revisions", "wiki_frozen_sources", "wiki_revision_events", "wiki_all_proposals"]) {
-    assert.equal(failed.prepare("SELECT 1 FROM sqlite_schema WHERE name=?").get(name), undefined);
-  }
-  failed.exec("DROP TRIGGER interrupt");
-  failed.close();
-  for (let pass = 0; pass < 2; pass++) {
-    const current = openGovernanceDb(file).db;
-    try {
-      assert.equal(schema(current), 25);
-      assert.equal(vaultPolicyRevision(current, owner), policy);
-      const visible = createCognitiveStore(current);
-      for (const pending of [legacy, lint]) {
-        assert.equal(visible.getProposal(owner, pending.proposal_id)?.status, "SUPERSEDED");
-        assert.equal(visible.decideProposal(owner, pending.proposal_id, "APPLIED"), false);
-      }
-      for (const row of decided) assert.deepEqual(visible.getProposal(owner, row.proposal_id), row);
-      assert.equal(visible.putProposal(owner, input), null);
-      assert.equal(visible.listProposals(owner, null, 100, 0).length, 5);
-      assert.equal(visible.getItem(owner, item.item_id)?.content_sha256, sha256Hex(body));
-    } finally { current.close(); }
-  }
-  return { input, policy };
 }
 
 function snapshot(db: DatabaseSync, basis: WikiSnapshot["basis"]): WikiSnapshot {
@@ -179,12 +100,14 @@ async function paired() {
     assert.ok(createCognitiveStore(current).decideProposal(owner, row.proposal_id, "REJECTED"));
     rotateVaultBinding(current, owner.principalId, owner.scopeId, "beta");
   } finally { current.close(); }
-  await restorePairedBackupSnapshot(data, backup, inspectPairedBackupTraceIdentity);
+  await assert.rejects(restorePairedBackupSnapshot(data, backup, inspectPairedBackupTraceIdentity), /separate empty/);
+  const targetDir = path.join(root, "independent");
+  await restorePairedBackupSnapshot(targetDir, backup, inspectPairedBackupTraceIdentity);
   assert.deepEqual(await verifyPairedBackupManifest(backup, inspectPairedBackupTraceIdentity), manifest);
-  const restored = openGovernanceDb(gov).db;
+  const restored = openGovernanceDb(path.join(targetDir, "aegis-gov.sqlite")).db;
   try {
     const after = createWikiRevisions(restored);
-    assert.equal(schema(restored), 25);
+    assert.equal(schema(restored), 5000);
     assert.deepEqual(after.evidence(owner, row.proposal_id), evidence);
     assert.equal(after.get(owner, row.proposal_id)?.fingerprint, row.fingerprint);
     assert.notEqual(vaultPolicyRevision(restored, owner), row.policy_revision);
@@ -192,7 +115,7 @@ async function paired() {
     assert.equal(after.beginWrite(owner, row.proposal_id, row.fingerprint), false);
     assert.deepEqual(restored.prepare("PRAGMA foreign_key_check").all(), []);
     assert.equal(restored.prepare("PRAGMA integrity_check").get()?.integrity_check, "ok");
-    console.log(JSON.stringify({ status: "PASS", paired: "restored", oldApprovalReusable: false, schema: 25,
+    console.log(JSON.stringify({ status: "PASS", paired: "restored", oldApprovalReusable: false, schema: 5000,
       node: process.version, sqlite: process.versions.sqlite }));
   } finally { restored.close(); }
 }
@@ -200,10 +123,14 @@ async function paired() {
 async function run() {
   privacy();
   const blank = openGovernanceDb(":memory:").db;
-  assert.equal(schema(blank), 25);
+  assert.equal(schema(blank), 5000);
   blank.close();
-  await upgradeV19();
-  const { input, policy } = await migrate();
+  const initial = openGovernanceDb(file).db;
+  initial.exec("INSERT INTO scopes(scope_id,scope_epoch,policy_version) VALUES('scope:default',1,1)");
+  rotateVaultBinding(initial, owner.principalId, owner.scopeId, owner.vaultBinding);
+  const policy = vaultPolicyRevision(initial, owner);
+  const { input } = seed(initial);
+  initial.close();
   let db = openGovernanceDb(file).db;
   try {
     const store = createCognitiveStore(db);
@@ -228,7 +155,7 @@ async function run() {
     assert.equal(first.revision, 2);
     assert.equal(store.getProposal(owner, review.proposal_id)?.status, "SUPERSEDED");
     assert.equal(store.listProposals(owner, "PENDING", 10, 0).length, 1);
-    assert.equal(store.proposalsForItem(owner, input.origin_id).length, 6);
+    assert.equal(store.proposalsForItem(owner, input.origin_id).length, 2);
     assert.equal(store.decideProposal(owner, first.proposal_id, "APPLIED"), false);
     assert.deepEqual(revisions.evidence(owner, first.proposal_id), evidence);
     const retry = structuredClone(evidence);
@@ -306,8 +233,8 @@ async function run() {
     assert.deepEqual(revisions.evidence(owner, adverse.proposal_id), single);
     assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
     assert.equal(db.prepare("PRAGMA integrity_check").get()?.integrity_check, "ok");
-    console.log(JSON.stringify({ status: "PASS", schema: [21, 25, 25], interruptedSchema: 21, legacyRows: 5,
-      fromV19: [19, 25, 25], revisions: [last.revision, adverse.revision], frozenSources: 2,
+    console.log(JSON.stringify({ status: "PASS", schema: 5000,
+      revisions: [last.revision, adverse.revision], frozenSources: 2,
       node: process.version, sqlite: process.versions.sqlite }));
   } finally { db.close(); }
 }

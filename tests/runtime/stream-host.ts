@@ -1,6 +1,6 @@
 import { parseTestArgs } from "../support/cli-helpers.ts";
 import assert from "node:assert/strict";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -17,6 +17,113 @@ import { startFakeModelServer, startFakeSmtpServer } from "../fakes/client.ts";
 
 import { setTimeout as sleep } from "node:timers/promises";
 import { streamIdleGuard } from "../../src/runtime/pi-sdk/stream-idle.ts";
+
+// Initialization owns the observer until a live projection takes it over.
+for (const cut of ["first", "second", "unstable", "closed", "ended", "buffered", "epoch", "revoked", "attach", "ok"]) {
+  const id = { principalId:"fixture", runtimeEpoch:"e", conversationId:"1" };
+  let attached = 0, detached = 0, reads = 0, revision = 0;
+  const hub = new ConversationProjectionHub<{ value:number }>({
+    getRevocationWatermark: () => String(revision),
+    async attachPiObserver({onUpdate,onEnd}) {
+      attached++;
+      if (cut === "attach") hub.closeAll();
+      if (cut === "ended") onEnd("fixture");
+      if (cut === "buffered") onUpdate("pi_view");
+      return { detach() { detached++; } };
+    },
+    async buildSnapshot() {
+      assert.equal(attached, 1, "attach before first read");
+      reads++;
+      if (cut === "epoch") hub.invalidateEpoch("e");
+      if (cut === "revoked") hub.invalidateConversation(id);
+      if (cut === "closed") hub.closeAll();
+      if (cut === "unstable" || (cut === "second" && reads === 1)) revision++;
+      if (cut === "first" || (["second","buffered"].includes(cut) && reads === 2)) throw Error("snapshot_cut");
+      return { value: reads };
+    },
+  });
+  const pair = Promise.all([hub.getSnapshotAndCursor(id),hub.getSnapshotAndCursor(id)]);
+  if (["first","second","buffered"].includes(cut)) {
+    await assert.rejects(pair,/snapshot_cut/);
+  } else if (cut === "ok") {
+    const [a,b] = await pair;
+    assert(a && b && a.streamInstanceId === b.streamInstanceId);
+    assert.equal(detached,0);
+  } else {
+    assert.deepEqual(await pair,[null,null],cut);
+  }
+  assert.equal(attached,1);
+  assert.equal(detached,cut === "ok" ? 0 : 1,cut);
+  hub.closeAll();
+  assert.equal(detached,1,cut);
+}
+
+{
+  const id = { principalId:"fixture", runtimeEpoch:"e", conversationId:"1" };
+  let reads = 0, detached = 0, fail = false;
+  let trigger!: () => void;
+  const hub = new ConversationProjectionHub({
+    async attachPiObserver({onUpdate}) {
+      trigger = () => onUpdate("pi_task_graph");
+      return { detach() { detached++; } };
+    },
+    async buildSnapshot() {
+      if (fail) throw Error("refresh_cut");
+      return {value: ++reads};
+    },
+  });
+  const snap = await hub.getSnapshotAndCursor(id);
+  assert(snap);
+  const baseline = reads;
+  await hub.notifyAllActive();
+  assert.equal(reads,baseline);
+  assert.equal(detached,1);
+  const old = await hub.openSubscription({...id,tokenDigest:"a",cursorRaw:snap.cursor});
+  assert(!old.ok);
+  const open = (tokenDigest:string) => hub.openSubscription({...id,tokenDigest});
+  const a = await open("a"), b = await open("b");
+  assert(a.ok && b.ok);
+  const active = reads;
+  await hub.notifyAllActive();
+  assert.equal(reads,active+1);
+  a.unsubscribe();
+  fail = true;
+  trigger();
+  await sleep(0);
+  assert.equal(detached,2);
+  assert(b.subscriber.closed);
+  assert.deepEqual(b.subscriber.queue.map(frame => frame.event),["resync"]);
+  fail = false;
+  assert(await hub.getSnapshotAndCursor(id));
+  fail = true;
+  await assert.rejects(hub.getSnapshotAndCursor(id),/refresh_cut/);
+  assert.equal(detached,3);
+  hub.closeAll();
+  assert.equal(await hub.getSnapshotAndCursor(id),null);
+}
+
+{
+  let revoked = false;
+  const hub = new ConversationProjectionHub({
+    getRevocationWatermark: ({conversationId}) => String(revoked && conversationId === "2"),
+    async buildSnapshot({conversationId}) {
+      if (revoked && conversationId === "1") throw Error("first_failed");
+      return {conversationId};
+    },
+  });
+  const open = (conversationId: string) => hub.openSubscription({
+    principalId: "fixture", runtimeEpoch: "e", conversationId, tokenDigest: "a",
+  });
+  const a = await open("1"), b = await open("2");
+  assert(a.ok && b.ok);
+  revoked = true;
+  await assert.rejects(hub.notifyAllActive(), AggregateError);
+  for (const { subscriber } of [a,b]) {
+    assert(subscriber.closed);
+    assert.deepEqual(subscriber.queue.map(frame => frame.event), ["resync"]);
+  }
+  hub.closeAll();
+}
 
 {
   let trigger!: () => void;
@@ -91,7 +198,7 @@ function buildVault(modelBaseUrl: string): HostCredentialVault {
       priceVersion: "ux-test-v1",
     },
     "SYNTHETIC_UX_MODEL_SECRET_001",
-    { stage: 2 },
+    {},
   );
   return vault;
 }
@@ -144,7 +251,7 @@ function createHostConfig(params: {
 }): AegisHostConfig {
   return {
     dataDir: params.dataDir,
-    egressPolicy: { stage: 2 },
+
     vault: buildVault(params.modelBaseUrl),
     routinesEnabled: true,
     routinePollIntervalMs: 60_000, // manual pollOnce() in tests for deterministic clock control
@@ -213,7 +320,6 @@ async function runSuite(workDir: string): Promise<SuiteResult[]> {
       const web1 = await startWebServer({
         host: host1,
         port: 0,
-        uiMode: "stage2",
         now: nowFn,
         consoleTokens: {
           owner: "owner-tok-ux",
@@ -395,7 +501,6 @@ async function runSuite(workDir: string): Promise<SuiteResult[]> {
       const web2 = await startWebServer({
         host: host2,
         port: 0,
-        uiMode: "stage2",
         now: nowFn,
         consoleTokens: { owner: "owner-tok-ux" },
       });
@@ -522,7 +627,6 @@ async function runSuite(workDir: string): Promise<SuiteResult[]> {
       const web = await startWebServer({
         host,
         port: 0,
-        uiMode: "stage2",
         now: nowFn,
         consoleTokens: {
           owner: "owner-main",
@@ -936,6 +1040,10 @@ async function runSuite(workDir: string): Promise<SuiteResult[]> {
       assert.equal(lastRec.markerHits?.["PERSONA_MARKER_V2"] ?? 0, 0, "Revoked persona must not be sent on fresh conv");
 
       // MEMORY.md export: authorized note included, forgotten note & revoked domain excluded!
+      const initial = host.govDb.prepare(`SELECT grant_id FROM source_read_grants
+        WHERE principal_id='owner' AND scope_id='scope:default' AND source_type='memory'
+        AND resource_id='memory:default' AND revoked_at IS NULL`).all();
+      assert.equal(initial.length, 1);
       const grantMem = grantSourceRead(host.govDb, {
         principalId: "owner",
         scopeId: "scope:default",
@@ -944,7 +1052,7 @@ async function runSuite(workDir: string): Promise<SuiteResult[]> {
         operations: ["read"],
         now: fakeNow,
       });
-      const nKeep = upsertMemoryNote(host.govDb, {
+      const nKeep = upsertMemoryNote(host.govDb, { operator: true,
         noteId: "ux_note_keep_1",
         principalId: "owner",
         scopeId: "scope:default",
@@ -954,7 +1062,7 @@ async function runSuite(workDir: string): Promise<SuiteResult[]> {
         body: "VISIBLE_MEMORY_FACT_1",
         now: fakeNow,
       });
-      const nForget = upsertMemoryNote(host.govDb, {
+      const nForget = upsertMemoryNote(host.govDb, { operator: true,
         noteId: "ux_note_forget_2",
         principalId: "owner",
         scopeId: "scope:default",
@@ -990,8 +1098,14 @@ async function runSuite(workDir: string): Promise<SuiteResult[]> {
       assert.equal(otherMemExport.data.noteCount, 0);
       assert.ok(!otherMemExport.data.markdown.includes("VISIBLE_MEMORY_FACT_1"));
 
-      // Revoke memory domain read grant -> export immediately excludes it!
-      revokeSourceReadGrant(host.govDb, { grantId: grantMem.grant_id, now: fakeNow + 2, reason: "test_revoke" });
+      // The independent installation grant survives withdrawal of the extra grant.
+      assert.ok(revokeSourceReadGrant(host.govDb, { grantId: grantMem.grant_id, now: fakeNow + 2, reason: "test_revoke" }));
+      const remaining = await apiJson<{ markdown: string; noteCount: number }>(
+        web.baseUrl, ownerCookie, "GET", "/api/memory/export",
+      );
+      assert.equal(remaining.data.noteCount, 1);
+      assert.ok(remaining.data.markdown.includes("VISIBLE_MEMORY_FACT_1"));
+      assert.ok(revokeSourceReadGrant(host.govDb, { grantId: String(initial[0]!.grant_id), now: fakeNow + 3, reason: "withdraw_last" }));
       const memExportAfterRevoke = await apiJson<{ markdown: string; noteCount: number }>(
         web.baseUrl,
         ownerCookie,
@@ -999,6 +1113,7 @@ async function runSuite(workDir: string): Promise<SuiteResult[]> {
         "/api/memory/export",
       );
       assert.equal(memExportAfterRevoke.data.noteCount, 0);
+      assert.ok(!memExportAfterRevoke.data.markdown.includes("VISIBLE_MEMORY_FACT_1"));
 
       // Verify fake SMTP is still 0 before explicit email approval
       const smtpFinal = await fakeSmtp.stats();
@@ -1030,12 +1145,10 @@ async function runSuite(workDir: string): Promise<SuiteResult[]> {
     }
 
     // =========================================================================
-    // 3. §4 Upgrade Fixture: Legacy DB reopen + idempotent Migration 10
-    // =========================================================================
+    // ADR-0033: preserve valid same-build state, reject incomplete schema without repair.
     {
-      const dir = path.join(workDir, "s4-upgrade-fixture");
+      const dir = path.join(workDir, "s4-reopen-fixture");
       mkdirSync(dir, { recursive: true });
-      // Create a fresh DB, then drop Migration 10 tables to simulate a pre-UX-Next (24a4bbb) DB!
       const hostInit = await AegisHostRuntime.start(
         createHostConfig({ dataDir: dir, modelBaseUrl: fakeModel.baseUrl, smtpPort: fakeSmtp.smtpPort }),
       );
@@ -1048,42 +1161,41 @@ async function runSuite(workDir: string): Promise<SuiteResult[]> {
       const epochBefore = hostInit.runtimeEpoch;
       await hostInit.close();
 
-      // Simulate legacy 24a4bbb schema by dropping the Migration 10 tables
-      const rawDb = new DatabaseSync(path.join(dir, "aegis-gov.sqlite"));
-      rawDb.exec(`
-        DROP TABLE IF EXISTS decision_signal_outbox;
-        DROP TABLE IF EXISTS business_decisions;
-        DROP TABLE IF EXISTS routine_drafts;
-        DROP TABLE IF EXISTS personal_todos;
-        DROP TABLE IF EXISTS conversation_runs;
-        DROP TABLE IF EXISTS agent_personas;
-      `);
-      rawDb.close();
+      for (let round = 0; round < 2; round++) {
+        const reopened = await AegisHostRuntime.start(
+          createHostConfig({ dataDir: dir, modelBaseUrl: fakeModel.baseUrl, smtpPort: fakeSmtp.smtpPort }),
+        );
+        try {
+          assert.equal(reopened.health, "READY");
+          assert.equal(reopened.runtimeEpoch, epochBefore);
+          const scope = reopened.govDb
+            .prepare("SELECT scope_id FROM conversation_scopes WHERE runtime_epoch = ? AND conversation_id = ?")
+            .get(epochBefore, convId);
+          assert.equal(scope?.scope_id, "scope:default");
+        } finally { await reopened.close(); }
+      }
 
-      // Reopen #1: Migration 10 runs cleanly, preserves existing conversation & epoch
-      const hostReopen1 = await AegisHostRuntime.start(
+      const file = path.join(dir, "aegis-gov.sqlite");
+      const rawDb = new DatabaseSync(file);
+      try {
+        rawDb.exec(`
+          DROP TABLE decision_signal_outbox;
+          DROP TABLE business_decisions;
+          DROP TABLE routine_drafts;
+          DROP TABLE personal_todos;
+          DROP TABLE conversation_runs;
+          DROP TABLE agent_personas;
+        `);
+      } finally { rawDb.close(); }
+      const damaged = readFileSync(file);
+      await assert.rejects(AegisHostRuntime.start(
         createHostConfig({ dataDir: dir, modelBaseUrl: fakeModel.baseUrl, smtpPort: fakeSmtp.smtpPort }),
-      );
-      assert.equal(hostReopen1.health, "READY");
-      assert.equal(hostReopen1.runtimeEpoch, epochBefore);
-      const preservedScope = hostReopen1.govDb
-        .prepare("SELECT scope_id FROM conversation_scopes WHERE runtime_epoch = ? AND conversation_id = ?")
-        .get(epochBefore, convId) as { scope_id: string } | undefined;
-      assert.equal(preservedScope?.scope_id, "scope:default");
-      await hostReopen1.close();
-
-      // Reopen #2: Migration 10 is idempotent
-      const hostReopen2 = await AegisHostRuntime.start(
-        createHostConfig({ dataDir: dir, modelBaseUrl: fakeModel.baseUrl, smtpPort: fakeSmtp.smtpPort }),
-      );
-      assert.equal(hostReopen2.health, "READY");
-      assert.equal(hostReopen2.runtimeEpoch, epochBefore);
-      await hostReopen2.close();
-
+      ), /Unsupported governance schema/);
+      assert.deepEqual(readFileSync(file), damaged);
       results.push({
-        id: "UX-4-LEGACY-UPGRADE-FIXTURE",
+        id: "UX-4-SAME-BUILD-REOPEN",
         status: "PASS",
-        summary: "Verified pre-UX-Next paired DB opens cleanly under Migration 10, preserves legacy scopes/epoch, and is idempotent on second reopen.",
+        summary: "Scope and epoch preserved across two reopens. Incomplete schema rejected without repair.",
         evidence: { epochBefore, preservedConversationId: convId },
       });
     }

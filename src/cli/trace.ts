@@ -1,8 +1,10 @@
+import { inspectionPath } from "../governance/db.ts";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { BudgetReservationRow } from "../governance/budget.ts";
 import { summarizeLowCacheCost } from "../governance/runs.ts";
 
+import { checkInstalledPair } from "../runtime/pi-sdk/trace-boundary.ts";
 import { readTraceToolTiming } from "../runtime/pi-sdk/index.ts";
 
 type Step = { category: "model" | "tool"; startedAt: number; durationMs: number | null };
@@ -58,7 +60,8 @@ function main(args: string[]): number {
   }
   let gov: DatabaseSync | undefined;
   try {
-    gov = new DatabaseSync(path.join(args[1], "aegis-gov.sqlite"), { readOnly: true });
+    if (checkInstalledPair(args[1]) !== "current") return 1;
+    gov = new DatabaseSync(inspectionPath(path.join(args[1], "aegis-gov.sqlite")), { readOnly: true });
     const output = traceRun(gov, path.join(args[1], "pi-durable.sqlite"), args[3]);
     if (!output) {
       console.error("Run unavailable or paired trace identity did not match.");

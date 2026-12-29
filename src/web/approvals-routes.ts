@@ -56,9 +56,9 @@ export function registerApprovals(app: WebApp, services: Pick<RouteServices,
         revokedCache.set(cacheKey, revokedSourceCount);
       }
 
-      const { view, autoIssuedTier0 } = readApprovalView(config.host.govDb, p, now, revokedSourceCount);
-      const tier = autoIssuedTier0 ? 0 : p.tool_name === "send_email" || p.tool_name === "github_write_file" || isCustomMcpToolName(p.tool_name) ? 2 : 1;
-      return [{ ...view, tier, autoIssuedTier0, revokedSourceCount, createdAt: p.created_at }];
+      const view = readApprovalView(config.host.govDb, p, now, revokedSourceCount);
+      const tier = p.tool_name === "send_email" || p.tool_name === "github_write_file" || isCustomMcpToolName(p.tool_name) ? 2 : 1;
+      return [{ ...view, tier, revokedSourceCount, createdAt: p.created_at }];
     });
     return c.json({ ok: true, runtimeEpoch: activeEpoch, serverNow: now, approvals: items });
   });
@@ -100,8 +100,7 @@ export function registerApprovals(app: WebApp, services: Pick<RouteServices,
       return c.json({ ok: false, error: "missing_rule_fields" }, 400);
     }
     const scopeId = body.scopeId ?? config.host.config.defaultScopeId ?? "scope:default";
-    if (body.toolName === "memory_save" && (config.host.config.egressPolicy?.stage !== 3 ||
-        typeof scopeId !== "string" || !hasActiveScopeAccess(config.host.govDb, scopeId, session.principalId) ||
+    if (body.toolName === "memory_save" && (typeof scopeId !== "string" || !hasActiveScopeAccess(config.host.govDb, scopeId, session.principalId) ||
         typeof body.targetPattern !== "string" || !/^memory:[\p{L}\p{N}_.-]{1,80}:L[12]$/u.test(body.targetPattern))) {
       return c.json({ ok: false, error: "memory_rule_forbidden" }, 403);
     }

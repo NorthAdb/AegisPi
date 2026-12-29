@@ -34,6 +34,6 @@ export async function closeExecutionServices(services: {
   }
   if (services.sandboxJobs) {
     const reconciled = await services.sandboxJobs.reconcile();
-    if (reconciled.conflicts) throw new Error("Stage three Docker resources require reconciliation.");
+    if (reconciled.conflicts) throw new Error("Docker resources require reconciliation.");
   }
 }

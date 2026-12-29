@@ -1,3 +1,5 @@
+import { isManagedSource, managedRecord } from "./managed-directory.ts";
+import { projectRecord } from "./project-disclosure.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { isPrincipalAuthorizedForScope, type ScopeRow } from "./approvals.ts";
 import { canonicalJson } from "./canonical.ts";
@@ -21,11 +23,6 @@ export const TASK_FIRST_REQUEST_EVENT_KEY = "first:v1";
 export const RUN_FIRST_REQUEST_EVENT_KEY = "run:v1";
 export const QUEUED_INPUT_ANCHOR_EVENT_KEY = "queued:v1";
 export const TOOL_ROUND_EVENT_KEY = "round:v1";
-
-export const INTERNAL_AUTHORITY_ENTITY_TYPES: ReadonlySet<string> = new Set([
-  REQUEST_AUTHORITY_ENTITY_TYPE,
-  TOOL_ROUND_AUTHORITY_ENTITY_TYPE,
-]);
 
 export interface RequestAuthorityBinding {
   v: 1;
@@ -117,6 +114,7 @@ function isValidSourceEvidence(raw: unknown): raw is SourceAuthorityEvidence {
   if (entry.vaultGrantIds !== undefined && !isStringArray(entry.vaultGrantIds)) return false;
   if (entry.vaultBinding !== undefined && !isNonEmptyString(entry.vaultBinding)) return false;
   if (entry.vaultVersionId !== undefined && !isNonEmptyString(entry.vaultVersionId)) return false;
+  if (entry.choiceId !== undefined && (!isNonEmptyString(entry.choiceId) || !entry.disclosureGrantId || (entry.sourceType !== "project_context" && !isManagedSource(entry.sourceType)))) return false;
   if (entry.projectRecordId !== undefined && !isNonEmptyString(entry.projectRecordId)) return false;
   if (entry.projectNonce !== undefined && !isNonEmptyString(entry.projectNonce)) return false;
   if (entry.projectId !== undefined && !isNonEmptyString(entry.projectId)) return false;
@@ -174,6 +172,7 @@ export function normalizeRequestAuthorityBinding(binding: RequestAuthorityBindin
       ...(src.vaultGrantIds ? { vaultGrantIds: [...new Set(src.vaultGrantIds)].sort() } : {}),
       ...(src.vaultBinding ? { vaultBinding: src.vaultBinding } : {}),
       ...(src.vaultVersionId ? { vaultVersionId: src.vaultVersionId } : {}),
+      ...(src.choiceId ? { choiceId:src.choiceId } : {}),
       ...(src.projectRecordId ? { projectRecordId: src.projectRecordId } : {}),
       ...(src.projectNonce ? { projectNonce: src.projectNonce } : {}),
       ...(src.projectId ? { projectId: src.projectId } : {}),
@@ -649,6 +648,11 @@ export function derivedRequests(db: DatabaseSync, kind: Derivation, epoch: strin
   return data.ids;
 }
 
+export function projectPurpose(purpose: string, task: string) {
+  return (purpose === "router" && task === "pi.generation") ||
+    (purpose === "compaction" && task === "pi.compaction");
+}
+
 export interface VerifyRequestAuthorityOptions {
   now: number;
   currentRuntimeEpoch?: string;
@@ -704,9 +708,23 @@ function verifyChain(db: DatabaseSync, binding: RequestAuthorityBinding, options
     slotName: binding.disclosureSlot,
   };
 
+  const directory = managedRecord(db,binding.runtimeEpoch,binding.conversationId);
+  if (directory && (binding.purpose!=="router" || binding.piTaskName!=="pi.generation" ||
+      !binding.sources.some(s=>s.recordId===directory.record_id && s.choiceId))) {
+    return {ok:false,code:"disclosure_denied",reason:"Missing original directory evidence."};
+  }
+  const project = projectRecord(db,binding.runtimeEpoch,binding.conversationId);
+  if (project?.version_ref.startsWith("v26:") &&
+      !binding.sources.some(s => s.recordId===project.record_id && s.choiceId)) {
+    return {ok:false,code:"disclosure_denied",reason:"Missing original project evidence."};
+  }
   for (const srcEvidence of binding.sources) {
     // Scope, epoch and principal are invariant along every validated edge.
-    const key = JSON.stringify([binding.conversationId, destination, srcEvidence]);
+    if (srcEvidence.choiceId && (!projectPurpose(binding.purpose,binding.piTaskName) ||
+        binding.disclosureSlot!==binding.purpose || (binding.slotName!=="router" && binding.slotName!==binding.purpose))) {
+      return {ok:false,code:"disclosure_denied",reason:"Project use does not match the original purpose."};
+    }
+    const key = JSON.stringify([binding.conversationId, binding.purpose, binding.piTaskName, destination, srcEvidence]);
     if (checkedSources.has(key)) continue;
     const check = verifyRecordedSourceAuthority(db, {
       runtimeEpoch: binding.runtimeEpoch,
@@ -747,6 +765,9 @@ function verifyChain(db: DatabaseSync, binding: RequestAuthorityBinding, options
       prior.runtimeEpoch !== binding.runtimeEpoch ||
       (prior.conversationId !== binding.conversationId &&
         !derivedRequests(db, "worker", binding.runtimeEpoch, binding.conversationId, prior.conversationId)?.includes(priorId)) ||
+      prior.sources.some(s => s.choiceId && (prior.conversationId!==binding.conversationId ||
+        !binding.sources.some(next => next.recordId===s.recordId && next.choiceId &&
+          (prior.purpose!==binding.purpose || next.choiceId===s.choiceId)))) ||
       prior.principalId !== binding.principalId ||
       prior.scopeId !== binding.scopeId ||
       prior.scopeEpoch !== binding.scopeEpoch

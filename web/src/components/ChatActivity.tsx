@@ -13,6 +13,8 @@ export const TOOL_LABELS: Record<string, string> = {
   ask_user_decision: "询问用户", routine_draft_propose: "编辑例程草稿", send_email: "准备邮件",
   run_worker: "委派子任务", memory_recall: "查找记忆", mail_read_latest: "读取邮件",
   github_read_file: "读取仓库文件", workspace_write_managed: "保存工作区文件",
+  shell:"本机前台命令", read:"读取项目文件", write:"写入项目文件", edit:"精确编辑项目文件",
+  managed_find:"查找受管文件", managed_read:"分段读取文件", managed_create:"另存受管文件", codemode:"运行 QuickJS 计算",
   workspace_read_file: "读取工作区文件", workspace_list_files: "列出工作区文件",
   mail_list_recent: "列出近期邮件", worker_run_sandbox_job: "运行沙箱作业", tool_search: "查找工具",
   web_fetch: "读取网页", web_search: "搜索网页",
@@ -61,6 +63,7 @@ export function chatTurns(snapshot: ConversationSnapshot | null): Turn[] {
   for (const [index, message] of snapshot.messages.entries()) {
     if (message.role === "user") {
       if (turn.user || turn.answers.length || turn.steps.length) turns.push(turn);
+      calls.clear();
       turn = makeTurn(message);
     } else if (message.role === "assistant") {
       recordTime(message);
@@ -89,6 +92,20 @@ export function chatTurns(snapshot: ConversationSnapshot | null): Turn[] {
       if (call) {
         call.output = status === "done" ? output : undefined;
         call.status = status;
+        if (result?.name==="shell" && status==="done") {
+          call.status="unknown";
+          try {
+            const {code,diagnostics,tap}=JSON.parse(output);
+            if (Number.isInteger(code)) {
+              call.title+=" · 退出码 "+code;
+              call.status=code===0 && !tap?.failed ? "done" : "failed";
+              call.output=["程序输出仅作诊断，请独立核对产物。",diagnostics?.stdout,
+                diagnostics?.stderr && "stderr\n"+diagnostics.stderr,
+                diagnostics?.truncated && "部分内容已截断",diagnostics?.omitted && "原文已省略",
+                tap && JSON.stringify(tap)].filter(Boolean).join("\n");
+            }
+          } catch { call.output="没有可交付的命令结果，请先核对本机回执。"; }
+        }
       } else if (result || output) {
         turn.steps.push({
           id: `tool-result-${index}`, title: result ? toolActivityLabel(result.name) : "工具结果",

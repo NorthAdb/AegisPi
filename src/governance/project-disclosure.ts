@@ -3,17 +3,17 @@ import type { ConversationSourceRow, VaultDestination } from "./policy.ts";
 import { hasConversationAccess } from "./access.ts";
 import { sha256Hex } from "./canonical.ts";
 
-type Identity = {runtimeEpoch:string; conversationId:string; principalId:string; scopeId:string};
-type Consent = Identity & {
-  recordId:string; nonce:string; projectId:string; linkId:string; scopeEpoch:number;
+export type Identity = {runtimeEpoch:string; conversationId:string; principalId:string; scopeId:string};
+export type Consent = Identity & {
+  choiceId?:string; disclosureId?:string; recordId:string; nonce:string; projectId:string; linkId:string; scopeEpoch:number;
   destination:VaultDestination; payload:string; current:()=>boolean;
 };
 // A fresh login cannot silently reauthorize an earlier transcript. The host
 // owns the confirmation and holds no reusable grant in the trajectory.
 const active = new WeakMap<DatabaseSync,Map<string,Consent>>();
-const projectRevocationListeners = new WeakMap<DatabaseSync, Set<(recordId: string) => void>>();
+const projectRevocationListeners = new WeakMap<DatabaseSync, Set<() => void>>();
 
-export function onProjectConfirmationRevoked(db: DatabaseSync, listener: (recordId: string) => void): () => void {
+export function onProjectAuthorityChanged(db: DatabaseSync, listener: () => void): () => void {
   let set = projectRevocationListeners.get(db);
   if (!set) {
     set = new Set();
@@ -44,14 +44,16 @@ export function projectRecord(db:DatabaseSync,runtimeEpoch:string,conversationId
 
 export function forgetProjectConfirmation(db:DatabaseSync, recordId:string) {
   const deleted = active.get(db)?.delete(recordId) === true;
-  if (deleted) {
-    for (const listener of projectRevocationListeners.get(db) ?? []) {
-      try { listener(recordId); } catch { /* ignore notification error */ }
-    }
+  if (deleted) notifyProjectChange(db);
+}
+
+export function notifyProjectChange(db: DatabaseSync) {
+  for (const listener of projectRevocationListeners.get(db) ?? []) {
+    try { listener(); } catch { /* the next use still checks the committed facts */ }
   }
 }
 
-export function liveProject(db:DatabaseSync, source:ConversationSourceRow, owner:{principalId:string;scopeId:string},
+export function temporaryProject(db:DatabaseSync, source:ConversationSourceRow, owner:{principalId:string;scopeId:string},
   target?:VaultDestination) {
   const c = active.get(db)?.get(source.record_id);
   if (!c || owner.principalId!==c.principalId || owner.scopeId!==c.scopeId ||

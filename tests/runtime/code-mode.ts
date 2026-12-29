@@ -39,7 +39,7 @@ try {
   vault.registerSlot({ slotId: "fixture", provider: "fake-local", allowedBaseUrls: [fake.baseUrl],
     allowedModelIds: [modelId], priceVersion: "fixture" }, secret);
   const config: AegisHostConfig = {
-    dataDir, vault, egressPolicy: { stage: 3 }, codeModeEnabled: true,
+    dataDir, vault, codeModeEnabled: true,
     smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "fixture@local.test" },
     modelSlots: [{ slotName: "router", provider: "fake-local", modelId, baseUrl: fake.baseUrl, contextWindow: 32_768,
       maxTokens: 1024, credentialSlotId: "fixture", outboundAuthorized: true,
@@ -86,6 +86,9 @@ try {
     custom.pinChanged(srv, toolName, true);
   }
 
+  const directory = await newTurn(`return await api(${JSON.stringify(namespace)});`);
+  assert.ok(directory.result.includes("read_report"),directory.result);
+  assert.ok(!directory.result.includes("store_note"));
   const aggregation = await newTurn(`
     const ns = await describeNamespace(${JSON.stringify(namespace)});
     const first = await tools[${JSON.stringify(readTool)}]({topic:"clean"});
@@ -128,11 +131,62 @@ try {
   assert.match(bounded.result, /output truncated/);
   assert.ok(Buffer.byteLength(bounded.result) < 8500);
   assert.doesNotMatch(bounded.result, /Full output:/);
+  const count = await newTurn("for(let i=0;i<33;i++){try{await api()}catch{return i}} return -1;");
+  assert.match(count.result,/\b32\b/);
+  const fresh = await newTurn("return typeof load('probe');");
+  assert.match(fresh.result,/undefined/);
+  const limit = "return String(13005n + 1500n - 1501n); //";
+  assert.match((await newTurn(limit.padEnd(32768," "))).result,/13004/);
+  assert.match((await newTurn(limit.padEnd(32769," "))).result,/codemode_source_too_large/);
   const timed = await newTurn("// @options: {\"timeout_ms\":100}\nwhile(true){}");
   assert.match(timed.result, /timed out/i);
-  assert.equal((await fake.stats()).totalPhysicalRequests, 12);
+  assert.equal((await fake.stats()).totalPhysicalRequests, 22);
+  const limits = process.argv.includes("--limits");
+  if (limits) {
+    const large = await newTurn("return new ArrayBuffer(40*1024*1024).byteLength;");
+    assert.match(large.result,/out of memory|allocation failed/i);
+    const lines = await newTurn("text('x\\n'.repeat(5000));");
+    assert.match(lines.result,/truncated/i);
+    assert.doesNotMatch(lines.result,/Full output:|pi-codemode-/);
+    const start = Date.now();
+    const capped = await newTurn('// @options: {"timeout_ms":90000}\nwhile(true){}');
+    assert.match(capped.result,/timed out/i);
+    const elapsed = Date.now()-start;
+    assert.ok(elapsed>=29000 && elapsed<60000,String(elapsed));
+    const conv = await active.createManagedConversation();
+    const original = CodemodeSandbox.prototype.start;
+    let started!:()=>void, fail!:(reason:Error)=>void;
+    const barrier = new Promise<void>((resolve,reject)=>{started=resolve;fail=reject;});
+    CodemodeSandbox.prototype.start = function(code,options) {
+      const run = original.call(this,code,options);
+      started();
+      return run;
+    };
+    try {
+      await fake.queue({scripts:[{kind:"tool_call",modelId,toolCall:{id:"cancel",name:"codemode",arguments:{code:"while(true){}"}}}]});
+      const submission = await conv.submit({type:"input",content:"Cancel after sandbox start."},context);
+      const timer = setTimeout(()=>fail(Error("sandbox never started")),15000);
+      try { await barrier; } finally { clearTimeout(timer); }
+      await conv.abort(context);
+      assert.equal((await submission.wait(context)).status,"unanswered");
+      await conv.waitForIdle(context);
+      console.log({elapsed,abort:true,oversizedAllocationRejected:true});
+    } finally { CodemodeSandbox.prototype.start = original; }
+  }
+  await active.close();
+  host = undefined;
+  for (const [enabled,expected] of [[false,false],[undefined,true]] as const) {
+    host = await AegisHostRuntime.start({...config,codeModeEnabled:enabled});
+    const conv = await host.createManagedConversation();
+    assert.equal(host.canUseTool(String(conv.id),"codemode"),expected);
+    assert.deepEqual({...(await host.harness.snapshot(CodemodeStoreDoc,aggregation.id,context))?.values},{});
+    await host.close();
+    host = undefined;
+  }
+  assert.equal(calls().length,3);
+  assert.equal((await fake.stats()).totalPhysicalRequests,limits?29:22);
   console.log(JSON.stringify({ safeMcpCalls: 3, writes: 0, unpinnedCalls: 0, driftedCalls: 0,
-    prefixStable: true, batchPhysicalModelRequests: 12, memoryLimitEnforced: true, wallTimeoutEnforced: true,
+    prefixStable: true, batchPhysicalModelRequests: limits?29:22, memoryLimitEnforced: true, wallTimeoutEnforced: true,
     spillReference: false, storeWrites: 0, node: process.version, sqlite: process.versions.sqlite }));
 } finally {
   await host?.close();

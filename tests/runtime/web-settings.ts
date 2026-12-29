@@ -174,14 +174,15 @@ try {
     const vault = new HostCredentialVault();
     vault.registerSlot({ slotId: "fixture", provider: "fake-local", allowedBaseUrls: [model.baseUrl],
       allowedModelIds: [modelId], priceVersion: "fixture" }, "SYNTHETIC_R08C_MODEL_KEY");
-    host = await AegisHostRuntime.start({
-      dataDir: path.join(root, "host"), vault, egressPolicy: { stage: 3 }, webFetchFixture: fixture, webSearch: search,
+    const config: Parameters<typeof AegisHostRuntime.start>[0] = {
+      dataDir: path.join(root, "host"), vault, webFetchFixture: fixture, webSearch: search,
       smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "fixture@local.test" },
       modelSlots: [{ slotName: "router", provider: "fake-local", modelId, baseUrl: model.baseUrl, contextWindow: 32_768,
         maxTokens: 1024, credentialSlotId: "fixture", outboundAuthorized: true,
         priceSchedule: { priceVersion: "fixture", inputPerMTokMu: 0, outputPerMTokMu: 0,
           syntheticFixedUpperMu: 100, syntheticFixedActualMu: 60 } }],
-    });
+    };
+    host = await AegisHostRuntime.start(config);
     const conv = await host.createManagedConversation();
     const tool = (name: string, args: Record<string, string>, id: string) =>
       ({ kind: "tool_call" as const, modelId, toolCall: { name, arguments: args, id } });
@@ -195,13 +196,14 @@ try {
     await (await conv.submit({ type: "input", content: "Read a synthetic page." }, BACKGROUND_CONTEXT)).wait(BACKGROUND_CONTEXT);
     assert.equal(search.save({ provider: "brave", secret: key, authorize: true }), undefined);
     await model.queue({ scripts: [
+      tool("tool_search", { query: "web_search" }, "rediscover"),
       tool("web_search", { query: "网页抓取" }, "search-enabled"),
       { kind: "text", modelId, text: "Synthetic search check." },
     ] });
     await (await conv.submit({ type: "input", content: "Search the synthetic provider." }, BACKGROUND_CONTEXT)).wait(BACKGROUND_CONTEXT);
     const messages = await host.readConversationMessages(String(conv.id));
     for (const [id, expected] of [
-      ["search-disabled", /"configured":false/],
+
       ["fetch-page", /Fixture & test/],
       ["search-enabled", /"configured":true/],
     ] as const) {
@@ -210,6 +212,7 @@ try {
       assert.ok(Array.isArray(result?.content));
       assert.match(result.content.map((block) => block.text).join(""), expected);
     }
+    assert.equal(messages.find(m => m.toolResult?.callId === "search-disabled")?.toolResult?.failed, true);
     const missing = messages.find((message) => message.toolResult?.callId === "fetch-missing");
     assert.equal(missing?.toolResult?.failed, true);
     assert.ok(Array.isArray(missing?.content));
@@ -217,7 +220,54 @@ try {
     assert.match(failure, /"status":404/);
     assert.doesNotMatch(failure, /ERROR_BODY_NOT_EVIDENCE/);
     modelRequests = (await model.stats()).totalPhysicalRequests;
-    assert.equal(modelRequests, 7);
+    assert.equal(modelRequests, 8);
+
+    const loaded = (await conv.agent(BACKGROUND_CONTEXT)).tools.find(t => t.name === "web_search");
+    assert.ok(loaded);
+    const scope = host.govDb.prepare("UPDATE scopes SET allowed_tools_json=? WHERE scope_id='scope:default'");
+    const original = host.govDb.prepare("SELECT allowed_tools_json FROM scopes WHERE scope_id='scope:default'").get()!;
+    const requiredTools = JSON.parse(String(original.allowed_tools_json)) as string[];
+    assert.ok(requiredTools.includes("web_search"));
+    for (const name of ["delegate","result","write_file","run_command"]) assert.ok(!requiredTools.includes(name));
+    assert.ok(!requiredTools.includes("skill_run_script"));
+    assert.ok(!(await conv.agent(BACKGROUND_CONTEXT)).tools.some(t => t.name === "skill_run_script"));
+    const can = host.canUseTool.bind(host,String(conv.id));
+    for (const allowed of [[], ["*"],["web_search"],["send_email"],["web_fetch"]]) {
+      scope.run(JSON.stringify(allowed));
+      assert.equal(can("web_search"),allowed.includes("*") || allowed.includes("web_search"));
+      assert.equal(can("send_email"),allowed.includes("send_email"));
+      assert.equal(can("worker_run_sandbox_job"),false);
+      assert.equal(can("skill_run_script"),false);
+    }
+    scope.run(original.allowed_tools_json!);
+    const marker = "Search the web with the operator";
+    for (const permitted of [true, false]) {
+      if (!permitted) host.govDb.prepare("UPDATE scopes SET allowed_tools_json='[]' WHERE scope_id='scope:default'").run();
+      await model.queue({watchMarkers:[marker,"skill_run_script"], scripts: [
+        ...(permitted ? [] : [tool("web_search", {query:"blocked"}, "stale-search")]),
+        {kind:"text",modelId,text:"End"}]});
+      await (await conv.submit({type:"input",content:"Check available tools"}, BACKGROUND_CONTEXT)).wait(BACKGROUND_CONTEXT);
+      const last = (await model.stats()).records.at(-1)!;
+      assert.equal(!!last.markerHits?.[marker],permitted);
+      assert.ok(!last.markerHits?.skill_run_script);
+    }
+    assert.equal((await host.readConversationMessages(String(conv.id))).find(m => m.toolResult?.callId === "stale-search")?.toolResult?.failed,true);
+    modelRequests = (await model.stats()).totalPhysicalRequests;
+    assert.equal(modelRequests,11);
+    assert.equal(counts["/brave"], 2);
+    await host.close();
+    host = await AegisHostRuntime.start(config);
+    assert.equal(host.govDb.prepare("SELECT allowed_tools_json FROM scopes WHERE scope_id='scope:default'").get()?.allowed_tools_json,"[]");
+    const restored = await host.harness.conversation(conv.id,BACKGROUND_CONTEXT);
+    assert.ok(restored);
+    await model.queue({watchMarkers:[marker], scripts:[tool("web_search",{query:"blocked"},"restart"),
+      {kind:"text",modelId,text:"End"}]});
+    await (await restored.submit({type:"input",content:"After restart"},BACKGROUND_CONTEXT)).wait(BACKGROUND_CONTEXT);
+    const stats = await model.stats();
+    assert.equal(stats.totalPhysicalRequests,13);
+    assert.ok(stats.records.slice(-2).every(r => !r.markerHits?.[marker]));
+    assert.equal(counts["/brave"],2);
+    modelRequests = stats.totalPhysicalRequests;
   } finally {
     await host?.close();
     await model.stop();

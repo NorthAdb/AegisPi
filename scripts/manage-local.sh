@@ -3,6 +3,10 @@ set -euo pipefail
 umask 077
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 node_exe=${AEGISPI_NODE_EXE:-node}
+if [[ $("$node_exe" -p "process.versions.node + '/' + process.versions.sqlite") != 22.23.5/3.54.1 ]]; then
+  echo "Expected Node 22.23.5 with SQLite 3.54.1." >&2
+  exit 2
+fi
 env_args=()
 [[ ! -f .env ]] || env_args+=(--env-file=.env)
 read_setting() {
@@ -10,13 +14,28 @@ read_setting() {
 }
 
 action=${1:-status}
-case "$action" in start|stop|status|restart) ;; *) echo "Usage: $0 {start|stop|status|restart}" >&2; exit 2 ;; esac
+case "$action" in start|open|stop|status|restart) ;; *) echo "Usage: $0 {start|open|stop|status|restart}" >&2; exit 2 ;; esac
 
 data_dir=$(read_setting AEGISPI_DATA_DIR)
 data_dir=${data_dir:-data}
-mkdir -p -- "$data_dir"
+[[ ! -L "$data_dir" ]] || { echo "Refusing linked data directory." >&2; exit 1; }
+if [[ $action == status || $action == stop ]]; then
+  if [[ ! -d "$data_dir" ]]; then
+    if [[ $action == stop ]]; then echo "AegisPi is already stopped."; exit 0; fi
+    echo "AegisPi is not reachable."
+    exit 1
+  fi
+else
+  mkdir -p -- "$data_dir"
+fi
 data_dir=$(cd -- "$data_dir" && pwd -P)
+case "$action" in
+  start|open|restart) preflight=--initialize-only ;;
+  *) preflight=--check-installation ;;
+esac
+"$node_exe" src/index.ts --data-dir "$data_dir" "$preflight" >/dev/null
 run_dir="${XDG_RUNTIME_DIR:-/tmp}/aegis-pi-$(id -u)"
+if [[ $action == status && ! -d "$run_dir" ]]; then echo "AegisPi is not reachable."; exit 1; fi
 mkdir -m 700 -- "$run_dir" 2>/dev/null || true
 if [[ -L "$run_dir" || $(stat -c '%u:%a' -- "$run_dir") != "$(id -u):700" ]]; then
   echo "Unsafe AegisPi runtime directory." >&2
@@ -26,11 +45,19 @@ instance=$(printf '%s' "$data_dir" | sha256sum | cut -c1-16)
 state_file="$run_dir/$instance.current"
 token_file="$run_dir/$instance.token"
 exec 9>"$run_dir/$instance.lock"
-flock -x 9
+if [[ $action == open ]]; then
+  flock -xn 9 || { echo "Management busy. Check status and retry." >&2; exit 1; }
+  port=$(read_setting AEGISPI_PORT)
+  port=${port:-4310}
+  [[ $port =~ ^[1-9][0-9]{0,4}$ && $port -le 65535 ]] || exit 2
+  url="http://127.0.0.1:$port"
+else
+  flock -x 9
+fi
 
 AEGISPI_CONSOLE_TOKEN=$(read_setting AEGISPI_CONSOLE_TOKEN)
 if [[ -z "$AEGISPI_CONSOLE_TOKEN" ]]; then
-  if [[ ! -e "$token_file" && ( "$action" == start || "$action" == restart ) ]]; then
+  if [[ ! -e "$token_file" && ( "$action" == start || "$action" == open || "$action" == restart ) ]]; then
     (set -C; "$node_exe" -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))' > "$token_file")
   fi
   if [[ -f "$token_file" && ! -L "$token_file" && $(stat -c '%u:%a' -- "$token_file") == "$(id -u):600" ]]; then
@@ -42,18 +69,22 @@ export AEGISPI_CONSOLE_TOKEN
 request() {
   [[ -f "$state_file" ]] || return 3
   [[ -n "$AEGISPI_CONSOLE_TOKEN" ]] || return 1
-  "$node_exe" --input-type=module - "$(<"$state_file")" "$1" <<'NODE'
+  local socket=$(<"$state_file")
+  [[ "$socket" == "$run_dir/$instance."*/host.sock && $(dirname -- "$(dirname -- "$socket")") == "$run_dir" &&
+     ! -L "$(dirname -- "$socket")" && ! -L "$socket" ]] || return 1
+  "$node_exe" --input-type=module - "$socket" "$1" "$data_dir" "${url:-}" <<'NODE'
 import { connect } from "node:net";
 import { unixManagementProof } from "./src/runtime/local-management.ts";
-const [socketPath, action] = process.argv.slice(2);
-const socket = connect(socketPath, () => socket.write(unixManagementProof(process.env.AEGISPI_CONSOLE_TOKEN, socketPath, action)));
+const [socketPath, action, directory, url] = process.argv.slice(2);
+const target = action === "open" ? ["open", directory, url] : action;
+const socket = connect(socketPath, () => socket.write(unixManagementProof(process.env.AEGISPI_CONSOLE_TOKEN, socketPath, target)));
 let reply = "";
 let errorCode;
 socket.setTimeout(action === "stop" ? 30_000 : 2000, () => socket.destroy());
 socket.on("error", (error) => { errorCode = error.code; });
 socket.on("data", (chunk) => { reply += chunk; });
 socket.on("close", () => {
-  if (reply !== (action === "stop" ? "stopped\n" : "running\n")) {
+  if (reply !== (action === "stop" ? "stopped\n" : action === "open" ? "ready\n" : "running\n")) {
     process.exitCode = errorCode === "ECONNREFUSED" || errorCode === "ENOENT" ? 3 : 1;
   }
 });
@@ -121,6 +152,14 @@ stop() {
 }
 
 case "$action" in
+  open)
+    start
+    request open || { echo "Console target not ready. Check directory, port and status." >&2; exit 1; }
+    echo "AegisPi console: $url/"
+    if [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]] && command -v xdg-open >/dev/null; then
+      unset AEGISPI_CONSOLE_TOKEN
+      xdg-open "$url/" 9>&- || echo "Open the console manually." >&2
+    fi ;;
   start) start ;;
   stop) stop ;;
   status) status ;;

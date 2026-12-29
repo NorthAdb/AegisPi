@@ -1,7 +1,7 @@
 import { defineTool, type JsonObject, type ToolExecutionResult } from "@earendil-works/pi-durable";
 import { readImapMessageReadOnly, type ImapEndpointConfig } from "../../capabilities/mail/imap-client.ts";
 import { recallMemory } from "../../capabilities/memory/store.ts";
-import { readSkillDisclosure, resolveVerifiedSkillScript } from "../../capabilities/skills/store.ts";
+import { readSkillDisclosure } from "../../capabilities/skills/store.ts";
 import { sha256Hex } from "../../governance/canonical.ts";
 import {
 listDestinationDisclosureGrants,
@@ -18,7 +18,7 @@ export function createDelegatedTools(
   const runWorkerTool = defineTool({
     name: "run_worker",
     description: "Delegate a task to the isolated Worker model slot under the host's owning budget task.",
-    replay: options.egressPolicy?.stage === 3 ? "safe" : "unsafe",
+    replay: "safe",
     parameters: {
       type: "object",
       properties: {
@@ -58,7 +58,7 @@ export function createDelegatedTools(
     name: "memory_recall",
     description: "Recall authorized memory notes (FTS5 + 2-hop reference expansion) scoped to the session principal.",
     replay: "safe",
-    ...(options.codeModeEnabled ? { callers: ["model", "tools"] as const } : {}),
+    ...(options.bridgeEnabled ? { callers: ["model", "tools"] as const } : {}),
     parameters: {
       type: "object",
       properties: {
@@ -74,7 +74,7 @@ export function createDelegatedTools(
       const auth = resolveAuth(conversationId);
       const now = nowFn();
       const destination = options.resolveWorkspaceDestination?.(conversationId);
-      const grants = options.egressPolicy?.stage !== 3 ? undefined : destination?.outboundAuthorized
+      const grants = destination?.outboundAuthorized
         ? listDestinationDisclosureGrants(options.govDb, { ...auth, ...destination }) : [];
       const res = recallMemory(options.govDb, {
         forModel: true,
@@ -84,8 +84,7 @@ export function createDelegatedTools(
         scopeId: auth.scopeId,
         // The chat UI selects the operator's default memory domain.
         // Background workers retain their explicit cross-domain policy.
-        domain: typed.domain ?? (options.egressPolicy?.stage === 3 &&
-          destination?.slotName === "router"
+        domain: typed.domain ?? (destination?.slotName === "router"
           ? options.defaultMemoryDomain ?? "default" : undefined),
         query: typed.query,
         maxHops: typed.maxHops ?? 2,
@@ -299,7 +298,6 @@ export function createDelegatedTools(
       properties: {
         relPath: { type: "string" },
         content: { type: "string" },
-        useDockerSandbox: { type: "boolean" },
       },
       required: ["relPath", "content"],
     },
@@ -314,7 +312,6 @@ export function createDelegatedTools(
       const typed = args as {
         relPath: string;
         content: string;
-        useDockerSandbox?: boolean;
       };
       const conversationId = String(api.conversationId);
       const auth = resolveAuth(conversationId);
@@ -338,7 +335,6 @@ export function createDelegatedTools(
         relPath: typed.relPath,
         content: typed.content,
         authorityStillValid: () => options.requestGuard?.isToolTaskStillAuthorizedSync(toolTaskId) ?? true,
-        useDockerSandbox: typed.useDockerSandbox ?? true,
       });
       options.onGovernanceMutated?.(conversationId, "workspace_file_imported");
       if (!res.ok) {
@@ -362,7 +358,7 @@ export function createDelegatedTools(
 
   const skillReadBodyTool = defineTool({
     name: "skill_read_body",
-    description: "Level 2 on-demand skill disclosure: reads full instructions and reviewed L3 script hashes for an active skill.",
+    description: "Read the instructions of an authorized active skill.",
     replay: "safe",
     parameters: {
       type: "object",
@@ -398,73 +394,5 @@ export function createDelegatedTools(
     },
   });
 
-  const skillRunScriptTool = defineTool({
-    name: "skill_run_script",
-    description: "Level 3 skill execution: runs a human-reviewed SHA-256 pinned skill script inside the no-net sandbox.",
-    replay: "unsafe",
-    parameters: {
-      type: "object",
-      properties: {
-        skillId: { type: "string" },
-        scriptId: { type: "string" },
-        expectedSha256: { type: "string" },
-        inputJson: { type: "string" },
-      },
-      required: ["skillId", "scriptId"],
-    },
-    async execute(args, api): Promise<ToolExecutionResult> {
-      if (!options.skillScriptRunner) {
-        return {
-          isError: true,
-          output: [{ type: "text", text: "Skill L3 script sandbox runner is not configured on this host" }],
-        };
-      }
-      const typed = args as { skillId: string; scriptId: string; expectedSha256?: string; inputJson?: string };
-      const conversationId = String(api.conversationId);
-      const auth = resolveAuth(conversationId);
-      const lockKey = options.resolveSkillLockKey ? options.resolveSkillLockKey(conversationId) : conversationId;
-      const verified = resolveVerifiedSkillScript(options.govDb, {
-        skillId: typed.skillId,
-        scriptId: typed.scriptId,
-        principalId: auth.principalId,
-        scopeId: auth.scopeId,
-        expectedSha256: typed.expectedSha256,
-        runtimeEpoch: options.getRuntimeEpoch(),
-        conversationId,
-        lockKey,
-      });
-      if (!verified.ok) {
-        return {
-          isError: true,
-          output: [{ type: "text", text: `skill_run_script refused (${verified.code}): ${verified.reason}` }],
-        };
-      }
-      const res = await options.skillScriptRunner({
-        skillId: typed.skillId,
-        scriptId: verified.script.scriptId,
-        scriptSha256: verified.script.scriptSha256,
-        sourceCode: verified.script.sourceCode,
-        inputJson: typed.inputJson ?? "{}",
-        conversationId,
-        principalId: auth.principalId,
-        scopeId: auth.scopeId,
-      });
-      if (options.requestGuard && !options.requestGuard.isToolTaskStillAuthorizedSync(String(api.taskId))) {
-        return { isError: true, output: [{ type: "text", text: "disclosure_denied" }] };
-      }
-      options.onGovernanceMutated?.(conversationId, "skill_script_executed");
-      if (!res.ok) {
-        return {
-          isError: true,
-          output: [{ type: "text", text: `skill_run_script failed (${res.code}): ${res.error ?? res.output}` }],
-        };
-      }
-      return {
-        output: [{ type: "text", text: res.output }],
-        details: { skillId: typed.skillId, scriptId: verified.script.scriptId, scriptSha256: verified.script.scriptSha256 },
-      };
-    },
-  });
-
-  return { runWorkerTool, memoryRecallTool, mailReadLatestTool, githubReadFileTool, workspaceWriteManagedTool, skillReadBodyTool, skillRunScriptTool };
+  return { runWorkerTool, memoryRecallTool, mailReadLatestTool, githubReadFileTool, workspaceWriteManagedTool, skillReadBodyTool };
 }

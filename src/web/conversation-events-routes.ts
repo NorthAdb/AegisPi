@@ -70,23 +70,8 @@ export function registerConversationEvents(app: WebApp, services: Pick<RouteServ
       try {
         for (;;) {
           if (isWebClosing()) break;
-          if (!isSessionAndAclStillValid()) {
-            break;
-          }
-          if (hasSourceBeenRevokedSinceOpen()) {
-            // W2-S2: Immediately terminate old stream with 0 restricted business frames and invalidate cached projection!
-            subscriber.queue.length = 0;
-            projectionHub.invalidateConversation(
-              { principalId: session.principalId, runtimeEpoch: targetEpoch, conversationId: convIdStr },
-              "source_read_revoked",
-            );
-            await stream.writeSSE({
-              event: "resync",
-              data: JSON.stringify({ reason: "source_read_revoked" }),
-            });
-            return;
-          }
-          while (subscriber.queue.length > 0) {
+          // Check again after each awaited write, including when waking to an empty queue.
+          for (;;) {
             if (!isSessionAndAclStillValid()) {
               subscriber.queue.length = 0;
               return;
@@ -103,7 +88,8 @@ export function registerConversationEvents(app: WebApp, services: Pick<RouteServ
               });
               return;
             }
-            const frame = subscriber.queue.shift()!;
+            const frame = subscriber.queue.shift();
+            if (!frame) break;
             await stream.writeSSE({
               event: frame.event,
               ...(frame.id ? { id: frame.id } : {}),

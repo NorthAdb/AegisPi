@@ -1,7 +1,7 @@
 import { chooseField } from "../support/select-field.ts";
 import { killProcessForce, windowsPowerShellExe } from "../fakes/platform-helpers.ts";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { connect, createServer, type AddressInfo } from "node:net";
@@ -17,6 +17,9 @@ const root = mkdtempSync(path.join(tmpdir(), "aegispi-r08c-operations-"));
 const dataDir = path.join(root, "data with spaces");
 const evidenceDir = parseTestArgs(process.argv.slice(2)).evidenceDir;
 mkdirSync(dataDir);
+execFileSync(process.execPath, ["src/index.ts", "--data-dir", dataDir, "--initialize-only"], {
+  env: Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^AEGISPI_/i.test(key))),
+});
 const invalidRoot = path.join(root, "removed-fixture-directory");
 writeFileSync(path.join(dataDir, "operator-settings.json"), JSON.stringify({
   workspace: { root: invalidRoot, readPaths: ["fixture.txt"], writePaths: [] },
@@ -57,6 +60,13 @@ const alive = (pid: number) => {
 let pid: number | undefined;
 let edge: Awaited<ReturnType<typeof launchReliableHeadlessBrowser>> | undefined;
 try {
+  const absent = path.join(root, "absent");
+  const options = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
+    path.resolve("scripts/manage-local.ps1"), "-DataDir", absent];
+  assert.match(run("absent", powershell, [...options, "-Action", "status"]).stdout, /Stopped/);
+  assert.match(run("wrongNode", powershell, [...options, "-Action", "start", "-NodeExe",
+    path.join(root, "missing-node.exe")], 1).stderr, /Node executable not found/);
+  assert.ok(!existsSync(absent));
   assert.match(manage("portConflict", "start", 1).stderr, new RegExp(`PID ${process.pid}`));
   await new Promise<void>((resolve) => reserve.close(() => resolve()));
   assert.match(manage("managedStart", "start").stdout, /READY/);
@@ -65,6 +75,37 @@ try {
   const managedStatus = manage("managedStatus", "status").stdout;
   assert.match(managedStatus, new RegExp(String(pid)));
   assert.match(managedStatus, /Running.*READY/u);
+  // Substitute only the shell URL handler. The actual managed host and HTTP listener stay live.
+  const openArgs = (target: number, handler = 'Write-Output "NAV $url"') => [
+    "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",
+    `$ErrorActionPreference="Stop"; function Start-Process($url) { ${handler} }; & ./scripts/manage-local.ps1 -Action open -DataDir '${dataDir.replaceAll("'", "''")}' -Port ${target}`,
+  ];
+  const rejectOpen = (key: string, target: number) =>
+    assert(!run(key, powershell, openArgs(target), 1).stdout.includes("NAV "));
+  const nav = path.join(root, "nav");
+  const release = path.join(root, "release");
+  const first = spawn(powershell, openArgs(port, `
+    [IO.File]::AppendAllText($env:TEST_NAV, $url)
+    while (!(Test-Path -LiteralPath $env:TEST_RELEASE)) { Start-Sleep -Milliseconds 50 }
+  `), { env: { ...env, TEST_NAV: nav, TEST_RELEASE: release }, windowsHide: true, timeout: 60_000 });
+  const closed = once(first, "close");
+  try {
+    await until(() => existsSync(nav));
+    rejectOpen("concurrentOpen", port);
+  } finally {
+    writeFileSync(release, "");
+    [commands.hotOpen] = await closed;
+  }
+  assert.equal(commands.hotOpen, 0);
+  assert.equal(readFileSync(nav, "utf8"), origin + "/");
+  rejectOpen("wrongPort", port === 65535 ? 65534 : port + 1);
+  const record = path.join(dataDir, "managed-host.json");
+  const original = readFileSync(record);
+  try {
+    writeFileSync(record, JSON.stringify({...startup, Id: (startup.Id[0] === "0" ? "1" : "0") + startup.Id.slice(1)}));
+    rejectOpen("wrongInstance", port);
+  } finally { writeFileSync(record, original); }
+  assert.equal(pidRecord().Pid, pid);
   const rejected = connect(`\\\\.\\pipe\\aegispi-manage-${startup.Id}`);
   await once(rejected, "connect");
   rejected.on("error", () => {});
@@ -153,6 +194,8 @@ try {
   pid = undefined;
   const pending = wals();
   assert.ok(pending.every((size) => size > 0), JSON.stringify(pending));
+  assert.match(manage("staleStatus", "status").stdout, /Stopped/);
+  assert(!existsSync(record));
   const backup = path.join(root, "new", "parent", "snapshot");
   const args = [path.resolve("src/index.ts"), "--data-dir", dataDir, "--paired-backup", backup];
   const backupResult = run("checkpointBackup", process.execPath, args);
@@ -163,6 +206,18 @@ try {
   run("verifyBackup", process.execPath, [path.resolve("src/index.ts"), "--verify-paired-backup", backup]);
   assert.match(run("rejectOverwrite", process.execPath, args, 1).stderr, /EEXIST/);
   assert.equal(readFileSync(manifestPath, "utf8"), manifest);
+  const siblings = path.join(root, "siblings");
+  for (let i = 0; i < 8; i++) {
+    const old = path.join(siblings, "snap-20000101-00000" + i);
+    mkdirSync(old, { recursive: true });
+    writeFileSync(path.join(old, "unrelated"), "keep");
+  }
+  run("managedBackup", powershell, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+    "-File", path.resolve("scripts/manage-local.ps1"), "-Action", "backup", "-NodeExe", process.execPath,
+    "-DataDir", dataDir, "-BackupDir", siblings]);
+  for (let i = 0; i < 8; i++) {
+    assert.equal(readFileSync(path.join(siblings, "snap-20000101-00000" + i, "unrelated"), "utf8"), "keep");
+  }
   console.log(JSON.stringify({ status: "PASS", commands, strictPatch: strict.status, startupAuditEvents: 1, badPipeProofRejected: true,
     gracefulStopWals: [0, 0], forcedShutdownWals: pending, backupWals: wals(), screenshots: [...screenshots, ...searchScreens], modelRequests: 0 }));
 } finally {

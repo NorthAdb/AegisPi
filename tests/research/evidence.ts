@@ -38,9 +38,9 @@ const runtimeEpoch = "fixture-epoch";
 const subject = { principalId: "operator", scopeId: "synthetic" };
 const target = { slotName: "worker" as const, provider: "fake-local", modelId: "fixture", baseUrl: "http://127.0.0.1:9" };
 const slots = [{ ...target, outboundAuthorized: true }];
-let trust: "standard" | "strict" = "standard";
+let bound = true;
 const vaultWorkspace = createVaultWorkspace({ owner: subject, dataDir, legacyRoot: () => undefined,
-  preferences: () => ({ trustProfile: trust, vaultRoot: root }) });
+  preferences: () => ({ vaultRoot: bound ? root : null }) });
 let db = openGovernanceDb(file).db;
 db.exec('INSERT INTO scopes(scope_id,scope_epoch,policy_version,allowed_principals_json) VALUES(\'synthetic\',1,1,\'["operator"]\');' +
   "INSERT INTO runtime_epochs(runtime_epoch,trace_identity,status) VALUES('fixture-epoch','trace','ACTIVE');");
@@ -881,9 +881,9 @@ try {
   slots[0]!.modelId = "changed";
   assert.throws(() => evidence.check(allowed, target), blocked);
   slots[0]!.modelId = target.modelId;
-  trust = "strict";
+  bound = false;
   assert.throws(() => evidence.modelInput(allowed), blocked);
-  trust = "standard";
+  bound = true;
   const derived = page("Derived 2.0 supports Linux.");
   const localVersion = vaultSourceAt(db, owner, local)!;
   observeVaultFile(db, owner, root, readWorkspaceFile(root, derived), [localVersion.versionId]);

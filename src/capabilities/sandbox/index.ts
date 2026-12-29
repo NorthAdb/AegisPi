@@ -8,9 +8,8 @@ import { verifyApprovedSandboxImageDigestAsync } from "../workspace/docker-sandb
 import { acquireSandboxInput, validateAcquisitionEntries, type AcquisitionEntry } from "./acquisition.ts";
 import { executeSandboxInput, freezeExecutionInput, type ExecutionTemplate } from "./execution.ts";
 import { bindJobOracle, type JobOracle } from "./oracle.ts";
-import { dockerIdentity, reconcileSandboxResources, SandboxResources, stageThreeResources, type SandboxPhase } from "./resources.ts";
+import { dockerIdentity, reconcileSandboxResources, SandboxResources, sandboxResources, type SandboxPhase } from "./resources.ts";
 
-export { checkSandboxDowngrade } from "./resources.ts";
 
 export interface SandboxTemplate {
   id: string;
@@ -219,7 +218,7 @@ export class SandboxJobService {
   ): Promise<{ value?: T; receipt: SandboxReceipt }> {
     const db = this.options.db;
     const deadline = Date.now() + 90_000;
-    const planned = stageThreeResources({ installationId: this.#installationId, runtimeEpoch: req.runtimeEpoch, jobId, phase, attempt: 1 });
+    const planned = sandboxResources({ installationId: this.#installationId, runtimeEpoch: req.runtimeEpoch, jobId, phase, attempt: 1 });
     authorize();
     db.prepare(`
       INSERT INTO sandbox_jobs (

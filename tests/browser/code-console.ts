@@ -22,13 +22,13 @@ let host: AegisHostRuntime | undefined;
 let web: Awaited<ReturnType<typeof startWebServer>> | undefined;
 let browser: Awaited<ReturnType<typeof launchReliableHeadlessBrowser>> | undefined;
 try {
-  const active = host = await AegisHostRuntime.start({ dataDir: path.join(root, "host"), vault, egressPolicy: { stage: 3 },
+  const active = host = await AegisHostRuntime.start({ dataDir: path.join(root, "host"), vault,
     consoleCredentials: new Map([["owner", token]]), smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "fixture@local.test" },
     modelSlots: [{ slotName: "router", provider: "fake-local", modelId: id, baseUrl: model.baseUrl, contextWindow: 32_768,
       maxTokens: 1024, credentialSlotId: "fixture", outboundAuthorized: true,
       priceSchedule: { priceVersion: "fixture", inputPerMTokMu: 0, outputPerMTokMu: 0, syntheticFixedUpperMu: 100, syntheticFixedActualMu: 60 } }],
   });
-  const origin = (web = await startWebServer({ host: active, port: 0, uiMode: "stage2", consoleToken: token })).baseUrl;
+  const origin = (web = await startWebServer({ host: active, port: 0, consoleToken: token })).baseUrl;
   const conv = await active.createManagedConversation();
   const route = `/api/conversations/${conv.id}`;
   const login = await fetch(origin + "/api/auth/login", { method: "POST", headers: { origin, "content-type": "application/json" },

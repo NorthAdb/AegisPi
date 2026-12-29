@@ -4,7 +4,7 @@ import { mintId, sha256Hex } from "../../governance/canonical.ts";
 import { hasActiveScopeAccess } from "../../governance/access.ts";
 import { memoryQuery } from "./tokenizer.ts";
 import { withImmediateTx, writeAuditEvent } from "../../governance/db.ts";
-import { checkSourceReadAuthorized, invalidateDreamingReferences, memoryDerivationIsCurrent, requiresStoredMemorySources } from "../../governance/policy.ts";
+import { checkSourceReadAuthorized, invalidateDreamingReferences, memoryDerivationIsCurrent } from "../../governance/policy.ts";
 import { quarantinedReasons, scanMemoryText } from "../../governance/scanner.ts";
 
 export interface MemoryNoteRow {
@@ -86,7 +86,7 @@ function persistNote(db: DatabaseSync, params: AuthorizedMemoryWrite, editing: b
 
   const authorized = params.conversation ? hasProductionConversation(db, {
     ...params.conversation, principalId: params.principalId, scopeId: params.scopeId,
-  }) : params.operator ? hasActiveScopeAccess(db, params.scopeId, params.principalId) : !requiresStoredMemorySources(db);
+  }) : params.operator === true && hasActiveScopeAccess(db, params.scopeId, params.principalId);
   if (!authorized) throw new MemoryWriteError(403, "production_authority_required");
   // Check before deduplication, which can return an existing note's receipt.
   if (editing && !checkSourceReadAuthorized(db, { principalId: params.principalId, scopeId: params.scopeId,

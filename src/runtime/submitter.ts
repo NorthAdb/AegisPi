@@ -2,9 +2,9 @@ import { hasProductionConversation, isShadowConversation } from "../governance/c
 import type { DatabaseSync } from "node:sqlite";
 import { sendSmtpMessage } from "../capabilities/mail/smtp-client.ts";
 import {
-  assertSmtpHostForStage,
+  assertSmtpHost,
   type HostCredentialVault,
-  type StageEgressPolicy,
+  type EgressPolicy,
 } from "../governance/credentials.ts";
 import {
   claimEffectForSubmission,
@@ -14,11 +14,10 @@ import {
 import { verifyLiveMcpToolPin } from "../governance/mcp-pin.ts";
 import {
   evaluateGithubWritePolicy,
-  isStrictPlainTextEmailRequired,
   resolveControlledGithubMcpTool,
   validateEmailEnvelopeSingleLine,
   validateEmailRecipientsAllowlist,
-  validateStage2PlainTextEmail,
+  validatePlainTextEmail,
   type GithubWriteAllowlistEntry,
 } from "../governance/rules.ts";
 import type { GitHubMcpBridge } from "./mcp-bridge.ts";
@@ -120,8 +119,7 @@ export interface SubmitEmailEffectParams {
   finalTarget: string;
   finalPayload: EmailSubmissionPayload;
   smtpConfig: SmtpEndpointConfig;
-  egressPolicy?: StageEgressPolicy;
-  strictPlainTextEmail?: boolean;
+  egressPolicy?: EgressPolicy;
   allowedEmailRecipients?: string[];
   vault?: HostCredentialVault;
   now: () => number;
@@ -152,13 +150,13 @@ export async function submitApprovedEmailEffect(
   params: SubmitEmailEffectParams,
 ): Promise<SubmitEmailEffectResult> {
   if (isShadowConversation(params.govDb, params.conversationId) ||
-      (params.egressPolicy?.stage === 3 && !hasProductionConversation(params.govDb, params))) {
+      (!hasProductionConversation(params.govDb, params))) {
     return { ok: false, claimed: false, effectId: params.effectId, effectState: "REFUSED", code: "production_authority_required", message: "Production conversation authority is required." };
   }
   const tlsMode = params.smtpConfig.tlsMode ?? "none";
   // Hard egress guard BEFORE claiming or connecting
   try {
-    assertSmtpHostForStage(params.smtpConfig.host, params.smtpConfig.port, params.egressPolicy, {
+    assertSmtpHost(params.smtpConfig.host, params.smtpConfig.port, params.egressPolicy, {
       tlsEnabled: tlsMode === "direct_tls" || tlsMode === "starttls",
     });
   } catch (err) {
@@ -167,18 +165,12 @@ export async function submitApprovedEmailEffect(
       claimed: false,
       effectId: params.effectId,
       effectState: "REFUSED",
-      code: "stage1_egress_blocked",
+      code: "egress_blocked",
       message: err instanceof Error ? err.message : String(err),
     };
   }
 
-  const enforceStrictPlainText = isStrictPlainTextEmailRequired({
-    stage: params.egressPolicy?.stage,
-    smtpHost: params.smtpConfig.host,
-    strictPlainTextEmail: params.strictPlainTextEmail,
-  });
-
-  // S2-P0-1: Validate final email snapshot (single-line headers, Stage 2 plain-text, recipient allowlist, target match)
+  // S2-P0-1: Validate final email snapshot (single-line headers, plain-text, recipient allowlist, target match)
   // BEFORE T4 claim CAS so malformed/injected/out-of-scope/unsupported-field emails NEVER claim or serialize!
   const emailPrecheck = (): { ok: true; payload: EmailSubmissionPayload } | { ok: false; code: string; message: string } => {
     const { smtpSender, ...mail } = params.finalPayload;
@@ -194,19 +186,16 @@ export async function submitApprovedEmailEffect(
     if (!headerCheck.ok) {
       return { ok: false, code: headerCheck.code, message: headerCheck.reason };
     }
-    let validatedPayload = params.finalPayload;
-    if (enforceStrictPlainText) {
-      const plainCheck = validateStage2PlainTextEmail(mail);
-      if (!plainCheck.ok) {
-        return { ok: false, code: plainCheck.code, message: plainCheck.reason };
-      }
-      validatedPayload = {
-        to: plainCheck.to,
-        subject: plainCheck.subject,
-        body: plainCheck.body,
-        ...(smtpSender ? { smtpSender } : {}),
-      };
+    const plainCheck = validatePlainTextEmail(mail);
+    if (!plainCheck.ok) {
+      return { ok: false, code: plainCheck.code, message: plainCheck.reason };
     }
+    const validatedPayload = {
+      to: plainCheck.to,
+      subject: plainCheck.subject,
+      body: plainCheck.body,
+      ...(smtpSender ? { smtpSender } : {}),
+    };
     const recipCheck = validateEmailRecipientsAllowlist({
       to: validatedPayload.to,
       allowedRecipients: params.allowedEmailRecipients,
@@ -276,23 +265,7 @@ export async function submitApprovedEmailEffect(
   }
 
   const verifiedPayload = checkedEmail.payload;
-  const normalizedPayload: Record<string, unknown> = enforceStrictPlainText
-    ? {
-        to: [...verifiedPayload.to],
-        subject: verifiedPayload.subject,
-        body: verifiedPayload.body,
-        ...(verifiedPayload.smtpSender ? { smtpSender: verifiedPayload.smtpSender } : {}),
-      }
-    : {
-        to: [...verifiedPayload.to],
-        ...(verifiedPayload.cc ? { cc: [...verifiedPayload.cc] } : {}),
-        ...(verifiedPayload.bcc ? { bcc: [...verifiedPayload.bcc] } : {}),
-        subject: verifiedPayload.subject,
-        body: verifiedPayload.body,
-        ...(verifiedPayload.attachmentDigests
-          ? { attachmentDigests: verifiedPayload.attachmentDigests }
-          : {}),
-      };
+  const normalizedPayload = { ...verifiedPayload, to: [...verifiedPayload.to] };
 
   // T4: Claim CAS READY -> SUBMITTING
   const claim = claimEffectForSubmission(params.govDb, {

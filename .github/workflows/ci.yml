@@ -15,8 +15,6 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
       - uses: actions/setup-node@v6
         with:
           node-version: '22.23.5'
@@ -38,41 +36,16 @@ jobs:
         run: npm run typecheck
       - name: 前端类型检查与工作台构建
         run: npm run build --prefix web
-      - name: 核验研究和关注的历史来源与反例
-        run: node tests/architecture/check-lineage.ts
       - name: 测试结果判定、耗时诊断和摘要脱敏
         run: node tests/check-infrastructure.ts
       - name: 分层、清单完整性、冻结路径与命令行导入边界
         run: node tests/architecture/cli-boundary.ts
       - name: Pi SDK 兼容性
         run: npm run test:sdk-compat
-      - name: Pi 1.6.0 休眠决策升级、重启和配对回退
-        run: |
-          baseline="$(mktemp -d "$RUNNER_TEMP/pi-baseline-XXXXXX")"
-          git archive b1c6a5964a66796fd48dff4ef7be20b414747311 | tar -x -C "$baseline"
-          npm ci --prefix "$baseline" --ignore-scripts --no-audit --no-fund
-          node tests/migration/pi-upgrade.ts "$baseline"
+      - name: 流式结果分块脱敏与撤权
+        run: node tests/performance/stream-projection.ts
       - name: 跨平台凭据存储
         run: node tests/security/cross-platform-credentials.ts
-
-  historical-controls:
-    name: 历史对照 · 首版基线与 Vault 授权
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: c8c26684e178a10e90abd453521ff57b58657f19
-          fetch-depth: 0
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '22.23.5'
-      - *verify-toolchain
-      - *install-dependencies
-      - name: 历史反例全集
-        run: node evals/v4-m0/run-all.ts
-      - name: 历史信任档与 Vault 写入
-        run: node tests/v3/run-trust-profile-and-vault-writer.ts
 
   knowledge:
     name: 知识库 · 投递、披露、检索与审阅
@@ -84,8 +57,6 @@ jobs:
       AEGISPI_MASTER_KEY: '7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f'
     steps:
       - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
       - uses: actions/setup-node@v6
         with:
           node-version: '22.23.5'
@@ -93,29 +64,13 @@ jobs:
       - *install-dependencies
       - name: 前端类型检查与工作台构建
         run: npm run build --prefix web
-      # Reproduce the proposal failure on the signed checkout before the fix.
-      - name: 检出提案基线（检索签收版）
-        uses: actions/checkout@v6
-        with:
-          ref: 137764e9387b47b40bba2c0505a24d3aff4abc30
-          fetch-depth: 0
-          persist-credentials: false
-          path: .ci-b03-baseline
-      - name: 安装提案基线的锁定依赖
-        working-directory: .ci-b03-baseline
-        run: |
-          npm ci
-          npm ci --prefix web
-      - name: 历史提案失败复现
-        run: node evals/v4-m0/run-b03-proposal-baseline.ts
-        working-directory: .ci-b03-baseline
       - name: Wiki 提案核心
         run: node evals/wiki/proposal-core.ts
       - name: Wiki 提案同源审阅与落盘
         run: node evals/wiki/proposal-review.ts
       - name: 收件箱投递
         run: node evals/inbox/intake.ts
-      - name: Wiki 版本迁移
+      - name: Wiki 修订与重启
         run: node tests/wiki/revisions.ts
       - name: Wiki 配对备份恢复
         run: node tests/wiki/revisions.ts --paired
@@ -161,8 +116,8 @@ jobs:
         run: node tests/search/wiki-window.ts
       - name: 归档搜索窗口
         run: node tests/search/archive-window.ts
-      - name: Wiki 数据迁移
-        run: node tests/migration/wiki-index.ts
+      - name: Wiki 索引约束与回滚
+        run: node tests/wiki/index-storage.ts
       - name: Wiki 索引
         run: node tests/search/wiki-index.ts
       - name: Wiki 刷新
@@ -179,15 +134,13 @@ jobs:
         run: node evals/retrieval/scale.ts
 
   linux-governance:
-    name: 治理 · 认知管线、权限、迁移与工作区
+    name: 治理 · 认知管线、权限、存储与工作区
     needs: typecheck-build-sdk
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env: *synthetic-environment
     steps:
       - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
       - uses: actions/setup-node@v6
         with:
           node-version: '22.23.5'
@@ -200,10 +153,6 @@ jobs:
         run: npm run eval:cognition:ci
       - name: 认知评测回归
         run: node evals/cognition/scoring-regression.ts
-      - name: 影子回放
-        run: node tests/runtime/shadow-replay.ts
-      - name: 历史数据库升级
-        run: node tests/migration/schema-upgrades.ts
       -
         name: 准备 Chromium 和工作区沙箱镜像
         run: |
@@ -213,10 +162,10 @@ jobs:
           docker pull node:22.23.5-bookworm-slim
       - name: Linux 本地管理脚本
         run: node tests/runtime/posix-management.ts
-      - name: 当前信任档与 Vault 写入
+      - name: 当前权限与 Vault 写入
         run: node tests/security/trust-profile-and-vault-writer.ts
-      - name: 治理库 v19 升级
-        run: node tests/migration/governance-v19.ts
+      - name: 认知存储约束与重启
+        run: node tests/governance/cognitive-store.ts
       - name: 批量投递
         run: node tests/inbox/capture-batch.ts
       - name: 模型热切换
@@ -229,6 +178,8 @@ jobs:
         run: node tests/wiki/lint.ts
       - name: 审批、防重发与权限矩阵
         run: node tests/suites/permissions.ts
+      - name: 存储、费用及 Docker 残留恢复
+        run: node tests/governance/storage-and-budget.ts
       - name: Docker 资源生命周期
         run: node tests/sandbox/lifecycle.ts
       - name: 工作区、沙箱与浏览器回归
@@ -262,6 +213,8 @@ jobs:
           docker build --tag aegispi-test-offline:local docker/execution
       - name: Docker 启动中断、清理与并行隔离
         run: node tests/sandbox/cleanup-isolation.ts
+      - name: Worker 接纳、恢复与隔离回收
+        run: node tests/runtime/background-worker.ts
       - name: 沙箱下载、离线执行与故障恢复
         run: node tests/sandbox/download-and-execute.ts
       - name: 目录授权、记忆与审计导航
@@ -294,7 +247,6 @@ jobs:
           node tests/browser/capture-search.ts --out "$RUNNER_TEMP/g05" --label after --strict
           cat "$RUNNER_TEMP/g05/fonts.json"
 
-  # Additional hosted gates, not a replacement for any historical Linux job.
   research:
     name: 研究、界面回归与平台兼容 / ${{ matrix.os }}
     strategy:
@@ -315,12 +267,6 @@ jobs:
           path: candidate
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/checkout@v6
-        with:
-          path: knowledge-baseline
-          ref: fe8f8232d09785f55d68a9df51518ed5129d9c50
-          fetch-depth: 0
-          persist-credentials: false
       - uses: actions/setup-node@v6
         with:
           node-version: '22.23.5'
@@ -332,13 +278,6 @@ jobs:
         run: npm run typecheck
       - name: 前端类型检查与工作台构建
         run: npm run build --prefix web
-      - name: 独立构建研究对照界面（知识库签收版）
-        working-directory: knowledge-baseline
-        run: |
-          test "$(git rev-parse HEAD)" = fe8f8232d09785f55d68a9df51518ed5129d9c50
-          npm ci
-          npm ci --prefix web
-          npm run build --prefix web
       - &native-fixtures
         name: 准备 Windows 临时目录与归档工具
         if: runner.os == 'Windows'
@@ -414,6 +353,7 @@ jobs:
             "$clock = [Diagnostics.Stopwatch]::StartNew()",
             "if ([Math]::Sqrt(81) -ne 9) { exit 41 }",
             "[Console]::Out.WriteLine('started=' + $clock.ElapsedMilliseconds)",
+            'Import-Module "$PSHOME/Modules/Microsoft.PowerShell.Utility/Microsoft.PowerShell.Utility.psd1" -ErrorAction Stop',
             "Add-Type -AssemblyName System.Security",
             "[Console]::Out.WriteLine('loaded=' + $clock.ElapsedMilliseconds)",
             "$ok = $false",
@@ -439,7 +379,7 @@ jobs:
             processExit: child.status ?? -1, timeout: child.error?.code === "ETIMEDOUT", elapsedInScriptMs: values }));
           if (!ok) process.exitCode = 1;
           '@ | node --input-type=commonjs
-      - name: 多来源研究、配对恢复、浏览器与视觉对照
+      - name: 多来源研究、配对恢复、浏览器与视觉验证
         shell: pwsh
         id: research
         env:
@@ -447,8 +387,8 @@ jobs:
         run: |
           $env:RESEARCH_NPM_VERSION = (npm --version).Trim()
           if ($LASTEXITCODE -ne 0) { throw 'npm version unavailable' }
-          node tests/suites/research.ts --baseline ../knowledge-baseline --out (Join-Path $env:RUNNER_TEMP 'research-proof')
-      - name: Windows 兼容性 · 权限、迁移、检索与知识库
+          node tests/suites/research.ts --out (Join-Path $env:RUNNER_TEMP 'research-proof')
+      - name: Windows 兼容性 · 权限、存储、检索与知识库
         shell: pwsh
         if: runner.os == 'Windows' && !cancelled() && (steps.research.outcome == 'success' || steps.research.outcome == 'failure')
         run: node tests/check.ts compatibility-ci --run
@@ -460,7 +400,6 @@ jobs:
           if-no-files-found: error
           path: |
             ${{ runner.temp }}/research-proof/results.json
-            ${{ runner.temp }}/research-proof/before/*.png
             ${{ runner.temp }}/research-proof/after/*.png
             ${{ runner.temp }}/research-proof/research/*.png
 
@@ -483,47 +422,24 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v6
         with:
           node-version: '22.23.5'
           package-manager-cache: false
       - *verify-toolchain
-      - *install-dependencies
+      - name: 安装熔断测试的根依赖
+        run: npm ci
       - *native-fixtures
       - *check-fixtures
-      # Install both dependencies before measuring. Never pick a runner or a
-      # sample from host counters. Keep the two commands and failures separate.
-      - name: 准备同机 Linux 对照（知识库签收版）
-        id: signed_deps
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          set -euo pipefail
-          signed=fe8f8232d09785f55d68a9df51518ed5129d9c50
-          fixture=tests/stage3/run-watchdog.ts
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse --is-shallow-repository)" = false
-          gate=0e560810ec09269e18d5e03cb01113d2fb6673fc
-          test "$gate" = "$(git rev-parse "$signed:$fixture")"
-          control=$(mktemp -d "$RUNNER_TEMP/signed-watchdog.XXXXXXXX")
-          git worktree add --detach "$control" "$signed"
-          cd "$control"
-          test "$(git rev-parse HEAD)" = "$signed"
-          npm ci
-          npm ci --prefix web
-          git diff --quiet HEAD
-          test "$(git hash-object "$fixture")" = "$gate"
-          printf 'directory=%s\n' "$control" >> "$GITHUB_OUTPUT"
       - name: 核验候选版本并记录 Linux 测量前负载
         id: candidate_ready
-        if: ${{ runner.os == 'Linux' && !cancelled() && (success() || steps.signed_deps.outcome == 'failure') }}
+        if: ${{ runner.os == 'Linux' && success() }}
         env:
           EXPECTED_SHA: ${{ github.sha }}
           WATCHDOG_PATH: tests/performance/watchdog.ts
-          EXPECTED_BLOB: a77ace23fa81bfd40ae2de16261c6fbdb05a4507
-        run: &watchdog-ready |
+          EXPECTED_BLOB: 008d4652441b7ade796e21b7e8d0c0fa759ed4ca
+        run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
           git diff --quiet HEAD
@@ -538,58 +454,23 @@ jobs:
         shell: pwsh
         run: |
           if ((git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw 'Wrong commit' }
-          $reference = git rev-parse fe8f8232d09785f55d68a9df51518ed5129d9c50:tests/stage3/run-watchdog.ts
-          if ($LASTEXITCODE -ne 0 -or $reference -ne '0e560810ec09269e18d5e03cb01113d2fb6673fc') { throw 'Wrong reference' }
+          git diff --quiet HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Dirty candidate' }
           $actual = git hash-object tests/performance/watchdog.ts
-          if ($LASTEXITCODE -ne 0 -or $actual -ne 'a77ace23fa81bfd40ae2de16261c6fbdb05a4507') { throw 'Unexpected candidate watchdog script' }
+          if ($LASTEXITCODE -ne 0 -or $actual -ne '008d4652441b7ade796e21b7e8d0c0fa759ed4ca') { throw 'Unexpected candidate watchdog script' }
           node tests/performance/watchdog.ts 2>&1 | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP candidate.log)
           exit $LASTEXITCODE
       - name: 记录候选测量后 Linux 负载
         if: ${{ !cancelled() && steps.candidate_ready.outcome == 'success' }}
-        run: &watchdog-end |
+        run: |
           grep '^cpu ' /proc/stat
           if test -r /proc/pressure/io; then cat /proc/pressure/io; fi
           awk '{print "loadavg",$1,$2,$3}' /proc/loadavg
-      - name: 核验签收版本并记录 Linux 测量前负载
-        id: signed_ready
-        if: ${{ !cancelled() && steps.signed_deps.outcome == 'success' }}
-        working-directory: ${{ steps.signed_deps.outputs.directory }}
-        env:
-          EXPECTED_SHA: fe8f8232d09785f55d68a9df51518ed5129d9c50
-          WATCHDOG_PATH: tests/stage3/run-watchdog.ts
-          EXPECTED_BLOB: 0e560810ec09269e18d5e03cb01113d2fb6673fc
-        run: *watchdog-ready
-      - name: 同机复测签收版（现行性能上限）
-        id: signed_test
-        if: ${{ !cancelled() && runner.os == 'Linux' && steps.signed_ready.outcome == 'success' }}
-        working-directory: ${{ steps.signed_deps.outputs.directory }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          signed=$(git rev-parse HEAD)
-          gate=$(git hash-object tests/stage3/run-watchdog.ts)
-          test "$signed" = fe8f8232d09785f55d68a9df51518ed5129d9c50
-          test "$gate" = 0e560810ec09269e18d5e03cb01113d2fb6673fc
-          # This later control can be warmer. It never replaces the candidate's result.
-          printf 'Knowledge baseline: sha=%s fixture=%s order=second\n' "$signed" "$gate"
-          # Run the verified current test against the historical runtime, leaving its signed file intact.
-          mkdir -p tests/performance
-          cp "$GITHUB_WORKSPACE/tests/performance/watchdog.ts" tests/performance/watchdog.ts
-          test "$(git hash-object tests/performance/watchdog.ts)" = a77ace23fa81bfd40ae2de16261c6fbdb05a4507
-          code=0
-          node tests/performance/watchdog.ts 2>&1 | tee "$RUNNER_TEMP/signed.log" || code=$?
-          printf 'Historical runtime: node tests/performance/watchdog.ts exit=%d\n' "$code"
-          exit "$code"
-      - name: 记录签收版测量后 Linux 负载
-        if: ${{ !cancelled() && steps.signed_ready.outcome == 'success' }}
-        run: *watchdog-end
       - name: 汇总配对增量与原始步骤结果
         shell: pwsh
         if: ${{ !cancelled() }}
-        run: node tests/watchdog-summary.ts "${{ steps.candidate_test.outcome }}" "${{ steps.signed_test.outcome }}"
+        run: node tests/watchdog-summary.ts "${{ steps.candidate_test.outcome }}"
 
-  # Compare the reviewed engineering checkpoint (M3 RC9) and M4 on a
-  # single machine. The M3/M2 and historical lanes above remain mandatory.
   follow:
     name: 关注、变更证据与恢复 / ${{ matrix.os }}
     strategy:
@@ -610,12 +491,6 @@ jobs:
           path: candidate
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/checkout@v6
-        with:
-          path: research-baseline
-          ref: 1c6623cbf703653dd3463a0ac1ad6aed0aef475f
-          fetch-depth: 0
-          persist-credentials: false
       - uses: actions/setup-node@v6
         with:
           node-version: '22.23.5'
@@ -624,13 +499,6 @@ jobs:
       - *install-dependencies
       - name: 前端类型检查与工作台构建
         run: npm run build --prefix web
-      - name: 独立构建关注功能对照界面（研究签收版）
-        working-directory: research-baseline
-        run: |
-          test "$(git rev-parse HEAD)" = 1c6623cbf703653dd3463a0ac1ad6aed0aef475f
-          npm ci
-          npm ci --prefix web
-          npm run build --prefix web
       - *native-fixtures
       - *cjk
       - *check-fixtures
@@ -639,7 +507,7 @@ jobs:
       # A later process does not inherit this assembly. Cache warmth is unknown.
       - *framework-probe
       # A readiness failure still fails this job; preserve independent test evidence.
-      - name: 关注、迁移、恢复、视觉与跨阶段集成
+      - name: 关注、存储、恢复、视觉与跨阶段集成
         if: ${{ !cancelled() && (success() || (failure() && steps.framework.outcome == 'failure')) }}
         shell: pwsh
         id: maintenance
@@ -648,7 +516,7 @@ jobs:
         run: |
           $env:FOLLOW_NPM_VERSION = (npm --version).Trim()
           if ($LASTEXITCODE -ne 0) { throw 'npm version unavailable' }
-          node tests/suites/follow.ts --baseline ../research-baseline --out (Join-Path $env:RUNNER_TEMP 'follow-proof')
+          node tests/suites/follow.ts --out (Join-Path $env:RUNNER_TEMP 'follow-proof')
       - name: 保存关注验收证据（含未完成记录）
         if: ${{ !cancelled() && (steps.maintenance.outcome == 'success' || steps.maintenance.outcome == 'failure') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -657,21 +525,19 @@ jobs:
           if-no-files-found: error
           path: |
             ${{ runner.temp }}/follow-proof/results.json
-            ${{ runner.temp }}/follow-proof/g05-before/*.png
             ${{ runner.temp }}/follow-proof/g05-after/*.png
-            ${{ runner.temp }}/follow-proof/research-before/*.png
             ${{ runner.temp }}/follow-proof/research-after/*.png
             ${{ runner.temp }}/follow-proof/watch-*/*.png
             ${{ runner.temp }}/follow-proof/flow/*.png
 
   v41:
-    name: v4.1 新增回归与历史升级 / ${{ matrix.os }}
+    name: 项目、撤权与安装恢复 / ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-2022]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 60
     env: *synthetic-environment
     defaults:
       run:
@@ -679,7 +545,6 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v6
         with:
@@ -691,6 +556,82 @@ jobs:
       - *native-fixtures
       - *cjk
       - *check-fixtures
+      - name: 核对原生工具和检出树
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          git rev-parse HEAD 'HEAD^{tree}'
+          if ((git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw "Wrong checkout" }
+          if ($IsWindows) { python --version } else { python3 --version }
+          javac -version
+          java -version
+          node tests/check.ts v5-m0 --run
       - name: 串行执行 v4.1 清单并汇总失败
         shell: pwsh
         run: node tests/check.ts v41 --run
+      - *framework-probe
+      - name: Windows 本机管理与配对备份
+        shell: pwsh
+        if: runner.os == 'Windows'
+        run: node tests/runtime/operations.ts
+      - name: 准备 Windows 隔离工具链并检查 Job 编译环境
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $tools = Join-Path $env:RUNNER_TEMP "foreground-tools"
+          New-Item -ItemType Directory $tools | Out-Null
+          # Retain the production PATH policy. Use copies inside the disposable runner.
+          $jdk = Join-Path $tools "jdk"
+          Copy-Item -LiteralPath $env:JAVA_HOME_21_X64 -Destination $jdk -Recurse
+          $bin = Join-Path $jdk "bin"
+          $node = (Get-Command node.exe).Source
+          Copy-Item -LiteralPath $node -Destination $bin
+          if ((Get-FileHash $node).Hash -ne (Get-FileHash "$bin\node.exe").Hash) { throw "Node mismatch" }
+          # The M2 tools fixture resolves the pinned npm relative to process.execPath.
+          $nodeDir = Split-Path $node
+          New-Item -ItemType Directory "$bin\node_modules" | Out-Null
+          Copy-Item -LiteralPath "$nodeDir\node_modules\npm" -Destination "$bin\node_modules\npm" -Recurse
+          $npmVersion = & "$bin\node.exe" "$bin\node_modules\npm\bin\npm-cli.js" -v
+          if ($npmVersion -ne '10.9.9') { throw "npm mismatch" }
+          Write-Host "Foreground npm $npmVersion"
+          $bin >> $env:GITHUB_PATH
+          $py = python -c "import sys; print(sys.base_prefix)"
+          $version = python -c "import sys; print('Python%d%d' % sys.version_info[:2])"
+          $directory = Join-Path $env:USERPROFILE "AppData\Local\Programs\Python\$version"
+          if (!(Test-Path $directory)) {
+            New-Item -ItemType Directory -Force (Split-Path $directory) | Out-Null
+            New-Item -ItemType Junction -Path $directory -Target $py | Out-Null
+          }
+          & "$directory\python.exe" --version
+          & "$bin\javac.exe" -version
+          & "$bin\java.exe" -version
+          & "$bin\node.exe" -p "process.version"
+          # Separate readiness probe, with no command release. Cold latency is unmeasured.
+          & "$bin\node.exe" tests/support/windows-job-probe.ts
+      - name: 串行执行 v5 自足增量
+        shell: pwsh
+        run: node tests/check.ts v5-ci --run
+      - name: 复验撤权、取消与中断恢复
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          node tests/runtime/in-flight-revocation-batch1.ts
+          node tests/runtime/in-flight-revocation-batch2.ts
+          node tests/runtime/in-flight-revocation-batch3.ts
+          node tests/runtime/pinned-cancellation.ts
+          node tests/runtime/stream-recovery.ts
+          node tests/governance/installation.ts
+          node evals/v5-m7/compact-recovery.ts
+          node evals/v5-m7/host-recovery.ts
+      - name: Linux 实际浏览器与受管计算上限
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          export AEGISPI_BROWSER_EXE="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          "$AEGISPI_BROWSER_EXE" --version
+          node evals/v5-m5/report.ts --browser
+          node evals/v5-m6/host.ts --browser
+          node evals/v5-m7/host-recovery.ts --browser
+          node evals/v5-m7/continuation.ts --browser
+          node tests/runtime/code-mode.ts --limits

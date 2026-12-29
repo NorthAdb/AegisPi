@@ -29,11 +29,11 @@ try {
   }
   const operatorSettings = openOperatorSettings(dataDir, {
     defaults: { routerModelId: "fixture", workerModelId: "fixture", routerMaxTokens: 4096, workerMaxTokens: 4096,
-      gmailMailbox: null, githubWritesEnabled: false, trustProfile: "standard", vaultRoot: a },
+      gmailMailbox: null, githubWritesEnabled: false, vaultRoot: a },
     modelChoices: ["fixture"], outputLimits: { router: 4096, worker: 4096 },
     gmailMailboxes: [], githubWritesAvailable: false, minimumBudgetMu: () => 1,
     validateVaultRoot(value) {
-      if (value !== a && value !== b) throw Error("invalid_vault_root");
+      if (value !== null && value !== a && value !== b) throw Error("invalid_vault_root");
       return value;
     },
   });
@@ -41,11 +41,11 @@ try {
     preferences: () => operatorSettings.get().active });
   const cognitive = pipeline = createCognitivePipeline({ host: () => host!, vault: vaultWorkspace, ...owner });
   host = await AegisHostRuntime.start({
-    dataDir, vaultWorkspace, vault: new HostCredentialVault(), modelSlots: [], egressPolicy: { stage: 3 },
+    dataDir, vaultWorkspace, vault: new HostCredentialVault(), modelSlots: [],
     durableExtensions: [cognitive.extension], smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "fixture@local.test" },
     beforeResume(ready) { host = ready; vaultWorkspace.attach(ready.govDb); },
   });
-  web = await startWebServer({ host, cognitive, operatorSettings, uiMode: "stage2", port: 0, consoleToken: tokens.owner });
+  web = await startWebServer({ host, cognitive, operatorSettings, port: 0, consoleToken: tokens.owner });
   browser = await launchReliableHeadlessBrowser();
   const { cdp } = browser;
   await watchConsole(cdp);
@@ -62,11 +62,34 @@ try {
   };
   await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
   await cdp.send("Page.navigate", { url: web.baseUrl });
-  await click("[data-login-token]");
-  await cdp.send("Input.insertText", { text: tokens.owner });
-  await click("[data-action=login]");
+  const login = async () => {
+    await cdp.waitFor("document.querySelector('[data-login-token]')?.value === ''");
+    assert.equal(await cdp.evalJs("!!document.querySelector('[data-nav-view], [data-vault-browser], [data-project-name]')"), false);
+    assert.equal(await cdp.evalJs("document.body.innerText.includes('second.md') || !!location.search || !!location.hash"), false);
+    await click("[data-login-token]");
+    await cdp.send("Input.insertText", { text: tokens.owner });
+    await click("[data-action=login]");
+    await cdp.waitFor("!!document.querySelector('[data-nav-view=chat]')");
+  };
+  await login();
   await cdp.waitFor("!!document.querySelector('[data-action=empty-open-capture]')");
-  // Hold a real Standard response from before the change until Strict is active.
+  assert.equal(await cdp.evalJs("!!document.querySelector('[data-settings-dialog]')"), false);
+  await click("[data-action=empty-chat-input]");
+  await cdp.send("Input.insertText", { text: "尚未配置时保留这条草稿" });
+  await click("[data-action=empty-send-chat]");
+  await cdp.waitFor("document.body.innerText.includes('请先配置可用模型')");
+  assert.equal(await cdp.evalJs("!!document.querySelector('[data-settings-dialog]')"), false);
+  assert.equal(await cdp.evalJs("document.querySelector('[data-action=empty-chat-input]').value"), "尚未配置时保留这条草稿");
+  await captureConsole(cdp, evidenceDir, "local-without-model");
+  async function changeVault(value: string) {
+    await click("input[placeholder=AegisWiki]");
+    await cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "a", code: "KeyA", modifiers: 2, commands: ["selectAll"] });
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "a", code: "KeyA", modifiers: 2 });
+    if (value) await cdp.send("Input.insertText", { text: value });
+    else await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
+    await click("form:has(input[placeholder=AegisWiki]) button[type=submit]");
+  }
+  // Delay a bound response until the Vault has been detached.
   await cdp.evalJs(`(() => {
     const fetch = window.fetch.bind(window);
     window.fetch = async (...args) => {
@@ -82,17 +105,17 @@ try {
   await click("[data-nav-view=workspace]");
   await cdp.waitFor("window.releaseOld && !!document.querySelector('[data-radar-section]')");
   await settings();
-  await click("input[name=trust-profile][value=strict]");
+  await changeVault("");
   await close();
-  await cdp.waitFor("window.freshAccess === 'read' && !document.querySelector('[data-radar-section]')");
+  await cdp.waitFor("window.freshAccess === 'none' && !document.querySelector('[data-radar-section]')");
   await cdp.evalJs("window.releaseOld()");
-  await captureConsole(cdp, evidenceDir, "strict");
+  await captureConsole(cdp, evidenceDir, "unbound");
   assert.equal(await cdp.evalJs("!!document.querySelector('[data-radar-section]')"), false);
-  assert.equal(operatorSettings.get().active.trustProfile, "strict");
+  assert.equal(operatorSettings.get().active.vaultRoot, null);
   await settings();
-  await click("input[name=trust-profile][value=standard]");
+  await changeVault(a);
   await close();
-  await cdp.waitFor("window.freshAccess === 'standard' && !!document.querySelector('[data-radar-section]')");
+  await cdp.waitFor("window.freshAccess === 'capture' && !!document.querySelector('[data-radar-section]')");
   await click("[data-vault-toggle]");
   await cdp.waitFor("document.querySelector('[data-vault-browser]')?.innerText.includes('first.md')");
   await click("[data-action=open-topics]");
@@ -114,8 +137,28 @@ try {
   await click("[data-vault-toggle]");
   await cdp.waitFor("document.querySelector('[data-vault-browser]')?.innerText.includes('second.md')");
   await captureConsole(cdp, evidenceDir, "vault-changed");
+  assert.equal(host.govDb.prepare("UPDATE sessions SET expires_at=? WHERE revoked_at IS NULL").run(Date.now()-1).changes, 1);
+  await cdp.send("Page.reload");
+  await login();
+  await click("[data-nav-view=workspace]");
+  await click("[data-action=open-topics]");
+  await cdp.waitFor("!!document.querySelector('[data-project-new]:enabled')");
+  assert.equal(await cdp.evalJs("!!document.querySelector('[data-project-name]')"), false);
+  await click("[data-project-new]");
+  await cdp.waitFor("document.querySelector('[data-project-name]')?.value === ''");
+  await click("[data-action=logout]");
+  await cdp.waitFor("!!document.querySelector('[data-login-token]')");
+  assert.equal(host.govDb.prepare("SELECT count(*) n FROM sessions WHERE revoked_at IS NULL AND expires_at>?").get(Date.now())?.n, 0);
+  await cdp.send("Page.navigate", { url: "about:blank" });
+  await cdp.waitFor("location.href === 'about:blank'");
+  await cdp.send("Page.navigate", { url: web.baseUrl });
+  await login();
+  await click("[data-nav-view=chat]");
+  await cdp.waitFor("document.querySelector('[data-action=empty-chat-input]')?.value === ''");
+  console.log("PASS session expiry, explicit login, logout, reopen and login without replay");
+  assert.equal(host.govDb.prepare("SELECT COUNT(*) n FROM chat_commands").get()?.n, 0);
   assert.equal(host.govDb.prepare("SELECT COUNT(*) n FROM budget_reservations").get()?.n, 0);
-  console.log("PASS Standard to Strict and back, late Standard response, Vault A to B, project draft, zero reservations");
+  console.log("PASS detach and rebind, late Vault response, Vault A to B, project draft, zero reservations");
 } finally {
   await browser?.close();
   await web?.close();

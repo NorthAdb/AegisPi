@@ -73,7 +73,7 @@ try {
       syntheticFixedUpperMu: 1000, syntheticFixedActualMu: 600 },
   };
   const host = runtime = await AegisHostRuntime.start({
-    dataDir, vault, egressPolicy: { stage: 3 }, workspaceReadRoot: workspace, workspaceReadPaths: ["uploads/"],
+    dataDir, vault, workspaceReadRoot: workspace, workspaceReadPaths: ["uploads/"],
     smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "fixture@local.test" },
     modelSlots: [{ ...slot, slotName: "router", modelId }, { ...slot, slotName: "summary", modelId: summaryId, pool: "summary" }],
   });
@@ -101,7 +101,7 @@ try {
   const newer = { role: "user" as const, content: "补充中文内容".repeat(50), timestamp: Date.now() };
   assert.equal(estimateConversationTokens([...messages, newer]), 6220 + 2 * estimateMessageTokens(newer));
 
-  web = await startWebServer({ host, uiMode: "stage2", port: 0, consoleToken: token });
+  web = await startWebServer({ host, port: 0, consoleToken: token });
   const origin = web.baseUrl;
   const login = await fetch(origin + "/api/auth/login", { method: "POST", headers: { origin, "content-type": "application/json" },
     body: JSON.stringify({ token }) });
@@ -130,6 +130,7 @@ try {
   const out = evidenceDir && path.join(evidenceDir, "r14c");
   const screenshots = await reviewConsoleThemes(cdp, out, "context-watermark");
   await cdp.evalJs("window.confirm = () => true");
+  await clickConsole(cdp, "[data-chat-project] > summary");
   await clickConsole(cdp, '[data-action="conversation-handoff"]');
   await cdp.waitFor("document.querySelector('.chat-transcript')?.textContent.includes('上一段对话的交接')");
   const newId = String(host.govDb.prepare("SELECT json_extract(details_json,'$.conversationId') AS id FROM audit_events WHERE event_type='conversation_handoff_created'").get()?.id);
@@ -151,21 +152,28 @@ try {
   screenshots.push(...await reviewConsoleThemes(cdp, out, "low-cache-cost"));
 
   const run = host.govDb.prepare("SELECT run_id FROM conversation_runs WHERE conversation_id=?").get(conversationId);
-  assert.equal(host.govDb.prepare("PRAGMA user_version").get()?.user_version, 25);
+  assert.equal(host.govDb.prepare("PRAGMA user_version").get()?.user_version, 5000);
   await edge.close(); edge = undefined;
   await web.close(); web = undefined;
+  function checkTrace(live: boolean) {
+    // A live reader can take locks in the shared memory index. The database and WAL must stay byte-identical.
+    const hashes = () => readdirSync(dataDir).filter(file => /^(aegis-gov|pi-durable)\.sqlite/.test(file) &&
+      !(live && file.endsWith("-shm"))).sort().map(file =>
+        [file, createHash("sha256").update(readFileSync(path.join(dataDir, file))).digest("hex")]);
+    if (live) assert.ok(readdirSync(dataDir).includes("pi-durable.sqlite-wal"));
+    const beforeTrace = hashes();
+    const cli = spawnSync(process.execPath, ["src/cli/trace.ts", "--data-dir", dataDir, "--run-id", String(run?.run_id)], {
+      encoding: "utf8", windowsHide: true,
+    });
+    assert.equal(cli.status, 0, cli.stderr);
+    assert.match(cli.stdout, /\+\d+ ms +tool \(\d+ ms\)/);
+    assert.match(cli.stdout, /Low cache hit \(<50%\) cost: 50\.0%/);
+    assert.doesNotMatch(cli.stdout, /uploads|合成|SYNTHETIC|run:/);
+    assert.deepEqual(hashes(), beforeTrace);
+  }
+  checkTrace(true);
   await host.close(); runtime = undefined;
-  const hashes = () => ["aegis-gov.sqlite", "pi-durable.sqlite"].map((file) =>
-    createHash("sha256").update(readFileSync(path.join(dataDir, file))).digest("hex"));
-  const beforeTrace = hashes();
-  const cli = spawnSync(process.execPath, ["src/cli/trace.ts", "--data-dir", dataDir, "--run-id", String(run?.run_id)], {
-    encoding: "utf8", windowsHide: true,
-  });
-  assert.equal(cli.status, 0, cli.stderr);
-  assert.match(cli.stdout, /\+\d+ ms +tool \(\d+ ms\)/);
-  assert.match(cli.stdout, /Low cache hit \(<50%\) cost: 50\.0%/);
-  assert.doesNotMatch(cli.stdout, /uploads|合成|SYNTHETIC|run:/);
-  assert.deepEqual(hashes(), beforeTrace);
+  checkTrace(false);
 
   const notes = [{ noteId: "fixture", title: "Observed", body: "For future reports, I prefer Mandarin." }];
   const draft = { title: "Language", body: "The user prefers Mandarin." };

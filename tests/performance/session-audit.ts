@@ -36,5 +36,5 @@ try {
   } finally { await close(); }
 } finally {
   await server.stop();
-  removeTestScratch(root, "aegis-session-audit-");
 }
+removeTestScratch(root, "aegis-session-audit-");

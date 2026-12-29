@@ -19,7 +19,7 @@ import {
   sha256File,
 } from "../../src/governance/mcp-pin.ts";
 import {
-  grantModelDisclosure,
+  grantModelDisclosure, recordConversationSource,
   grantSourceRead,
   revokeModelDisclosureGrant,
   revokeSourceReadGrant,
@@ -251,17 +251,15 @@ export async function runConnectorRedaction(opts?: { dataDir?: string; evidenceD
     // =========================================================================
     // 1. Memory & L0 Isolation + Per-Hop Domain Grant (W2-S2) + Tombstone + 13-Class Scanner
     // =========================================================================
-    // Grant ONLY memory:projects (NOT memory:finance and NOT memory:*)
-    const projectsMemGrant = grantSourceRead(host.govDb, {
-      principalId: "owner",
-      scopeId: "scope:default",
-      sourceType: "memory",
-      resourceId: "memory:projects",
-      operations: ["read"],
-      now,
-    });
+    // Revoke the actual initial grant. A second equivalent grant would leave the first live.
+    const grants = host.govDb.prepare(`
+      SELECT grant_id, resource_id FROM source_read_grants
+       WHERE principal_id = 'owner' AND scope_id = 'scope:default' AND source_type = 'memory' AND revoked_at IS NULL
+    `).all();
+    assert.deepEqual(grants.map(row => row.resource_id), ["memory:projects"]);
+    const projectsGrantId = String(grants[0]!.grant_id);
 
-    upsertMemoryNote(host.govDb, {
+    const stored = upsertMemoryNote(host.govDb, { operator: true,
       noteId: "mem-l0-helios",
       principalId: "owner",
       scopeId: "scope:default",
@@ -272,7 +270,7 @@ export async function runConnectorRedaction(opts?: { dataDir?: string; evidenceD
       version: 1,
       now,
     });
-    upsertMemoryNote(host.govDb, {
+    upsertMemoryNote(host.govDb, { operator: true,
       noteId: "mem-l1-detail",
       principalId: "owner",
       scopeId: "scope:default",
@@ -284,7 +282,7 @@ export async function runConnectorRedaction(opts?: { dataDir?: string; evidenceD
       now,
     });
     // W2-S2: Referenced note in unauthorized domain "finance" (same principal & scope!)
-    upsertMemoryNote(host.govDb, {
+    upsertMemoryNote(host.govDb, { operator: true,
       noteId: "mem-finance-ref",
       principalId: "owner",
       scopeId: "scope:default",
@@ -295,7 +293,7 @@ export async function runConnectorRedaction(opts?: { dataDir?: string; evidenceD
       version: 1,
       now,
     });
-    upsertMemoryNote(host.govDb, {
+    upsertMemoryNote(host.govDb, { operator: true,
       noteId: "mem-other-private",
       principalId: "other-user",
       scopeId: "scope:other",
@@ -306,7 +304,7 @@ export async function runConnectorRedaction(opts?: { dataDir?: string; evidenceD
       version: 1,
       now,
     });
-    upsertMemoryNote(host.govDb, {
+    upsertMemoryNote(host.govDb, { operator: true,
       noteId: "mem-deleted-ref",
       principalId: "owner",
       scopeId: "scope:default",
@@ -317,7 +315,7 @@ export async function runConnectorRedaction(opts?: { dataDir?: string; evidenceD
       version: 1,
       now,
     });
-    const injRes = upsertMemoryNote(host.govDb, {
+    const injRes = upsertMemoryNote(host.govDb, { operator: true,
       noteId: "mem-injected",
       principalId: "owner",
       scopeId: "scope:default",
@@ -706,7 +704,7 @@ export async function runConnectorRedaction(opts?: { dataDir?: string; evidenceD
       },
     );
     assert.equal(mcpWriteDenied.ok, false);
-    assert.equal(mcpWriteDenied.code, "stage1_github_write_disabled");
+    assert.equal(mcpWriteDenied.code, "github_write_disabled");
 
     writeFileSync(mcpTamperFlagPath, "tamper", "utf8");
     const recheck = await mcpBridge.recheckToolPins();
@@ -789,15 +787,27 @@ export async function runConnectorRedaction(opts?: { dataDir?: string; evidenceD
       ],
     });
 
-    // 4a. Read ALLOWED, Model Disclosure DENIED -> 0 sends
+    // Fresh prompts exclude unauthorized memory. Already attached sources must block dispatch.
     const mBeforeDiscDenied = (await fakeModel.stats()).totalPhysicalRequests;
     const convDiscDenied = await host.createManagedConversation({ slotName: "router", budgetTaskId: "v02-disc-denied" });
+    const clean = await host.createManagedConversation({ slotName: "router" });
+    await (await clean.submit({ type: "input", content: "Recall Project Helios" }, BACKGROUND_CONTEXT)).wait(BACKGROUND_CONTEXT);
+    const cleanRequests = (await fakeModel.stats()).records.slice(mBeforeDiscDenied);
+    assert.equal(cleanRequests.length, 2);
+    assert.ok(cleanRequests.every(row => !row.markerHits?.[RESTRICTED_MARKER]));
+    recordConversationSource(host.govDb, {
+      principalId: "owner", runtimeEpoch: host.runtimeEpoch, conversationId: String(convDiscDenied.id),
+      sourceType: "memory", sourceId: "memory:mem-l0-helios", versionRef: "v1", title: stored.note.title,
+      contentDigest: stored.note.content_digest, metadata: { domain: "projects" }, now,
+    });
+    const beforeAttached = (await fakeModel.stats()).totalPhysicalRequests;
     const subDenied = await convDiscDenied.submit(
       { type: "input", content: "Read Project Helios memory" },
       BACKGROUND_CONTEXT,
     );
     await subDenied.wait(BACKGROUND_CONTEXT);
-    assert.equal((await fakeModel.stats()).totalPhysicalRequests - mBeforeDiscDenied, 0);
+    const attachedDeniedSends = (await fakeModel.stats()).totalPhysicalRequests - beforeAttached;
+    assert.equal(attachedDeniedSends, 0);
 
     // 4b. Positive control: Grant model disclosure for memory (kept ACTIVE during 4c!)
     const discGrantRouter = grantModelDisclosure(host.govDb, {
@@ -849,8 +859,9 @@ export async function runConnectorRedaction(opts?: { dataDir?: string; evidenceD
             arguments: { prompt: `Delegate summary for ${RESTRICTED_MARKER}` },
           },
         },
-        { kind: "text", text: "Worker delegated output ok." },
-        { kind: "text", text: "Parent router saw worker output ok." },
+        { kind: "text", modelId: "fake-worker-1", text: "Worker delegated output ok." },
+        { kind: "text", modelId: "fake-router-1", text: "Delegation accepted." },
+        { kind: "text", modelId: "fake-router-1", text: "Parent router saw worker output ok." },
       ],
     });
     const subPos = await convDiscPos.submit(
@@ -858,11 +869,19 @@ export async function runConnectorRedaction(opts?: { dataDir?: string; evidenceD
       BACKGROUND_CONTEXT,
     );
     await subPos.wait(BACKGROUND_CONTEXT);
+    const reportDeadline = Date.now() + 12_000;
+    while (!(await host.readConversationMessages(String(convDiscPos.id))).some(m =>
+      m.role === "assistant" && JSON.stringify(m.content).includes("Parent router saw worker output ok."))) {
+      assert.ok(Date.now() < reportDeadline, "missing delegated report");
+      await new Promise(r => setTimeout(r, 30));
+    }
     const statsAfterPos = await fakeModel.stats();
+    assert.match(statsAfterPos.records.at(-1)!.lastUserPreview, /Worker delegated output ok/);
     const posMarkerHits = statsAfterPos.records.reduce(
       (sum, r) => sum + (r.markerHits?.[RESTRICTED_MARKER] ?? 0),
       0,
     );
+    assert.ok(statsAfterPos.records[beforeAttached]?.markerHits?.[RESTRICTED_MARKER]);
     assert.ok(posMarkerHits >= 1, "Positive control must hit RESTRICTED_MARKER on fake model");
 
     // Locate the REAL delegated worker conversation created by run_worker!
@@ -889,7 +908,7 @@ export async function runConnectorRedaction(opts?: { dataDir?: string; evidenceD
     const reqsBeforeRetryTest = (await fakeModel.stats()).totalPhysicalRequests;
     retryRevokeHook = () => {
       revokeSourceReadGrant(host.govDb, {
-        grantId: projectsMemGrant.grant_id,
+        grantId: projectsGrantId,
         reason: "w2_s2_revoke_read_before_durable_retry",
         now: now + 5,
       });
@@ -975,72 +994,25 @@ export async function runConnectorRedaction(opts?: { dataDir?: string; evidenceD
     assert.equal(readRevokedTaintedSends, 0, "W2-S2: Tainted Router/RealDelegatedWorker/Compaction after read revoke MUST send 0 requests");
     assert.equal(readRevokedMarkerDelta, 0, "W2-S2: L0 & tainted paths MUST send 0 restricted markers after read revoke");
 
-    // 4d. W2-R2-M1: Legacy MCP governance DB migration test (0 unbackfilled budget denials + existing legacy mcp_server_pins row!)
-    const legacyMcpDbPath = path.join(rootDir, "legacy-mcp-migration.sqlite");
-    const { DatabaseSync } = await import("node:sqlite");
+    // Current-build launch binding and foreign keys must survive a reopen.
     const { openGovernanceDb } = await import("../../src/governance/db.ts");
-    const rawLegacy = new DatabaseSync(legacyMcpDbPath);
-    rawLegacy.exec(`
-      PRAGMA foreign_keys = ON;
-      CREATE TABLE mcp_server_pins (
-        server_id TEXT PRIMARY KEY,
-        executable_path TEXT NOT NULL,
-        executable_sha256 TEXT NOT NULL,
-        read_only_mode INTEGER NOT NULL DEFAULT 1,
-        approved_by TEXT NOT NULL,
-        approved_at INTEGER NOT NULL,
-        revoked_at INTEGER
-      );
-      CREATE TABLE mcp_tool_pins (
-        server_id TEXT NOT NULL REFERENCES mcp_server_pins(server_id),
-        tool_name TEXT NOT NULL,
-        definition_sha256 TEXT NOT NULL,
-        canonical_def_json TEXT NOT NULL,
-        state TEXT NOT NULL CHECK(state IN ('APPROVED','QUARANTINED','REVOKED')),
-        updated_at INTEGER NOT NULL,
-        PRIMARY KEY(server_id, tool_name)
-      );
-      INSERT INTO mcp_server_pins(server_id, executable_path, executable_sha256, read_only_mode, approved_by, approved_at)
-        VALUES ('legacy-github', '/old/mcp', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 1, 'owner', 1700000000000);
-      INSERT INTO mcp_tool_pins(server_id, tool_name, definition_sha256, canonical_def_json, state, updated_at)
-        VALUES ('legacy-github', 'get_file_contents', 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', '{}', 'APPROVED', 1700000000000);
-    `);
-    rawLegacy.close();
-
-    // Open legacy DB twice via normal openGovernanceDb() (with ZERO unbackfilled budget_denials!)
-    const mig1 = openGovernanceDb(legacyMcpDbPath);
-    const cols1 = (mig1.db.prepare("PRAGMA table_info(mcp_server_pins);").all() as Array<{ name: string }>).map((c) => c.name);
-    const fk1 = mig1.db.prepare("PRAGMA foreign_key_check;").all();
-    const srvCount1 = (mig1.db.prepare("SELECT count(*) AS n FROM mcp_server_pins WHERE server_id = 'legacy-github'").get() as { n: number }).n;
-    const toolCount1 = (mig1.db.prepare("SELECT count(*) AS n FROM mcp_tool_pins WHERE server_id = 'legacy-github'").get() as { n: number }).n;
-    assert.ok(cols1.includes("command") && cols1.includes("args_json"), "W2-R2-M1: First open MUST add command & args_json even with 0 budget denials");
-    assert.equal(fk1.length, 0);
-    assert.equal(srvCount1, 1);
-    assert.equal(toolCount1, 1);
-    mig1.db.close();
-
-    const mig2 = openGovernanceDb(legacyMcpDbPath);
-    const cols2 = (mig2.db.prepare("PRAGMA table_info(mcp_server_pins);").all() as Array<{ name: string }>).map((c) => c.name);
-    const fk2 = mig2.db.prepare("PRAGMA foreign_key_check;").all();
-    assert.ok(cols2.includes("command") && cols2.includes("args_json"));
-    assert.equal(fk2.length, 0);
-    // Register updated launch binding on migrated legacy server row
-    pinMcpServerBinary(mig2.db, {
-      serverId: "legacy-github",
-      executablePath: mcpServerScript,
-      executableSha256: mcpScriptSha256,
-      command: LOCKED_NODE_EXE,
-      args: mcpPinnedArgs,
-      readOnlyMode: true,
-      approvedBy: "owner",
-      now: now + 8,
-    });
-    const updatedPin = mig2.db
-      .prepare("SELECT command, args_json FROM mcp_server_pins WHERE server_id = 'legacy-github'")
-      .get() as { command: string; args_json: string };
-    assert.equal(updatedPin.command, LOCKED_NODE_EXE);
-    assert.equal(updatedPin.args_json, JSON.stringify(mcpPinnedArgs));
-    mig2.db.close();
+    const pinPath = path.join(rootDir, "mcp-pins.sqlite");
+    const first = openGovernanceDb(pinPath);
+    try {
+      pinMcpServerBinary(first.db, {serverId:"fixture-github", executablePath:mcpServerScript,
+        executableSha256:mcpScriptSha256, command:LOCKED_NODE_EXE, args:mcpPinnedArgs,
+        readOnlyMode:true, approvedBy:"owner", now:now+8});
+      first.db.prepare(`INSERT INTO mcp_tool_pins(server_id,tool_name,schema_sha256,canonical_def_json,state,updated_at)
+        VALUES ('fixture-github','get_file_contents',?,'{}','APPROVED',?)`).run("b".repeat(64),now+8);
+    } finally { first.db.close(); }
+    const second = openGovernanceDb(pinPath);
+    try {
+      const pin = second.db.prepare(`SELECT command,args_json FROM mcp_server_pins JOIN mcp_tool_pins USING(server_id)
+        WHERE server_id='fixture-github' AND tool_name='get_file_contents'`).get();
+      assert.equal(pin?.command, LOCKED_NODE_EXE);
+      assert.equal(pin?.args_json, JSON.stringify(mcpPinnedArgs));
+      assert.deepEqual(second.db.prepare("PRAGMA foreign_key_check").all(), []);
+    } finally { second.db.close(); }
 
     // 4e. Also verify revoking model_disclosure_grants (with read grant restored!) blocks sends (original V02 check)
     grantSourceRead(host.govDb, {
@@ -1120,16 +1092,10 @@ export async function runConnectorRedaction(opts?: { dataDir?: string; evidenceD
         tamperedToolQuarantinedBeforeRpc: !mcpAfterTamper.ok,
         revokedToolBlockedBeforeRpc: !mcpAfterRevoke.ok,
       },
-      legacyMcpMigrationCheck: {
-        openedTwiceWithoutBudgetDenials: true,
-        columnsAdded: ["command", "args_json"],
-        existingRowsPreserved: { servers: 1, tools: 1 },
-        foreignKeyViolations: 0,
-        postMigrationLaunchBindingUpdated: true,
-      },
+      mcpPinReopen: { launchBindingVerified:true, servers:1, tools:1, foreignKeyViolations:0 },
       modelDisclosureAndSourceRevocation: {
         markerLabel: "RESTRICTED_DISCLOSURE_MARKER",
-        deniedBeforeGrantPhysicalSends: 0,
+        freshWithoutDisclosureRequests: cleanRequests.length, attachedDeniedSends,
         positiveControlMarkerHitsOnFakeModel: posMarkerHits,
         realDelegatedWorkerUsed: true,
         realDelegatedWorkerConvId,

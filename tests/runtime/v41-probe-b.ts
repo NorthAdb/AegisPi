@@ -1,3 +1,4 @@
+import { ensureScope, registerConversationScope } from "../../src/governance/approvals.ts";
 import { summarizeUsage } from "../../src/governance/usage.ts";
 import assert from "node:assert/strict";
 import { once } from "node:events";
@@ -29,17 +30,18 @@ socket.listen(0, "127.0.0.1");
 await once(socket, "listening");
 try {
   db.exec("INSERT INTO runtime_epochs(runtime_epoch,trace_identity,status) VALUES('test','fixture','ACTIVE')");
+  const actor = { principalId: "fixture", scopeId: "scope" };
+  ensureScope(db, { scopeId: actor.scopeId, allowedPrincipals: [actor.principalId], allowedTools: [], allowedTargets: [] });
+  registerConversationScope(db, { ...actor, runtimeEpoch: "test", conversationId: "1", now: Date.now() });
   const address = socket.address();
   assert.ok(address && typeof address !== "string");
   const baseUrl = "http://127.0.0.1:" + address.port + "/v1";
   const provider = "custom-openai";
   const modelId = "synthetic";
-  const egressPolicy = { stage: 1 as const };
+  const egressPolicy = {};
   vault.registerSlot({ slotId: "fixture", provider, allowedBaseUrls: [baseUrl], allowedModelIds: [modelId],
     priceVersion: "fixture" }, "SYNTHETIC_USAGE_FIXTURE", egressPolicy);
   const row = (key: string) => db.prepare("SELECT * FROM budget_reservations WHERE owner_task_id=?").get(key)!;
-  db.exec(`INSERT INTO scopes(scope_id,scope_epoch,policy_version) VALUES('scope',1,1);
-    INSERT INTO conversation_scopes VALUES('test','1','scope','fixture',0)`);
   const report = () => summarizeUsage(db,"fixture","","",{ runtimeEpoch:"test", scopeId:"scope", conversationId:"1" }).current!;
   const tokens = (key: string) => {
     const r = row(key);
@@ -66,6 +68,8 @@ try {
     const purpose = key === "compaction" ? "compaction" : "router";
     const { models } = createHostModelsEgress({
       govDb: db, telemetry, getRuntimeEpoch: () => "test", vault, egressPolicy,
+      resolveTaskConversation: taskId => taskId === 1 ? "1" : undefined,
+      resolveConversationAuth: () => actor,
       resolveBudgetOwner: () => ({ ownerTaskId: key, conversationId: "1", purpose }),
       onTransportDispatch() { events.push("dispatch"); },
       onHttpFetchAttempt() {

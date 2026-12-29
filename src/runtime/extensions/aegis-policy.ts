@@ -1,19 +1,18 @@
+import { workflowNames } from "../tool-access.ts";
 import { workspacePaused } from "../../governance/conversation-workspace.ts";
 import { projectToolAllowed } from "../../governance/policy.ts";
 import { defineExtension, defineSignal, hook, ToolTask, type Extension, type JsonObject } from "@earendil-works/pi-durable";
 import { createStreamingSecretScanner } from "../../governance/leak-scanner.ts";
-import { decideApproval, proposeOrGetApproval, readProposalGovernanceState } from "../../governance/approvals.ts";
+import { proposeOrGetApproval, readProposalGovernanceState } from "../../governance/approvals.ts";
 import { hasConversationAccess } from "../../governance/access.ts";
 import { hasProductionConversation, isShadowConversation } from "../../governance/conversation-authority.ts";
-import { hasStageTwoCapabilities } from "../../governance/credentials.ts";
 import { verifyLiveMcpToolPin } from "../../governance/mcp-pin.ts";
 import {
 evaluateGithubWritePolicy,
-isStrictPlainTextEmailRequired,
 resolveControlledGithubMcpTool,
 validateEmailEnvelopeSingleLine,
 validateEmailRecipientsAllowlist,
-validateStage2PlainTextEmail,
+validatePlainTextEmail,
 } from "../../governance/rules.ts";
 import { markOutboxObservedByReentry } from "../../governance/signal-outbox.ts";
 import { isCustomMcpToolName } from "../custom-mcp-registry.ts";
@@ -23,10 +22,10 @@ customMcpEffectPayload,
 type EmailSubmissionPayload,
 type GithubWriteSubmissionPayload,
 } from "../submitter.ts";
-import { createExternalWriteTools, normalizeEmailPayload } from "./external-write-tools.ts";
+import { createExternalWriteTools } from "./external-write-tools.ts";
 import { createDelegatedTools } from "./delegated-tools.ts";
 import { createWorkflowTools } from "./workflow-tools.ts";
-import { createStageThreeTools } from "./stage-three-tools.ts";
+import { createScopedTools } from "./scoped-tools.ts";
 import type { AegisPolicyExtensionOptions } from "./policy-options.ts";
 
 export const AegisApprovalSignal = defineSignal({
@@ -45,19 +44,6 @@ export const AegisApprovalSignal = defineSignal({
 
 export const AEGIS_POLICY_EXTENSION_NAME = "aegis-policy";
 
-const ALLOWED_TIER0_OR_DELEGATE_TOOLS = new Set([
-  "run_worker",
-  "memory_recall",
-  "mail_read_latest",
-  "github_read_file",
-  "workspace_write_managed",
-  "skill_read_body",
-  "skill_run_script",
-  "routine_create",
-]);
-
-const WORKFLOW_TOOLS = new Set(["ask_user_decision", "routine_draft_propose", "todo_create", "todo_set_reminder", "todo_complete"]);
-
 export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions): Extension {
   const nowFn = options.now ?? (() => Date.now());
   const ttlMs = options.approvalTtlMs ?? 30 * 60 * 1000;
@@ -71,7 +57,7 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
   const { sendEmailTool, githubWriteFileTool } = createExternalWriteTools(options, nowFn);
   const delegated = createDelegatedTools(options, resolveAuth, nowFn);
   const workflow = createWorkflowTools(options, resolveAuth, nowFn);
-  const stageThree = createStageThreeTools(options, resolveAuth, nowFn);
+  const scoped = createScopedTools(options, resolveAuth, nowFn);
   const rawTools = [
     sendEmailTool,
     delegated.runWorkerTool,
@@ -81,11 +67,10 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
     ...(options.workspaceWriteHandler ? [delegated.workspaceWriteManagedTool] : []),
     githubWriteFileTool,
     delegated.skillReadBodyTool,
-    delegated.skillRunScriptTool,
     workflow.routineCreateTool,
-    ...(options.egressPolicy?.stage === 3 ? stageThree.tools : []),
-    ...(hasStageTwoCapabilities(options.egressPolicy?.stage) ? workflow.tools : []),
-    ...(options.egressPolicy?.stage === 3 ? stageThree.webTools : []),
+    ...scoped.tools,
+    ...workflow.tools,
+    ...scoped.webTools,
   ];
   const guardedTools = options.requestGuard ? options.requestGuard.guardTools(rawTools) : rawTools;
 
@@ -119,30 +104,31 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
         },
         beforeTool: async (call, api, context) => {
           const id = String(api.conversationId);
-          if (!projectToolAllowed(options.govDb,options.getRuntimeEpoch(),id,resolveAuth(id)))
+          if (!projectToolAllowed(options.govDb,options.getRuntimeEpoch(),id,resolveAuth(id),nowFn()))
             return {block:"disclosure_denied"};
           if (options.requestGuard) {
             const toolAuth = await options.requestGuard.verifyToolTaskAuthority(api, context);
             if (!toolAuth.ok) return { block: "disclosure_denied" };
           }
-          if (isShadowConversation(options.govDb, id) || (options.egressPolicy?.stage === 3 &&
-              !hasProductionConversation(options.govDb, { runtimeEpoch: options.getRuntimeEpoch(), conversationId: id }))) return { block: "Production conversation authority is required." };
-          if (options.egressPolicy?.stage === 3 && workspacePaused(options.govDb, {
+          if (options.requestGuard?.toolAllowed?.(id, call.name, !!call.parent) === false)
+            return { block: "Tool unavailable for this conversation." };
+          if (isShadowConversation(options.govDb, id) || (!hasProductionConversation(options.govDb, { runtimeEpoch: options.getRuntimeEpoch(), conversationId: id }))) return { block: "Production conversation authority is required." };
+          if (workspacePaused(options.govDb, {
             ...resolveAuth(id), runtimeEpoch: options.getRuntimeEpoch(), conversationId: id,
           })) return { block: "This conversation is text-only." };
-          if (call.name === CODEMODE_TOOL_NAME) return !call.parent && options.codeModeEnabled && stageThree.authorize(id, call.name) ?
+          if (call.name === CODEMODE_TOOL_NAME) return !call.parent && options.codeModeEnabled && scoped.authorize(id, call.name) ?
             undefined : { block: "Code Mode is unavailable for this scope." };
-          if (call.parent && options.codeModeEnabled && (!stageThree.authorize(id, CODEMODE_TOOL_NAME) ||
-              (!isCustomMcpToolName(call.name) && (!CODE_MODE_BUILTIN_READS.includes(call.name) || !stageThree.authorize(id, call.name))))) {
+          if (call.parent && options.codeModeEnabled && (!scoped.authorize(id, CODEMODE_TOOL_NAME) ||
+              (!isCustomMcpToolName(call.name) && (!CODE_MODE_BUILTIN_READS.includes(call.name) || !scoped.authorize(id, call.name))))) {
             return { block: "Code Mode permits only authorized read-only tools." };
           }
-          if (WORKFLOW_TOOLS.has(call.name)) {
+          if (workflowNames.has(call.name)) {
             const conversationId = String(api.conversationId);
             const target = { ...resolveAuth(conversationId), conversationId, runtimeEpoch: options.getRuntimeEpoch() };
-            return hasStageTwoCapabilities(options.egressPolicy?.stage) && hasConversationAccess(options.govDb, target)
+            return hasConversationAccess(options.govDb, target)
               ? undefined : { block: "Workflow tool is unavailable for this conversation" };
           }
-          if (options.egressPolicy?.stage === 3 && call.name === "tool_search") return undefined;
+          if (call.name === "tool_search") return undefined;
           if (isCustomMcpToolName(call.name)) {
             const registry = options.customMcp;
             const auth = { ...resolveAuth(id), conversationId: id, runtimeEpoch: options.getRuntimeEpoch() };
@@ -163,13 +149,9 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
             if (proposal?.state === "PENDING") return { sleep: { signals: [AegisApprovalSignal.key(proposal.signalKey)] } };
             return proposal?.state === "APPROVED" && proposal.effectState === "READY" ? undefined : { block: "mcp_write_approval_required" };
           }
-          if (options.egressPolicy?.stage === 3 && [
-            "workspace_read_file", "workspace_list_files", "mail_list_recent", "worker_run_sandbox_job", "memory_save", "web_fetch", "web_search",
-          ].includes(call.name)) {
-            return stageThree.authorize(String(api.conversationId), call.name)
-              ? undefined : { block: "Stage-three tool is unavailable for this scope." };
-          }
-          if (ALLOWED_TIER0_OR_DELEGATE_TOOLS.has(call.name)) {
+          if (rawTools.some(tool => tool.name === call.name && tool !== sendEmailTool && tool !== githubWriteFileTool)) {
+            if ([...scoped.tools, ...scoped.webTools].some(tool => tool.name === call.name) &&
+                !scoped.authorize(id, call.name)) return { block: "Tool is unavailable for this scope." };
             return undefined;
           }
 
@@ -205,7 +187,7 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
               allowlist: options.githubWriteAllowlist ?? [],
             });
             const controlledMcpTool = resolveControlledGithubMcpTool(operation);
-            if (!policyDecision.allowed || policyDecision.tier === null || !controlledMcpTool) {
+            if (!policyDecision.allowed || policyDecision.tier !== 2 || !controlledMcpTool) {
               return { block: `${policyDecision.code}: ${policyDecision.reason}` };
             }
             const pinCheck = verifyLiveMcpToolPin(options.govDb, {
@@ -229,7 +211,7 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
             };
             const target = `github:${repoId}@${ref}:${relPath}`;
 
-            const snap = proposeOrGetApproval(options.govDb, {
+            proposeOrGetApproval(options.govDb, {
               runtimeEpoch,
               conversationId,
               toolTaskId,
@@ -241,25 +223,6 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
               expiresAt: now + ttlMs,
               now,
             });
-
-            // Tier 0 positive allowlist: host auto-issues T2 decision (First CAS -> APPROVED + READY)
-            // without showing an approval popup; sole submitter still executes Second CAS (T4) + C4 check!
-            if (policyDecision.tier === 0 && snap.approval.state === "PENDING" && snap.nonce) {
-              const autoRes = decideApproval(options.govDb, {
-                approvalId: snap.approval.approval_id,
-                conversationId,
-                principalId: auth.principalId,
-                decision: "APPROVE",
-                expectedRevision: snap.revision.revision,
-                expectedActionHash: snap.revision.action_hash,
-                nonce: snap.nonce,
-                decisionKey: `auto:tier0:${snap.proposal.proposal_id}:r${snap.revision.revision}`,
-                now,
-              });
-              if (!autoRes.ok) {
-                return { block: `Tier 0 host auto-issue refused (${autoRes.code}): ${autoRes.message}` };
-              }
-            }
 
             options.onGovernanceMutated?.(conversationId, "github_write_proposal");
             const govState = readProposalGovernanceState(options.govDb, {
@@ -297,29 +260,10 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
             return { block: `Default-deny policy: unapproved tool ${call.name}` };
           }
 
-          const enforceStrictPlainText = isStrictPlainTextEmailRequired({
-            stage: options.egressPolicy?.stage,
-            smtpHost: options.smtpConfig.host,
-            strictPlainTextEmail: options.strictPlainTextEmail,
-          });
-          let payload: EmailSubmissionPayload;
-          let target: string;
-          if (enforceStrictPlainText) {
-            const plainCheck = validateStage2PlainTextEmail(call.arguments as Record<string, unknown>);
-            if (!plainCheck.ok) {
-              return { block: `${plainCheck.code}: ${plainCheck.reason}` };
-            }
-            payload = {
-              to: plainCheck.to,
-              subject: plainCheck.subject,
-              body: plainCheck.body,
-            };
-            target = `smtp:${plainCheck.to.join(",")}`;
-          } else {
-            const normalized = normalizeEmailPayload(call.arguments as Record<string, unknown>);
-            payload = normalized.payload;
-            target = normalized.target;
-          }
+          const mail = validatePlainTextEmail(call.arguments as Record<string, unknown>);
+          if (!mail.ok) return { block: `${mail.code}: ${mail.reason}` };
+          const payload: EmailSubmissionPayload = { to: mail.to, subject: mail.subject, body: mail.body };
+          const target = `smtp:${mail.to.join(",")}`;
           const singleLineCheck = validateEmailEnvelopeSingleLine({
             from: options.smtpConfig.fromAddress,
             to: payload.to,

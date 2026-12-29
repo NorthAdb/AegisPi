@@ -89,7 +89,7 @@ try {
     ref(id, "root");
   }
   const { memoryRecallTool } = createDelegatedTools({ govDb: db, getRuntimeEpoch: () => "fixture",
-    resolveScopeId: () => owner.scopeId, egressPolicy: { stage: 3 }, resolveWorkspaceDestination: () => ({
+    resolveScopeId: () => owner.scopeId, resolveWorkspaceDestination: () => ({
       ...destination, outboundAuthorized: true }), smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "test@local.test" } },
     () => owner, () => owner.now);
   const response = await memoryRecallTool.execute({ query: "Albatross" }, { conversationId: 1 } as never, {} as never);

@@ -6,11 +6,10 @@ import { listActiveTodoReminders } from "../governance/todos.ts";
 import type { WebApp, RouteServices } from "./route-services.ts";
 
 export function registerAppEvents(app: WebApp, services: Pick<RouteServices,
-  "config" | "nowFn" | "workflowEnabled" | "todoStreams" | "memoryScope" | "stageThreeMemory" | "isMemoryClosing">) {
-  const { config, nowFn, workflowEnabled, todoStreams, memoryScope, stageThreeMemory, isMemoryClosing } = services;
+  "config" | "nowFn" | "todoStreams" | "memoryScope" | "isMemoryClosing">) {
+  const { config, nowFn, todoStreams, memoryScope, isMemoryClosing } = services;
 
   app.get("/api/events", (c) => {
-    if (!workflowEnabled) return c.json({ error: "stage2_required" }, 404);
     const session = c.get("authSession");
     const epoch = config.host.runtimeEpoch;
     c.header("cache-control", "no-store");
@@ -72,7 +71,7 @@ export function registerAppEvents(app: WebApp, services: Pick<RouteServices,
             if (stream.aborted || vaultBinding() !== binding) break;
             await stream.writeSSE({ event, data: event === "research_updated" || event === "watch_updated" ? "{}" : JSON.stringify({ id, scopeId }) });
           }
-          if (stageThreeMemory && !isMemoryClosing() && Date.now() >= memoryCheckAt) {
+          if (!isMemoryClosing() && Date.now() >= memoryCheckAt) {
             memoryCheckAt = Date.now() + 1_000;
             if (canAccessScope()) {
               const memory = memoryConsole(config.host, session.principalId, scopeId, nowFn());

@@ -12,6 +12,7 @@ import { CommandPalette, type Command } from "./components/CommandPalette";
 import { ConversationDialog } from "./components/ConversationDialog";
 import { setTheme, themes, type Theme } from "./theme";
 import type { InboxTab } from "./views/ApprovalsView";
+import type { SettingsTarget } from "./views/SettingsPanel";
 import type { WatchDraft } from "./client/watch";
 import type { WatchTarget } from "./views/WatchPanel";
 import { researchApi, taskRef, type ResearchOrigin, type TaskRef } from "./client/research";
@@ -39,9 +40,10 @@ const SettingsPanel = React.lazy(() => import("./views/SettingsPanel")
 const MemoryView = React.lazy(() => import("./views/MemoryView")
   .then(module => ({ default: module.MemoryView })).catch(() => ({ default: () => <LoadFailed /> })));
 
-function readNavigation(principalId: string): { view?: ViewId; conversationId?: string } {
+function readNavigation(principalId: string, epoch: string): { view?: ViewId; conversationId?: string } {
   try {
-    return JSON.parse(sessionStorage.getItem(`aegispi:v2:navigation:${principalId}`) ?? "{}") ?? {};
+    const saved = JSON.parse(sessionStorage.getItem(`aegispi:v2:navigation:${principalId}`) ?? "{}");
+    return epoch && saved?.epoch === epoch ? saved : {};
   } catch {
     return {};
   }
@@ -81,7 +83,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
   const [canManageWorkspace, setCanManageWorkspace] = useState(false);
   const [workspaceRevision, setWorkspaceRevision] = useState(0);
   const [workspaceWarning, setWorkspaceWarning] = useState(false);
-  const [settingsSection, setSettingsSection] = useState<"models" | "connectors" | "persona" | "workspace" | "privacy-router" | "privacy-worker" | null>(null);
+  const [settingsSection, setSettingsSection] = useState<SettingsTarget | null>(null);
   const [auditLogOpen, setAuditLogOpen] = useState(false);
   const [commandsOpen, setCommandsOpen] = useState(false);
   const [pinRequest, setPinRequest] = useState(0);
@@ -99,7 +101,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
   const [cognitiveItemId, setCognitiveItemId] = useState<string>();
   const [captureRequest, setCaptureRequest] = useState(0);
   // Only transient host identities cross views. Reports and drafts never enter navigation storage.
-  const [vaultAccess, setVaultAccess] = useState<"standard" | "read" | "none">("none");
+  const [vaultAccess, setVaultAccess] = useState<"capture" | "read" | "none">("none");
   const [focusSearch, setFocusSearch] = useState(0);
   const [canCapture, setCanCapture] = useState(false);
   const [probeResearch, setProbeResearch] = useState(false);
@@ -270,8 +272,8 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
     setVaultAccess(cRes.status === 200 ? access ?? "read" : "none");
     // Older consoles omit cognitiveAccess. Let the research endpoint
     // advertise its own capability, without exposing an unbound capture form.
-    setProbeResearch(cRes.status === 200 && (access === undefined || access === "standard"));
-    setCanCapture(cRes.status === 200 && access === "standard" && !!wiki?.data.ok);
+    setProbeResearch(cRes.status === 200 && (access === undefined || access === "capture"));
+    setCanCapture(cRes.status === 200 && access === "capture" && !!wiki?.data.ok);
     if (cRes.status === 200 && cRes.data.conversations) {
       const incoming = cRes.data.conversations;
       setConversationManagement(Boolean(cRes.data.conversationManagement));
@@ -295,7 +297,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
           selectedIdRef.current = prev;
           return prev;
         }
-        const wanted = restoreFor && !prev ? readNavigation(restoreFor).conversationId : prev;
+        const wanted = restoreFor && !prev ? readNavigation(restoreFor, cRes.data.activeRuntimeEpoch).conversationId : prev;
         const next = wanted && incoming.some((x) => x.conversationId === wanted)
           ? wanted
           : incoming.filter((item) => !item.archived && !item.scopeId.startsWith("scope:model-test:")).at(-1)?.conversationId ?? null;
@@ -316,7 +318,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
     if (retired()) return;
     setWorkspaceRevision(value => value + 1);
     if (!vaultChanged) return;
-    // Invalidate even standard -> standard when the root changed. Keep the
+    // Invalidate even capture -> capture when the root changed. Keep the
     // view mounted so unrelated project and conversation drafts survive.
     setVaultAccess("none");
     setVaultPath(undefined);
@@ -327,15 +329,15 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
     void refreshGlobalData().catch(() => showToast("设置已保存，权限刷新失败，请重新打开当前视图。"));
   }
 
-  const restoreNavigation = (owner: string, allowPrivacy = false) => {
+  const restoreNavigation = (owner: string, allowPrivacy = false, epoch = activeRuntimeEpoch) => {
     setRunTarget(target => target?.entryId === undefined ? target : undefined);
     if (allowPrivacy && (location.hash === "#workspace/privacy-worker" || location.hash === "#workspace/privacy-router")) {
       setSettingsSection(location.hash.endsWith("-worker") ? "privacy-worker" : "privacy-router");
     }
-    const { view } = readNavigation(owner);
+    const { view } = readNavigation(owner, epoch);
     setActiveView(views.find(item => item.id === location.hash.slice(1).split("/")[0])?.id ??
       views.find(item => item.id === view)?.id ?? "chat");
-    const saved = history.state?.owner === owner ? history.state : undefined;
+    const saved = epoch && history.state?.epoch === epoch && history.state.owner === owner ? history.state : undefined;
     const section = location.hash.split("/")[1];
     setPinRequest(section === "advanced" ? 1 : 0);
     setProjectId(section === "projects" ? saved?.project : undefined);
@@ -355,10 +357,10 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
     };
     window.addEventListener("popstate", navigate);
     return () => window.removeEventListener("popstate", navigate);
-  }, [principalId]);
+  }, [principalId, activeRuntimeEpoch]);
 
   useEffect(() => {
-    if (!principalId) return;
+    if (!principalId || !activeRuntimeEpoch) return;
     const research = activeView === "workspace" ? researchTarget : undefined;
     const watch = activeView === "workspace" ? watchTarget : undefined;
     const item = activeView === "approvals" ? cognitiveItemId : undefined;
@@ -369,15 +371,15 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
     const section = research ? "/research" : watch ? "/watch" : project ? "/projects" : activeView === "workspace" && pinRequest ? "/advanced"
       : item ? "/item" : tab && tab !== "items" ? "/" + tab : "";
     const hash = "#" + activeView + section;
-    const state = { owner: principalId, research, watch, item, chat, tab, proposal, project };
-    if (!history.state?.owner || history.state.owner !== principalId) history.replaceState(state, "", hash);
+    const state = { owner: principalId, epoch: activeRuntimeEpoch, research, watch, item, chat, tab, proposal, project };
+    if (history.state?.epoch !== activeRuntimeEpoch || history.state.owner !== principalId) history.replaceState(state, "", hash);
     else if (location.hash !== hash || JSON.stringify(history.state) !== JSON.stringify(state)) history.pushState(state, "", hash);
-  }, [principalId, activeView, researchTarget, watchTarget, cognitiveItemId, selectedConversationId, pinRequest, inboxTab, proposalId, projectId]);
+  }, [principalId, activeRuntimeEpoch, activeView, researchTarget, watchTarget, cognitiveItemId, selectedConversationId, pinRequest, inboxTab, proposalId, projectId]);
 
   const rememberNavigation = (view: ViewId, conversationId: string | null) => {
     if (retired() || !principalId) return;
     try {
-      sessionStorage.setItem(`aegispi:v2:navigation:${principalId}`, JSON.stringify({ view, conversationId }));
+      sessionStorage.setItem(`aegispi:v2:navigation:${principalId}`, JSON.stringify({ view, conversationId, epoch: activeRuntimeEpoch }));
     } catch {}
   };
 
@@ -442,7 +444,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
         setCanManageSettings(Boolean(me.data.canManageSettings));
         setCanManageWorkspace(Boolean(me.data.canManageWorkspace));
         setActiveRuntimeEpoch(me.data.activeRuntimeEpoch ?? "");
-        restoreNavigation(me.data.principalId, Boolean(me.data.canManageWorkspace));
+        restoreNavigation(me.data.principalId, Boolean(me.data.canManageWorkspace), me.data.activeRuntimeEpoch);
         await refreshGlobalData(me.data.principalId);
       } catch {
         setLoginError("无法连接本机控制台，请确认服务已启动后重试。");
@@ -526,7 +528,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
 
   const [retry, setRetry] = useState<{ key: string; paths: string[] }>();
   const handleCreateConversation = async (draft?: string, title?: string, paths?: string[],
-    project?:{projectId:string;revision:number;fromLinkId?:string}) => {
+    project?:{projectId:string;revision:number;fromLinkId?:string;linkOnly?:boolean;analysis?:boolean}) => {
     if (creatingConversationRef.current) return;
     creatingConversationRef.current = true;
     setCreatingConversation(true);
@@ -536,17 +538,33 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
       if (res.data.ok && res.data.conversationId) {
         const id = res.data.conversationId;
         const epoch = res.data.runtimeEpoch || activeRuntimeEpoch;
+        if (project?.analysis) {
+          const access = await api.workspaceAccess(id,epoch,undefined,true);
+          if (retired()) return;
+          if (!access.data.ok || !access.data.analysis) {
+            showToast("未能核实仅分析权限，保留原对话与草稿。");
+            return;
+          }
+        }
         if (project) {
           try {
             const source = (await searchSources({kind:"conversation",exactId:id})).sources[0];
             if (retired()) return;
             if (!source || epoch!==activeRuntimeEpoch) throw 409;
-            await projectPost("save",{action:"link",receipt:crypto.randomUUID(),projectId:project.projectId,
+            const linked = await projectPost<{revision:number}>("save",{action:"link",receipt:crypto.randomUUID(),projectId:project.projectId,
               expectedRevision:project.revision,source:sourceRef(source),fromLinkId:project.fromLinkId});
             projectsChanged();
-            if (!retired()) showToast("已仅关联项目。展开对话顶部可核对并授权背景。");
+            if (retired()) return;
+            if (!project.linkOnly) {
+              const identity = {conversationId:id,runtimeEpoch:epoch};
+              const {context} = await projectPost<{context:null|{projectId:string;revision:number;continuation?:{permission?:unknown}}}>("context",identity);
+              if (context?.projectId===project.projectId && context.revision===linked.revision &&
+                  context.continuation?.permission && !retired()) {
+                await projectPost("context",{...identity,selection:{mode:"reuse",projectId:project.projectId,revision:linked.revision}});
+              }
+            }
           } catch {
-            if (!retired()) showToast("已创建空白对话，项目关联未确认，请在顶部核对。");
+            if (!retired()) showToast("已创建对话，未能确认项目背景状态，请在顶部核对。");
           }
           if (retired()) return;
         }
@@ -628,7 +646,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
     ...(canCapture ? [{ id: "capture", title: "投递资料", group: "知识库", keywords: "capture", run: () => {
       navigateInbox("items"); setCaptureRequest(v => v + 1); changeView("approvals");
     } }] : []),
-    ...(canManageWorkspace && vaultAccess === "standard" ? [{ id: "wiki-search", title: "检索知识库正文", group: "知识库", keywords: "wiki search 搜索", run: () => {
+    ...(canManageWorkspace && vaultAccess === "capture" ? [{ id: "wiki-search", title: "检索知识库正文", group: "知识库", keywords: "wiki search 搜索", run: () => {
       setVaultPath(undefined); setFocusSearch(v => v + 1); changeView("workspace");
     } }] : []),
     { id: "new-chat", title: "新建对话", group: "会话", keywords: "new chat", run: () => void handleCreateConversation() },
@@ -709,7 +727,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
                 void refreshGlobalData().catch(() => showToast("会话已创建，列表稍后刷新。"));
               }}
               onToast={showToast}
-              onOpenWorkspaceSettings={canManageWorkspace ? () => setSettingsSection("workspace") : undefined}
+              onOpenWorkspaceSettings={canManageWorkspace ? reference => setSettingsSection(reference ? { reference } : "workspace") : undefined}
               onOpenMemory={() => changeView("memory")}
               onResearch={canResearch ? () => setResearchDraft({}) : undefined}
               onOpenCapture={canCapture ? () => { navigateInbox("items"); setCaptureRequest((v) => v + 1); changeView("approvals"); } : undefined}

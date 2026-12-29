@@ -1,5 +1,7 @@
 # AegisPi v4.1 部署与维护
 
+> v5 候选使用[全新目录与同构建配对恢复](../planning/V5-INSTALLATION.md)。本页保留 v4.1 维护步骤和早期隔离演练记录。请勿对 v5 使用旧版升级命令或旧数据目录。
+
 [首次安装](../../README.md#双端快速启动) · [Windows](#windows) · [Linux](#linux) · [备份](#backup) · [旧数据兼容](#upgrade) · [恢复](#restore) · [排障](#trouble) · [停用](#retire)
 
 **先确认原数据目录，再启动。** 端口决定浏览器连向哪里，数据目录决定打开哪套账本、会话和配置。即使都在 `127.0.0.1:4310`，换了目录也可能出现空白工作台。新建实例使用空目录即可。只有沿用旧数据才需要[核对版本](#upgrade)。
@@ -70,6 +72,8 @@ test -d "$AEGISPI_DATA_DIR" && bash scripts/manage-local.sh status
 
 启动用 `bash scripts/manage-local.sh start`，停止用 `bash scripts/manage-local.sh stop`，重启用 `bash scripts/manage-local.sh restart`。默认连接 [本机控制台](http://127.0.0.1:4310)。
 
+v5 开发分支另支持 `bash scripts/manage-local.sh open`。先核准数据目录与端口，未运行时会启动。已运行时复用私有管理套接字核对目标和就绪状态。无桌面或缺少 xdg-open 时使用输出的本机地址。Windows 的受管 open 也要求就绪。首次登录、过期或注销后仍须手工输入口令。不同端口可共享浏览器 Cookie，多实例建议分别使用独立浏览器配置。
+
 若未自行设置 `AEGISPI_CONSOLE_TOKEN`，脚本在私有运行目录生成口令。下方只显示文件路径，请在本机私下打开并复制到登录框，登录后清理剪贴板。运行目录清理后，原文件可能不再存在。
 
 ```bash
@@ -123,6 +127,17 @@ node src/index.ts --verify-paired-backup "$snapshot"
 <a id="upgrade"></a>
 
 ## 仅沿用旧数据时核对版本
+
+**v5 开发分支的隔离演练。** [ADR-0027](../adr/0027-pi-sdk-and-execution-environment.md) 要求新旧程序、依赖、快捷方式、数据目录相互隔离。以下命令只适用于 1.10.0 / v25 旧程序在停机后已验过的合成备份。核对旧锁 SHA-256 为 `f3a4f7e06b22afe1c53c9cfdb31c7574d8f032468106eb60d5c415aeb2a86006`，用原程序执行 `--verify-paired-backup` 成功后，从可信现场单独保存 `paired-backup-manifest.json` 的 SHA-256（小写）。摘要用于确认操作员已核实的来源，不能证明未知备份来自旧程序。封存原件，新程序只对复制出来的独立副本操作。
+
+```text
+node src/index.ts --verify-paired-backup "<旧快照副本>" --import-v25-sha256 "<留存摘要>"
+node src/index.ts --data-dir "<新空目录>" --restore-paired-backup "<旧快照副本>" --import-v25-sha256 "<留存摘要>"
+```
+
+验备成功后再恢复。另行恢复同一时点的配置与库外文件。旧备份须为 v25，治理升级在安装前的临时副本中完成。新程序只接受 1.12.0 / v26 的当前现场，M1、M2 的 1.12.0 / v25 样本须用原检出隔离读回。首次启动完成配对和恢复核对后才在释放调度前切换代次。正常重启保留持续选择，使用时仍须核验。恢复备份会使快照中的持续选择失效，按返回的 `reconfirmContinuity` 数量重新确认，不能由恢复自动补授或重发命令。中断时保留目录，重新从封存副本开始。不要手改标记、原地降级或复制单库。同版新备份使用格式 2 和实际锁摘要，按下方普通命令处理。换根须走配对恢复。旧程序绕开新入口不会受到保护。未开放写入时退回完整旧程序、原锁和原配对备份，新增业务按下方对账。
+
+**以下为 v4 原版行为。**
 
 v4.1.0 新库为 v25。首次打开 v4.0.1 的 v24 治理库会自动迁移。**禁止旧程序打开迁移后的任一库**，即使能启动也不能证明兼容。更早的 v4.0.0 还涉及 [Pi 执行库迁移](../adr/0019-pi-sdk-upgrade.md)。
 

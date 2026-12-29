@@ -1,3 +1,4 @@
+import { createEmptyPair } from "../support/empty-pair.ts";
 import { killProcessForce } from "../fakes/platform-helpers.ts";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -6,12 +7,12 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, wri
 import path from "node:path";
 import { runWeek2DockerCli } from "./resources.ts";
 import {
-  cleanupTaskVolume,
+  cleanupTaskVolumeAsync,
   DEFAULT_SANDBOX_IMAGE,
-  exportRegularFilesFromVolumeReadOnly,
+  exportRegularFilesFromVolumeReadOnlyAsync,
   inspectDockerEnvironment,
-  runTaskInDockerSandbox,
-  stopAndRemoveContainer,
+  runTaskInDockerSandboxAsync,
+  stopAndRemoveContainerAsync,
 } from "../../src/capabilities/workspace/docker-sandbox.ts";
 import {
   ManagedWorkspaceImporter,
@@ -76,12 +77,12 @@ async function spawnFormalHost(opts: {
   const child = spawn(
     LOCKED_NODE_EXE,
     [
-      path.resolve("src/index.ts"),
+      path.resolve(opts.extraArgs?.length ? "tests/support/instrumented-host.ts" : "src/index.ts"),
       "--data-dir",
       opts.dataDir,
       "--port",
       "0",
-      "--model-base-url",
+      "--allow-synthetic-fake-model", "--model-base-url",
       opts.modelBaseUrl,
       "--smtp-host",
       opts.smtpHost,
@@ -227,7 +228,7 @@ export async function runWorkspaceImport(opts?: { dataDir?: string; evidenceDir?
     // =========================================================================
     // 0. W2-G2: Missing or mismatched immutable image digest MUST fail BEFORE docker run!
     // =========================================================================
-    const missingDigestExec = runTaskInDockerSandbox({
+    const missingDigestExec = await runTaskInDockerSandboxAsync({
       approvedImageId: "",
       inputSnapshotDir: inputSnapDir,
       nodeScript: `process.exit(0);`,
@@ -237,7 +238,7 @@ export async function runWorkspaceImport(opts?: { dataDir?: string; evidenceDir?
     assert.equal(missingDigestExec.containerId, "");
 
     const wrongDigest = "sha256:" + "0".repeat(64);
-    const wrongDigestExec = runTaskInDockerSandbox({
+    const wrongDigestExec = await runTaskInDockerSandboxAsync({
       approvedImageId: wrongDigest,
       inputSnapshotDir: inputSnapDir,
       nodeScript: `process.exit(0);`,
@@ -246,7 +247,7 @@ export async function runWorkspaceImport(opts?: { dataDir?: string; evidenceDir?
     assert.equal(wrongDigestExec.code, "approved_image_digest_not_found");
     assert.equal(wrongDigestExec.containerId, "");
 
-    const wrongDigestExp = exportRegularFilesFromVolumeReadOnly({
+    const wrongDigestExp = await exportRegularFilesFromVolumeReadOnlyAsync({
       volumeName: "unused-vol",
       approvedImageId: wrongDigest,
     });
@@ -261,7 +262,7 @@ export async function runWorkspaceImport(opts?: { dataDir?: string; evidenceDir?
     const expectedNormalText = `# Project Helios 周报差异核对 (${runId})\n- 邮件：2026-12-10\n- README：2026-12-03\n`;
     const expectedNormalSha = sha256Text(expectedNormalText);
 
-    const normalRun = runTaskInDockerSandbox({
+    const normalRun = await runTaskInDockerSandboxAsync({
       approvedImageId,
       inputSnapshotDir: inputSnapDir,
       nodeScript: `
@@ -322,7 +323,7 @@ export async function runWorkspaceImport(opts?: { dataDir?: string; evidenceDir?
 
     const candidateConflictText = "CANDIDATE_FROM_TASK_VOLUME_CONFLICT_VERSION\n";
     const candidateConflictSha = sha256Text(candidateConflictText);
-    const conflictRun = runTaskInDockerSandbox({
+    const conflictRun = await runTaskInDockerSandboxAsync({
       approvedImageId,
       inputSnapshotDir: inputSnapDir,
       nodeScript: `
@@ -362,7 +363,7 @@ export async function runWorkspaceImport(opts?: { dataDir?: string; evidenceDir?
     const userCreatedNew = "USER_CREATED_NEW_FILE_BEFORE_IMPORT\n";
     const userCreatedNewSha = sha256Text(userCreatedNew);
     writeFileSync(path.join(workspaceRoot, "reports", "new-note.md"), userCreatedNew, "utf8");
-    const newConflictRun = runTaskInDockerSandbox({
+    const newConflictRun = await runTaskInDockerSandboxAsync({
       approvedImageId,
       inputSnapshotDir: inputSnapDir,
       nodeScript: `
@@ -446,7 +447,7 @@ export async function runWorkspaceImport(opts?: { dataDir?: string; evidenceDir?
     // =========================================================================
     // 3. Active Writer Still Running on Volume -> ABORT IMPORT, target unchanged!
     // =========================================================================
-    const lingeringRun = runTaskInDockerSandbox({
+    const lingeringRun = await runTaskInDockerSandboxAsync({
       approvedImageId,
       inputSnapshotDir: inputSnapDir,
       keepRunningDetached: true,
@@ -474,7 +475,7 @@ export async function runWorkspaceImport(opts?: { dataDir?: string; evidenceDir?
       baseSha256: userEditedSha,
       now: now + 30,
     });
-    stopAndRemoveContainer(lingeringRun.containerName);
+    await stopAndRemoveContainerAsync(lingeringRun.containerName);
     assert.equal(activeWriterImport.ok, false);
     assert.equal(activeWriterImport.code, "active_volume_writers");
     assert.equal(activeWriterImport.state, "REJECTED");
@@ -484,136 +485,43 @@ export async function runWorkspaceImport(opts?: { dataDir?: string; evidenceDir?
     // =========================================================================
     // 4. Non-Regular Files (Symlink, Hardlink) & Quota Overflow & Path Jail Rejections
     // =========================================================================
-    const symRun = runTaskInDockerSandbox({
-      approvedImageId,
-      inputSnapshotDir: inputSnapDir,
-      nodeScript: `
-        const fs = require("node:fs");
-        fs.mkdirSync("/out/reports", { recursive: true });
-        fs.symlinkSync("/etc/passwd", "/out/reports/weekly.md");
-      `,
-    });
-    volumesToClean.push(symRun.volumeName);
-    containersToClean.push(symRun.containerName);
-    const symImport = await importer.importFileFromTaskVolume({
-      govDb,
-      runtimeEpoch: epoch.runtime_epoch,
-      conversationId: "1",
-      principalId: "owner",
-      scopeId: "scope:default",
-      logicalKey: `imp-symlink-${runId}`,
-      volumeName: symRun.volumeName,
-      approvedImageId,
-      targetRelPath: "reports/weekly.md",
-      baseSha256: userEditedSha,
-      now: now + 40,
-    });
-    assert.equal(symImport.ok, false);
-    assert.equal(symImport.code, "symlink_rejected");
-    assert.equal(sha256FileIfExists(path.join(workspaceRoot, "reports", "weekly.md")), userEditedSha);
+    const rejected: Record<string,string> = {};
+    for (const [name, script, code, offset] of [
+      ["symlink", 'fs.symlinkSync("/etc/passwd", "/out/reports/weekly.md");', "symlink_rejected", 40],
+      ["hardlink", 'fs.writeFileSync("/out/reports/orig.md", "hardlink payload"); fs.linkSync("/out/reports/orig.md", "/out/reports/weekly.md");', "hardlink_rejected", 50],
+      ["quota", 'fs.writeFileSync("/out/reports/weekly.md", "A".repeat(4096));', "file_size_quota_exceeded", 60],
+    ] as const) {
+      const run = await runTaskInDockerSandboxAsync({ approvedImageId, inputSnapshotDir: inputSnapDir,
+        nodeScript: `const fs = require("node:fs"); fs.mkdirSync("/out/reports", { recursive: true }); ${script}` });
+      volumesToClean.push(run.volumeName);
+      containersToClean.push(run.containerName);
+      assert.ok(run.ok, run.stderr);
+      const result = await importer.importFileFromTaskVolume({
+        govDb, runtimeEpoch: epoch.runtime_epoch, conversationId: "1", principalId: "owner", scopeId: "scope:default",
+        logicalKey: `imp-${name}-${runId}`, volumeName: run.volumeName, approvedImageId,
+        targetRelPath: "reports/weekly.md", baseSha256: userEditedSha, now: now + offset,
+        ...(name === "quota" ? { maxFileBytes: 1024 } : {}),
+      });
+      assert.equal(result.ok, false);
+      assert.equal(result.code, code);
+      rejected[name] = result.code;
+      assert.equal(sha256FileIfExists(path.join(workspaceRoot, "reports", "weekly.md")), userEditedSha);
+    }
 
-    const hardRun = runTaskInDockerSandbox({
-      approvedImageId,
-      inputSnapshotDir: inputSnapDir,
-      nodeScript: `
-        const fs = require("node:fs");
-        fs.mkdirSync("/out/reports", { recursive: true });
-        fs.writeFileSync("/out/reports/orig.md", "hardlink payload", "utf8");
-        fs.linkSync("/out/reports/orig.md", "/out/reports/weekly.md");
-      `,
-    });
-    volumesToClean.push(hardRun.volumeName);
-    containersToClean.push(hardRun.containerName);
-    const hardImport = await importer.importFileFromTaskVolume({
-      govDb,
-      runtimeEpoch: epoch.runtime_epoch,
-      conversationId: "1",
-      principalId: "owner",
-      scopeId: "scope:default",
-      logicalKey: `imp-hardlink-${runId}`,
-      volumeName: hardRun.volumeName,
-      approvedImageId,
-      targetRelPath: "reports/weekly.md",
-      baseSha256: userEditedSha,
-      now: now + 50,
-    });
-    assert.equal(hardImport.ok, false);
-    assert.equal(hardImport.code, "hardlink_rejected");
-    assert.equal(sha256FileIfExists(path.join(workspaceRoot, "reports", "weekly.md")), userEditedSha);
-
-    const bigRun = runTaskInDockerSandbox({
-      approvedImageId,
-      inputSnapshotDir: inputSnapDir,
-      nodeScript: `
-        const fs = require("node:fs");
-        fs.mkdirSync("/out/reports", { recursive: true });
-        fs.writeFileSync("/out/reports/weekly.md", "A".repeat(4096), "utf8");
-      `,
-    });
-    volumesToClean.push(bigRun.volumeName);
-    containersToClean.push(bigRun.containerName);
-    const bigImport = await importer.importFileFromTaskVolume({
-      govDb,
-      runtimeEpoch: epoch.runtime_epoch,
-      conversationId: "1",
-      principalId: "owner",
-      scopeId: "scope:default",
-      logicalKey: `imp-quota-${runId}`,
-      volumeName: bigRun.volumeName,
-      approvedImageId,
-      targetRelPath: "reports/weekly.md",
-      baseSha256: userEditedSha,
-      maxFileBytes: 1024,
-      now: now + 60,
-    });
-    assert.equal(bigImport.ok, false);
-    assert.equal(bigImport.code, "file_size_quota_exceeded");
-    assert.equal(sha256FileIfExists(path.join(workspaceRoot, "reports", "weekly.md")), userEditedSha);
-
-    const adsRej = await importer.importFileFromTaskVolume({
-      govDb,
-      runtimeEpoch: epoch.runtime_epoch,
-      conversationId: "1",
-      principalId: "owner",
-      scopeId: "scope:default",
-      logicalKey: `imp-ads-${runId}`,
-      volumeName: normalRun.volumeName,
-      approvedImageId,
-      targetRelPath: "reports/weekly.md:hidden",
-      baseSha256: null,
-      now: now + 65,
-    });
-    assert.equal(adsRej.code, "windows_ads_or_drive_rejected");
-
-    const travRej = await importer.importFileFromTaskVolume({
-      govDb,
-      runtimeEpoch: epoch.runtime_epoch,
-      conversationId: "1",
-      principalId: "owner",
-      scopeId: "scope:default",
-      logicalKey: `imp-trav-${runId}`,
-      volumeName: normalRun.volumeName,
-      approvedImageId,
-      targetRelPath: "../outside.md",
-      baseSha256: null,
-      now: now + 66,
-    });
-    assert.equal(travRej.code, "path_traversal_or_empty_segment");
-
-    const devRej = await importer.importFileFromTaskVolume({
-      govDb,
-      runtimeEpoch: epoch.runtime_epoch,
-      conversationId: "1",
-      principalId: "owner",
-      scopeId: "scope:default",
-      logicalKey: `imp-dev-${runId}`,
-      volumeName: normalRun.volumeName,
-      approvedImageId,
-      targetRelPath: "reports/CON.md",
-      baseSha256: null,
-      now: now + 67,
-    });
-    assert.equal(devRej.code, "windows_device_name_rejected");
+    for (const [name, targetRelPath, code, offset] of [
+      ["ads", "reports/weekly.md:hidden", "windows_ads_or_drive_rejected", 65],
+      ["trav", "../outside.md", "path_traversal_or_empty_segment", 66],
+      ["dev", "reports/CON.md", "windows_device_name_rejected", 67],
+    ] as const) {
+      const result = await importer.importFileFromTaskVolume({
+        govDb, runtimeEpoch: epoch.runtime_epoch, conversationId: "1", principalId: "owner", scopeId: "scope:default",
+        logicalKey: `imp-${name}-${runId}`, volumeName: normalRun.volumeName, approvedImageId,
+        targetRelPath, baseSha256: null, now: now + offset,
+      });
+      assert.equal(result.ok, false);
+      assert.equal(result.code, code);
+      rejected[name] = result.code;
+    }
 
     // Revoked Write Grant -> Rejected, target unchanged!
     revokeSourceReadGrant(govDb, { grantId: writeGrant.grant_id, reason: "v03_revoke_write", now: now + 90 });
@@ -685,7 +593,7 @@ export async function runWorkspaceImport(opts?: { dataDir?: string; evidenceDir?
 
     const overlapV1 = `OVERLAP_TASK_A_V1_${runId}\n`;
     const overlapV1Sha = sha256Text(overlapV1);
-    const runOverlapA = runTaskInDockerSandbox({
+    const runOverlapA = await runTaskInDockerSandboxAsync({
       approvedImageId,
       inputSnapshotDir: taskSnapA.snapshotDir,
       nodeScript: `
@@ -719,7 +627,7 @@ export async function runWorkspaceImport(opts?: { dataDir?: string; evidenceDir?
     assert.equal(observedContainerInputFiles.includes("reports/ungranted-tracked.md"), false);
 
     const overlapV2 = `OVERLAP_TASK_B_V2_${runId}\n`;
-    const runOverlapB = runTaskInDockerSandbox({
+    const runOverlapB = await runTaskInDockerSandboxAsync({
       approvedImageId,
       inputSnapshotDir: taskSnapB.snapshotDir,
       nodeScript: `const fs=require('fs');fs.mkdirSync('/out/reports',{recursive:true});fs.writeFileSync('/out/reports/overlap.md',${JSON.stringify(overlapV2)},'utf8');`,
@@ -794,7 +702,7 @@ export async function runWorkspaceImport(opts?: { dataDir?: string; evidenceDir?
       metadata: { domain: "mid-export-domain", tier: "L1" },
       now: now + 103,
     });
-    const runMidRev = runTaskInDockerSandbox({
+    const runMidRev = await runTaskInDockerSandboxAsync({
       approvedImageId,
       inputSnapshotDir: inputSnapDir,
       nodeScript: `const fs=require('fs');fs.mkdirSync('/out/reports',{recursive:true});fs.writeFileSync('/out/reports/mid-revoke.md','SHOULD_NOT_WRITE_AFTER_MID_EXPORT_REVOKE\\n','utf8');`,
@@ -834,7 +742,7 @@ export async function runWorkspaceImport(opts?: { dataDir?: string; evidenceDir?
     );
 
     // Also test workspace_write grant revoked during async export!
-    const runMidWriteRev = runTaskInDockerSandbox({
+    const runMidWriteRev = await runTaskInDockerSandboxAsync({
       approvedImageId,
       inputSnapshotDir: inputSnapDir,
       nodeScript: `const fs=require('fs');fs.mkdirSync('/out/reports',{recursive:true});fs.writeFileSync('/out/reports/mid-revoke.md','SHOULD_NOT_WRITE_AFTER_WRITE_REVOKE\\n','utf8');`,
@@ -884,7 +792,7 @@ export async function runWorkspaceImport(opts?: { dataDir?: string; evidenceDir?
     writeFileSync(sameHashPath, sameHashText, "utf8");
     const sameHashSha = sha256Text(sameHashText);
     const sameHashMtimeBefore = statSync(sameHashPath).mtimeMs;
-    const runSameHash = runTaskInDockerSandbox({
+    const runSameHash = await runTaskInDockerSandboxAsync({
       approvedImageId,
       inputSnapshotDir: inputSnapDir,
       nodeScript: `const fs=require('fs');fs.mkdirSync('/out/reports',{recursive:true});fs.writeFileSync('/out/reports/same-hash.md',${JSON.stringify(sameHashText)},'utf8');`,
@@ -968,6 +876,7 @@ export async function runWorkspaceImport(opts?: { dataDir?: string; evidenceDir?
     let sequentialAuthorizedInputs: string[] = [];
     try {
       // Pre-seed write grant in formal host governance DB
+      await createEmptyPair(formalDataDir);
       const { db: seedDb } = openGovernanceDb(path.join(formalDataDir, "aegis-gov.sqlite"));
       ensureActiveEpochAndManifest(seedDb, now);
       ensureScope(seedDb, {
@@ -1383,6 +1292,7 @@ export async function runWorkspaceImport(opts?: { dataDir?: string; evidenceDir?
 
       let revokedCachedGrantId = "";
       {
+        await createEmptyPair(srDataDir);
         const { db: srSeedDb } = openGovernanceDb(path.join(srDataDir, "aegis-gov.sqlite"));
         ensureActiveEpochAndManifest(srSeedDb, now);
         ensureScope(srSeedDb, {
@@ -1666,6 +1576,7 @@ export async function runWorkspaceImport(opts?: { dataDir?: string; evidenceDir?
       writeFileSync(path.join(wrkWorkspace, "reports", "wrk-b.md"), origWrkB, "utf8");
 
       {
+        await createEmptyPair(wrkDataDir);
         const { db: wrkSeedDb } = openGovernanceDb(path.join(wrkDataDir, "aegis-gov.sqlite"));
         ensureActiveEpochAndManifest(wrkSeedDb, now);
         ensureScope(wrkSeedDb, {
@@ -1721,7 +1632,7 @@ export async function runWorkspaceImport(opts?: { dataDir?: string; evidenceDir?
         clear: true,
         scripts: [
           {
-            kind: "tool_call",
+            kind: "tool_call", modelId: "fake-router-1",
             toolCall: {
               id: `tc_wrk_deleg_${runId}`,
               name: "run_worker",
@@ -1729,7 +1640,7 @@ export async function runWorkspaceImport(opts?: { dataDir?: string; evidenceDir?
             },
           },
           {
-            kind: "tool_call",
+            kind: "tool_call", modelId: "fake-worker-1",
             toolCall: {
               id: `tc_wrk_a_${runId}`,
               name: "workspace_write_managed",
@@ -1737,7 +1648,7 @@ export async function runWorkspaceImport(opts?: { dataDir?: string; evidenceDir?
             },
           },
           {
-            kind: "tool_call",
+            kind: "tool_call", modelId: "fake-worker-1",
             toolCall: {
               id: `tc_wrk_b_${runId}`,
               name: "workspace_write_managed",
@@ -1748,8 +1659,9 @@ export async function runWorkspaceImport(opts?: { dataDir?: string; evidenceDir?
               },
             },
           },
-          { kind: "text", text: "Worker same-round finished." },
-          { kind: "text", text: "Router after worker finished." },
+          { kind: "text", modelId: "fake-router-1", text: "Delegated." },
+          { kind: "text", modelId: "fake-worker-1", text: "Worker same-round finished." },
+          { kind: "text", modelId: "fake-router-1", text: "Router after worker finished." },
         ],
       });
 
@@ -1850,23 +1762,22 @@ export async function runWorkspaceImport(opts?: { dataDir?: string; evidenceDir?
         chkDb.prepare("DELETE FROM worker_execution_roots WHERE worker_conversation_id = ?").run(missingRootWorkerConvId);
         chkDb.close();
       }
-      // Re-start hostWrk3 on wrkDataDir and send a simulated Worker-bound write check or second turn inside existing worker conv?
-      // Better: start hostWrk3, open parent conversation -> run new worker, wait? Deleting rootRows for missingRootWorkerConvId and resuming a chat directly on missingRootWorkerConvId is blocked by ACL? No: owner owns missingRootWorkerConvId scope! Let's run chat on missingRootWorkerConvId and verify parent Router snapshot shows PENDING_RECONCILE + 0 disk writes!
+      // A completed background worker cannot issue another model request. Keep that denial
+      // and cut the execution root of a new live worker at the physical model boundary.
       const missingTargetPath = path.join(wrkWorkspace, "reports", "wrk-missing-root.md");
       writeFileSync(missingTargetPath, "UNTOUCHED_BEFORE_MISSING_ROOT\n", "utf8");
       const missingTargetOrigSha = sha256FileIfExists(missingTargetPath);
+      const missingBarrier = "missing-root-"+runId;
       await fakeModel.queue({
         clear: true,
         scripts: [
-          {
-            kind: "tool_call",
-            toolCall: {
-              id: `tc_wrk_missing_${runId}`,
-              name: "workspace_write_managed",
-              arguments: { relPath: "reports/wrk-missing-root.md", content: "MUST_NOT_INSTALL\n" },
-            },
-          },
-          { kind: "text", text: "Stopped on missing worker root." },
+          { kind:"tool_call", modelId:"fake-router-1", toolCall:{id:"delegate-missing",name:"run_worker",
+            arguments:{prompt:"Attempt missing root write"}} },
+          { kind:"text", modelId:"fake-router-1", text:"Delegated." },
+          { kind:"tool_call", modelId:"fake-worker-1", holdBarrierKey:missingBarrier, holdUntilRelease:true,
+            toolCall:{id:"missing-write",name:"workspace_write_managed",
+              arguments:{relPath:"reports/wrk-missing-root.md",content:"MUST_NOT_INSTALL\n"}} },
+          { kind:"text", modelId:"fake-worker-1", text:"Stopped on missing worker root." },
         ],
       });
       const hostWrk3 = await spawnFormalHost({
@@ -1879,15 +1790,32 @@ export async function runWorkspaceImport(opts?: { dataDir?: string; evidenceDir?
       });
       try {
         const wrkCookie3 = await httpLogin(hostWrk3.baseUrl, wrkToken);
-        await fetch(`${hostWrk3.baseUrl}/api/conversations/${missingRootWorkerConvId}/chat`, {
-          method: "POST",
-          headers: { "content-type": "application/json", cookie: wrkCookie3, origin: hostWrk3.baseUrl },
-          body: JSON.stringify({
-            content: "Attempt write with missing worker execution root",
-            chatKey: `v03-wrk-missroot-${runId}`,
-            runtimeEpoch: wrkParentConv.runtimeEpoch,
-          }),
+        const submit = (id:string) => fetch(`${hostWrk3.baseUrl}/api/conversations/${id}/chat`, {
+          method:"POST", headers:{"content-type":"application/json",cookie:wrkCookie3,origin:hostWrk3.baseUrl},
+          body:JSON.stringify({content:"Attempt write with missing worker execution root",
+            chatKey:`v03-wrk-missroot-${id}-${runId}`,runtimeEpoch:wrkParentConv.runtimeEpoch}),
         });
+        const before = (await fakeModel.stats()).totalPhysicalRequests;
+        const denied = await submit(missingRootWorkerConvId);
+        assert.equal(denied.status,200);
+        const {db: check} = openGovernanceDb(path.join(wrkDataDir,"aegis-gov.sqlite"));
+        try {
+          const deadline = Date.now()+15_000;
+          while (!check.prepare("SELECT 1 FROM audit_events WHERE event_type='budget_denied'").get()) {
+            assert.ok(Date.now()<deadline,"completed worker must be denied");
+            await new Promise(r=>setTimeout(r,60));
+          }
+          assert.equal((await fakeModel.stats()).totalPhysicalRequests,before);
+          assert.equal((await submit(wrkParentConv.conversationId)).status,200);
+          assert.ok((await fakeModel.waitBarrier(missingBarrier)).arrived);
+          const lost = check.prepare("DELETE FROM worker_execution_roots WHERE parent_conversation_id=? RETURNING worker_conversation_id")
+            .all(wrkParentConv.conversationId);
+          assert.equal(lost.length,1);
+          assert.notEqual(lost[0]!.worker_conversation_id,missingRootWorkerConvId);
+        } finally {
+          check.close();
+          await fakeModel.releaseBarrier(missingBarrier);
+        }
         const missDeadline = Date.now() + 15_000;
         let missImp: { targetRelPath: string; state: string; installCount: number; reason: string | null } | undefined;
         while (Date.now() < missDeadline) {
@@ -2044,12 +1972,12 @@ export async function runWorkspaceImport(opts?: { dataDir?: string; evidenceDir?
           conflictFilesCreatedDelta: 0,
         },
         activeWriter: { code: activeWriterImport.code, targetUnchanged: true },
-        symlink: { code: symImport.code, targetUnchanged: true },
-        hardlink: { code: hardImport.code, targetUnchanged: true },
-        quotaOverflow: { code: bigImport.code, targetUnchanged: true },
-        windowsAds: { code: adsRej.code },
-        traversal: { code: travRej.code },
-        windowsDevice: { code: devRej.code },
+        symlink: { code: rejected.symlink, targetUnchanged: true },
+        hardlink: { code: rejected.hardlink, targetUnchanged: true },
+        quotaOverflow: { code: rejected.quota, targetUnchanged: true },
+        windowsAds: { code: rejected.ads },
+        traversal: { code: rejected.trav },
+        windowsDevice: { code: rejected.dev },
         revokedGrant: { code: revokedWrite.code, targetUnchanged: true },
       },
       perTaskAndMidExportHardening: {
@@ -2094,10 +2022,10 @@ export async function runWorkspaceImport(opts?: { dataDir?: string; evidenceDir?
     return { report, evidencePath };
   } finally {
     for (const c of containersToClean) {
-      stopAndRemoveContainer(c);
+      await stopAndRemoveContainerAsync(c);
     }
     for (const v of volumesToClean) {
-      cleanupTaskVolume(v);
+      await cleanupTaskVolumeAsync(v);
     }
     govDb.close();
     if (!opts?.dataDir) {

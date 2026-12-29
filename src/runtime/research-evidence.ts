@@ -38,16 +38,16 @@ export function createResearchEvidence(host: AegisHostRuntime, owner: CognitiveO
         !scanMemoryText(value).clean || classifyVaultPrivacy(value) !== "normal") blocked();
     guard(value);
   }
-  function context(standard: boolean) {
+  function context() {
     const active = host.config.vaultWorkspace?.binding(db, owner);
-    if (!active || active.id !== owner.vaultBinding || standard && active.trustProfile !== "standard") return blocked();
+    if (!active || active.id !== owner.vaultBinding) return blocked();
     return { db, owner, root: active.root, guard, now };
   }
   function prepare(itemIds: string[], pages: string[], urls: string[], extraPages: string[] = []) {
     try {
       if (![itemIds, pages, urls, extraPages].every(Array.isArray) ||
           itemIds.length + pages.length + extraPages.length > 8 || urls.length > 4) return blocked();
-      const ctx = context(true);
+      const ctx = context();
       const snapshots = [
         ...itemIds.map(id => readResearchSource(ctx, "item", id)),
         ...pages.map(id => readResearchSource(ctx, "wiki", id)),
@@ -62,7 +62,7 @@ export function createResearchEvidence(host: AegisHostRuntime, owner: CognitiveO
 
   function resolve(task: ResearchTask, actual?: VaultDestination) {
     try {
-      const ctx = context(Boolean(actual));
+      const ctx = context();
       const current = getResearchTask(db, task) ?? blocked();
       if (current.principalId !== owner.principalId || current.scopeId !== owner.scopeId ||
           current.vaultBinding !== owner.vaultBinding || current.runtimeEpoch !== host.runtimeEpoch ||

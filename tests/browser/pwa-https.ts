@@ -110,7 +110,7 @@ async function launchPinnedBrowser() {
 async function startHost(password: string): Promise<void> {
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.toUpperCase().startsWith("AEGISPI_")));
   const args = [
-    path.resolve("src/index.ts"), "--stage", "3", "--port", "0", "--data-dir", dataDir,
+    path.resolve("src/index.ts"), "--port", "0", "--data-dir", dataDir,
     "--mobile-https-origin", origin, "--allow-synthetic-fake-model", "true", "--model-base-url", model!.baseUrl,
     "--smtp-host", smtp!.host, "--smtp-port", String(smtp!.smtpPort),
   ];

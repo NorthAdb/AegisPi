@@ -15,11 +15,11 @@ let projectId = "";
 try {
   for (const reopen of [false, true]) {
     const host = await AegisHostRuntime.start({ dataDir, vault: new HostCredentialVault(), modelSlots: [],
-      egressPolicy: { stage: 3 }, fetchImpl: async () => { sends++; throw new Error("unexpected request"); },
+      fetchImpl: async () => { sends++; throw new Error("unexpected request"); },
       smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "fixture@local.test" } });
     try {
       let now = Date.now();
-      const web = await startWebServer({ host, uiMode: "stage2", port: 0, consoleToken: token,
+      const web = await startWebServer({ host, port: 0, consoleToken: token,
         consoleTokens: { observer }, now: () => now });
       try {
         const origin = web.baseUrl;
@@ -39,6 +39,8 @@ try {
         assert.equal(initial.revision, 1);
         if (reopen) assert.equal(initial.projectId, projectId);
         else projectId = initial.projectId;
+        assert.equal((await save({action:"continuity",receipt:"internal",projectId,expectedRevision:1,
+          choice:{kind:"bind",root:"synthetic"}})).status,403);
         const view = await post("projects/list", {}, cookie);
         assert.equal(view.headers.get("cache-control"), "no-store");
         assert.equal((await view.json()).projects.length, 1);

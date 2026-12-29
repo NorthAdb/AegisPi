@@ -26,7 +26,7 @@ try {
   vault.registerSlot({ slotId: "fixture", provider: "fake-local", allowedBaseUrls: [fake.baseUrl],
     allowedModelIds: [modelId], priceVersion: "fixture" }, "SYNTHETIC_R14B_MODEL");
   const dataDir = path.join(root, "host");
-  const host = runtime = await AegisHostRuntime.start({ dataDir, vault, egressPolicy: { stage: 3 },
+  const host = runtime = await AegisHostRuntime.start({ dataDir, vault,
     smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "fixture@local.test" },
     defaultDayLimitMu: 1_000_000, defaultTaskLimitMu: 1_000_000,
     modelSlots: [{ slotName: "router", provider: "fake-local", modelId, baseUrl: fake.baseUrl,
@@ -43,7 +43,7 @@ try {
   const conv = await host.createManagedConversation();
   const runtimeEpoch = host.runtimeEpoch;
   const route = "/api/conversations/" + conv.id;
-  web = await startWebServer({ host, uiMode: "stage2", port: 0, consoleToken: token, operatorSettings: settings });
+  web = await startWebServer({ host, port: 0, consoleToken: token, operatorSettings: settings });
   const origin = web.baseUrl;
   const login = await fetch(origin + "/api/auth/login", { method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify({ token }) });
   assert.equal(login.status, 200);

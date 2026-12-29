@@ -35,13 +35,13 @@ import {
 } from "../governance/budget.ts";
 import { hasConversationAccess } from "../governance/access.ts";
 import { isPrincipalAuthorizedForScope, type ScopeRow } from "../governance/approvals.ts";
-import { hasProductionConversation, isShadowConversation } from "../governance/conversation-authority.ts";
+import { hasProductionConversation } from "../governance/conversation-authority.ts";
 import { COGNITIVE_TASK_KIND, RADAR_TASK_KIND, verifyCognitiveSend } from "./pi-sdk/cognitive-job.ts";
 import { RESEARCH_TASK_KIND, verifyResearchSend } from "./pi-sdk/research-job.ts";
 import { canonicalJson, mintId, sha256Hex } from "../governance/canonical.ts";
 import {
-  assertModelUrlForStage,
-  Stage1EgressBlockedError,
+  assertModelUrl,
+  EgressBlockedError,
   validateModelPriceScheduleForEndpoint,
   type HostCredentialVault,
   getVerifiedModelBoundContract,
@@ -49,7 +49,7 @@ import {
   LOCAL_MODEL_CREDENTIAL,
   type ModelPriceSchedule,
   type ModelThinkingLevel,
-  type StageEgressPolicy,
+  type EgressPolicy,
   type VerifiedModelBoundContract,
 } from "../governance/credentials.ts";
 import { decodeImageBase64, IMAGE_INPUT_LIMITS, type ImageInputContract } from "../governance/image-input.ts";
@@ -97,7 +97,6 @@ export interface HostModelsConfig {
   hasExplicitThinkingOff?: (conversationId: string) => boolean;
   resolveBudgetOwner: (attr: PhaseAttribution, model: Model<Api>) => ResolvedBudgetOwner | null;
   resolveTaskConversation?: (taskId: number) => string | undefined;
-  allowShadowModel?: (conversationId: string, taskName: string) => boolean;
   allowOfflineSummary?: (taskId: number, owner: ResolvedBudgetOwner) => boolean;
   resolveConversationAuth?: (conversationId: string) => { principalId: string; scopeId: string } | null;
   resolveRequestLineage?: (info: {
@@ -128,10 +127,10 @@ export interface HostModelsConfig {
   onTransportDispatch?: (info: { requestId: string; baseUrl: string; provider: string; modelId: string }) => void;
   /** Optional custom underlying fetch implementation (for G2 controlled redirect/egress observation). */
   fetchImpl?: typeof globalThis.fetch;
-  /** Optional observer invoked on EVERY physical HTTP fetch attempt inside Stage 1 guarded fetch. */
+  /** Optional observer invoked on EVERY physical HTTP fetch attempt inside guarded fetch. */
   onHttpFetchAttempt?: (url: string) => void;
-  /** Explicit Stage 1 / Stage 2 egress policy (defaults to Stage 1 loopback-only). */
-  egressPolicy?: StageEgressPolicy;
+  /** Remote host allowlists (defaults to loopback-only). */
+  egressPolicy?: EgressPolicy;
   /** Optional coalesced streaming delta observer for real-time progressive SSE projection. */
   onStreamTextDelta?: (info: {
     conversationId: string;
@@ -200,8 +199,7 @@ function createImmediateErrorStream(
 
 const fixtureImages: ImageInputContract = { ...IMAGE_INPUT_LIMITS, verifiedLiveWire: true };
 
-export function allowedModelImages(slot: Pick<ModelSlotConfig, "provider" | "modelId" | "baseUrl">, stage: number | undefined) {
-  if (stage !== 3) return undefined;
+export function allowedModelImages(slot: Pick<ModelSlotConfig, "provider" | "modelId" | "baseUrl">) {
   const allowed = slot.provider === "fake-local" && isLoopbackHost(new URL(slot.baseUrl).hostname)
     ? fixtureImages : getVerifiedModelBoundContract(slot.provider, slot.modelId)?.allowedImageInput;
   return allowed?.verifiedLiveWire ? allowed : undefined;
@@ -568,7 +566,7 @@ function computeActualMu(
 export function createGuardedModelFetch(
   underlyingFetch: typeof globalThis.fetch = globalThis.fetch,
   onHttpFetchAttempt?: (url: string) => void,
-  egressPolicy?: StageEgressPolicy,
+  egressPolicy?: EgressPolicy,
   hooks?: {
     wireValidator?: (rawBody: string | undefined) => { ok: true } | { ok: false; code: string };
     onBoundaryOutcome?: (outcome: ModelFetchBoundaryOutcome) => void;
@@ -578,7 +576,7 @@ export function createGuardedModelFetch(
     const rawUrl =
       typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     try {
-      assertModelUrlForStage(rawUrl, egressPolicy);
+      assertModelUrl(rawUrl, egressPolicy);
     } catch (err) {
       hooks?.onBoundaryOutcome?.({ kind: "egress_blocked" });
       throw err;
@@ -607,7 +605,7 @@ export function createGuardedModelFetch(
       }
       response = await request;
     } catch (err) {
-      if (err instanceof Stage1EgressBlockedError) {
+      if (err instanceof EgressBlockedError) {
         hooks?.onBoundaryOutcome?.({ kind: "egress_blocked" });
         throw err;
       }
@@ -619,7 +617,7 @@ export function createGuardedModelFetch(
       const location = response.headers.get("location") ?? "(missing)";
       void response.body?.cancel().catch(() => {});
       hooks?.onBoundaryOutcome?.({ kind: "egress_blocked" });
-      throw new Stage1EgressBlockedError(
+      throw new EgressBlockedError(
         location,
         `Model egress blocks HTTP ${response.status} redirect from ${rawUrl} to ${location}`,
       );
@@ -711,15 +709,14 @@ export type OperatorModelOptions = {
 };
 
 export function resolveOperatorModel(provider: string, modelId: string, rawBaseUrl: string,
-  trustProfile: "standard" | "strict" = "strict", options: OperatorModelOptions = {}) {
+  options: OperatorModelOptions = {}) {
   const builtin = builtinCatalog().getProvider(provider);
   const model = builtinCatalog().getModel(provider, modelId);
   const contract = getVerifiedModelBoundContract(provider, modelId);
-  const baseUrl = (rawBaseUrl.trim() || (trustProfile === "standard" ? model?.baseUrl ?? builtin?.baseUrl ?? "" : "")).replace(/\/+$/, "");
+  const baseUrl = (rawBaseUrl.trim() || (model?.baseUrl ?? builtin?.baseUrl ?? "")).replace(/\/+$/, "");
   if (options.apiMode !== "custom-openai" && model && contract?.allowedOfficialBaseUrls.includes(baseUrl)) {
     return verifiedOperatorModel(provider, modelId, baseUrl, contract);
   }
-  if (trustProfile !== "standard") return null;
   const custom = options.apiMode === "custom-openai" && provider === "custom-openai";
   if (!custom && (!builtin || !model || !apiKeySupported(builtin, model))) return null;
   if (!modelId.trim() || modelId.length > 200 || /[\s<>]/u.test(modelId)) return null;
@@ -742,7 +739,7 @@ export function resolveOperatorModel(provider: string, modelId: string, rawBaseU
     baseUrl: url.href.replace(/\/+$/, ""), allowedRemoteHosts: allowLoopback ? [] : [url.hostname],
     contextWindow, maxTokens: Math.min(4096, maxOutputTokens), maxOutputTokens, standardCatalog: true as const, allowLoopback,
     priceSchedule: {
-      provider, modelId, priceVersion: custom ? "operator-custom-v1" : "pi-ai-1.10.0",
+      provider, modelId, priceVersion: custom ? "operator-custom-v1" : "pi-ai-1.12.0",
       inputPerMTokMu, outputPerMTokMu,
       cacheReadPerMTokMu: custom ? inputPerMTokMu : cost(model!.cost?.cacheRead, inputPerMTokMu / 1_000_000),
       cacheWritePerMTokMu: custom ? inputPerMTokMu : cost(model!.cost?.cacheWrite, inputPerMTokMu / 1_000_000),
@@ -801,14 +798,14 @@ export function normalizeOperatorThinking(provider: string, modelId: string, lev
 
 export function createHostModelsEgress(config: HostModelsConfig): HostModelsController {
   const nowFn = config.now ?? (() => Date.now());
-  const egressPolicy = config.egressPolicy ?? { stage: 1 };
+  const egressPolicy = config.egressPolicy ?? {};
   let inner = createModels();
   let activeSlotMapRef: ReadonlyMap<string, ModelSlotConfig> = new Map();
   const affinities = new Map<string, { sessionId: string; prefix: string }>();
 
   const applySlots = (slots: ModelSlotConfig[], verify: boolean, beforeCommit?: () => void): void => {
     for (const s of slots) {
-      assertModelUrlForStage(s.baseUrl, egressPolicy);
+      assertModelUrl(s.baseUrl, egressPolicy);
       if (verify && (estimateModelSlotMaximumMu(s) === null ||
           !config.vault.validateBinding({ slotId: s.credentialSlotId, provider: s.provider, modelId: s.modelId, baseUrl: s.baseUrl }, egressPolicy).ok ||
           config.vault.getBinding(s.credentialSlotId)?.priceVersion !== s.priceSchedule?.priceVersion ||
@@ -851,7 +848,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
           return {
             ...builtinModel,
             baseUrl: s.baseUrl,
-            input: allowedModelImages(s, egressPolicy.stage) ? ["text", "image"] : ["text"],
+            input: allowedModelImages(s) ? ["text", "image"] : ["text"],
             contextWindow: s.contextWindow,
             maxTokens: catalogOutputLimits.get(s.modelId)!,
             ...(hostCost ? { cost: hostCost } : {}),
@@ -864,7 +861,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
           provider: s.provider,
           baseUrl: s.baseUrl,
           reasoning: false,
-          input: allowedModelImages(s, egressPolicy.stage) ? ["text", "image"] : ["text"],
+          input: allowedModelImages(s) ? ["text", "image"] : ["text"],
           cost: hostCost ?? { input: 0.3, output: 1.2, cacheRead: 0, cacheWrite: 0 },
           contextWindow: s.contextWindow,
           maxTokens: catalogOutputLimits.get(s.modelId)!,
@@ -991,7 +988,6 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
     const convAuth = config.resolveConversationAuth?.(owner.conversationId);
     const runtimeEpoch = config.getRuntimeEpoch();
     const conversationAllowed = () => {
-      if (egressPolicy.stage !== 3 && !isShadowConversation(config.govDb, owner.conversationId)) return true;
       const worker = config.govDb.prepare(`
         SELECT w.parent_conversation_id, w.status, w.cancelled_at,
           json_extract(w.receipt_json, '$.scopeEpoch') = s.scope_epoch AS current_scope
@@ -1002,16 +998,15 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
       const correctConversation = config.resolveTaskConversation?.(attr.taskId) === owner.conversationId;
       const offlineSummary = pool === "summary" && owner.purpose === "summary" &&
         config.allowOfflineSummary?.(attr.taskId, owner) === true;
-      return correctConversation && convAuth && (pool === "shadow"
-        ? config.allowShadowModel?.(owner.conversationId, attr.taskName) && !worker
-        : offlineSummary || hasProductionConversation(config.govDb, { ...identity, principalId: convAuth.principalId })) &&
+      return correctConversation && convAuth && pool !== "shadow" &&
+        (offlineSummary || hasProductionConversation(config.govDb, { ...identity, principalId: convAuth.principalId })) &&
         (!worker || (worker["status"] === "RUNNING" && worker["cancelled_at"] === null && worker["current_scope"] === 1 &&
           hasConversationAccess(config.govDb, {
             ...identity, principalId: convAuth.principalId, conversationId: String(worker["parent_conversation_id"]),
           })));
     };
     if (!conversationAllowed()) {
-        const msg = "Stage-three conversation access or Worker authority has expired.";
+        const msg = "Conversation access or Worker authority has expired.";
         recordEgressDenial(requestId, "source_read_revoked", msg, {
           conversationId: owner.conversationId, ownerTaskId: owner.ownerTaskId, purpose: owner.purpose,
         });
@@ -1058,7 +1053,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
         return createImmediateErrorStream(model, msg, now, "aborted");
       }
       const disclosureSlot = owner.purpose === "compaction" ? "compaction" : slot.slotName;
-      if (egressPolicy.stage === 3 && !research && attr.taskName !== COGNITIVE_TASK_KIND && attr.taskName !== RADAR_TASK_KIND) {
+      if (!research && attr.taskName !== COGNITIVE_TASK_KIND && attr.taskName !== RADAR_TASK_KIND) {
         const prepared = prepareVaultHistory(config.govDb, { ...convAuth, runtimeEpoch,
           conversationId: owner.conversationId, provider: model.provider, modelId: model.id,
           baseUrl: model.baseUrl ?? slot.baseUrl, slotName: disclosureSlot, now }, ctx);
@@ -1195,10 +1190,10 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
     const expectedLevel = research || owner.purpose === "compaction" || owner.purpose === "summary" || attr.taskName === COGNITIVE_TASK_KIND || attr.taskName === RADAR_TASK_KIND ? "off" :
       model.reasoning ? clampThinkingLevel(model, rawLevel) : rawLevel;
     const attachmentsTextOnly = research || owner.purpose !== "router" && owner.purpose !== "worker" || pool !== "prod";
-    const imageInput = attachmentsTextOnly ? undefined : allowedModelImages(slot, egressPolicy.stage);
+    const imageInput = attachmentsTextOnly ? undefined : allowedModelImages(slot);
     try {
       ctx = config.resolveAttachmentInputs?.(ctx, owner, slot, attachmentsTextOnly) ?? ctx;
-      if (egressPolicy.stage === 3) ctx = fitToolImagesToRequest(ctx, model, imageInput);
+      ctx = fitToolImagesToRequest(ctx, model, imageInput);
     } catch {
       const msg = "Attachment disclosure is unavailable for this model destination.";
       recordEgressDenial(requestId, "disclosure_denied", msg, {
@@ -1288,13 +1283,13 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
     // 6. Enforce maxRetries: 0 & explicit maxTokens ceiling matching reserved output bound!
     // Also re-verify egress URL strictly before transport dispatch.
     try {
-      assertModelUrlForStage(effectiveBaseUrl, egressPolicy);
+      assertModelUrl(effectiveBaseUrl, egressPolicy);
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
       releaseBudgetReservation(config.govDb, {
         requestId,
         reason,
-        evidenceRef: `stage1_egress_blocked:${requestId}`,
+        evidenceRef: `egress_blocked:${requestId}`,
         now: nowFn(),
       });
       return createImmediateErrorStream(model, `Blocked model send (${requestId}): ${reason}`, now);
@@ -1406,8 +1401,9 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
         return false;
       }
     };
-    const hasVaultSources = egressPolicy.stage === 3 && config.govDb.prepare(
-      "SELECT 1 FROM conversation_sources WHERE runtime_epoch=? AND conversation_id=? AND source_type='vault_read'"
+    // Directory-backed streams also revalidate file and grant evidence at publication.
+    const checkAtPublication = config.govDb.prepare(
+      "SELECT 1 FROM conversation_sources WHERE runtime_epoch=? AND conversation_id=? AND source_type IN ('vault_read','managed_directory')"
     ).get(runtimeEpoch, owner.conversationId);
     const beforeSend = () => {
       if (!authorized()) throw new Error("disclosure_denied");
@@ -1504,7 +1500,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
     installStreamPipeline(underlyingStream, [
       ...config.vault.registeredSlotMarkersForAudit(), ...(config.additionalSecretMarkers?.() ?? []),
     ], {
-      mayPublish: hasVaultSources ? authorized : undefined,
+      mayPublish: checkAtPublication ? authorized : undefined,
       onEvent(event) {
         if ((event.type === "text_delta" || event.type === "thinking_delta" || event.type === "toolcall_delta") && event.delta) idle.progress();
         if (event.type === "error" && event.error) {
@@ -1538,7 +1534,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
           const nowPerf = performance.now();
           if (owner.purpose !== "compaction" && config.onStreamTextDelta && (isFirst || nowPerf - lastEmitAt >= 40)) {
             lastEmitAt = nowPerf;
-            if (!hasVaultSources && !authorized()) return;
+            if (!checkAtPublication && !authorized()) return;
             config.onStreamTextDelta({
               conversationId: owner.conversationId,
               ownerTaskId: owner.ownerTaskId,

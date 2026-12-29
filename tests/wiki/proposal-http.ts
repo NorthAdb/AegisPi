@@ -81,7 +81,7 @@ async function transport() {
   let standard = true;
   let applied = 0;
   rotateVaultBinding(db, owner.principalId, owner.scopeId, binding);
-  const host = { govDb: db, isAcceptingCommands: true, config: { egressPolicy: { stage: 3 } },
+  const host = { govDb: db, isAcceptingCommands: true, config: { egressPolicy: {} },
     onConversationChange: () => () => {} } as unknown as WebServerConfig["host"];
   const cognitive = {
     quoteCheck: createQuoteChecks(async () => assert.fail("Wiki transport must not request quote analysis")),
@@ -111,7 +111,7 @@ async function transport() {
       };
     },
   } as unknown as WebServerConfig["cognitive"];
-  const web = await startWebServer({ host, cognitive, consoleTokens: tokens, uiMode: "stage2", port: 0 });
+  const web = await startWebServer({ host, cognitive, consoleTokens: tokens, port: 0 });
   try {
     const { request, login } = await client(web.baseUrl);
     const other = await login();

@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
-import { copyFileSync, createReadStream, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, createReadStream, constants, readdirSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { buildIdentity, checkGeneration, checkProgram, generationLock, recordGeneration } from "./generation.ts";
 import { acquireDataDirLock } from "./lock.ts";
 import { mintId } from "./canonical.ts";
-import { openGovernanceDb, withImmediateTx, writeAuditEvent } from "./db.ts";
+import { checkSchema, inspectionPath, openGovernanceDb, withImmediateTx, writeAuditEvent } from "./db.ts";
 
 export interface RuntimeEpochRow {
   runtime_epoch: string;
@@ -368,7 +369,9 @@ const TRACE_BACKUP_FILE = "pi-durable.sqlite";
 const BACKUP_MANIFEST_FILE = "paired-backup-manifest.json";
 
 export interface PairedBackupManifest {
-  version: 1;
+  version: 3;
+  sdk_lock: string;
+  build_identity: string;
   created_at: number;
   runtime_epoch: string;
   trace_identity: string;
@@ -377,7 +380,7 @@ export interface PairedBackupManifest {
   trace_sha256: string;
 }
 
-type InspectTraceIdentity = (traceFilePath: string) => Promise<string | null>;
+type InspectTraceIdentity = (traceFilePath: string, expectedDigest: string) => Promise<string | null>;
 
 function hasPendingWal(file: string): boolean {
   return (statSync(`${file}-wal`, { throwIfNoEntry: false })?.size ?? 0) > 0;
@@ -390,8 +393,8 @@ async function hashBackupFile(file: string): Promise<string> {
   return hash.digest("hex");
 }
 
-function readBackupGovernance(file: string) {
-  const db = new DatabaseSync(file, { readOnly: true });
+export function readBackupGovernance(file: string, forService = false) {
+  const db = new DatabaseSync(inspectionPath(file), { readOnly: true });
   try {
     const integrity = db.prepare("PRAGMA quick_check").get() as { quick_check: string };
     if (integrity.quick_check !== "ok") throw new Error("Governance backup integrity check failed.");
@@ -399,6 +402,9 @@ function readBackupGovernance(file: string) {
     const pair = getPairedManifest(db);
     if (!epoch || !pair || epoch.runtime_epoch !== pair.runtime_epoch || epoch.trace_identity !== pair.trace_identity) {
       throw new Error("Governance backup has inconsistent lineage.");
+    }
+    if (forService && db.prepare("SELECT 1 FROM audit_events WHERE event_type='snapshot_restricted' LIMIT 1").get()) {
+      throw new Error("NEEDS_ATTENTION: snapshot_restricted. Reconcile offline before using this snapshot.");
     }
     const { watermark } = db.prepare("SELECT coalesce(max(seq), 0) AS watermark FROM audit_events").get() as { watermark: number };
     return { runtime_epoch: epoch.runtime_epoch, trace_identity: epoch.trace_identity, governance_watermark: watermark };
@@ -411,21 +417,32 @@ export async function verifyPairedBackupManifest(
   directory: string,
   inspectTraceIdentity: InspectTraceIdentity,
 ): Promise<PairedBackupManifest> {
+  checkProgram();
+  if (!lstatSync(directory).isDirectory() || readdirSync(directory).length !== 3) throw new Error("Invalid backup directory.");
+  for (const name of [BACKUP_MANIFEST_FILE, GOVERNANCE_BACKUP_FILE, TRACE_BACKUP_FILE]) {
+    const file = lstatSync(path.join(directory, name));
+    if (!file.isFile() || file.nlink !== 1) throw new Error("Invalid backup file.");
+  }
   const manifestPath = path.join(directory, BACKUP_MANIFEST_FILE);
   if (statSync(manifestPath).size > 8192) throw new Error("Invalid paired backup manifest size.");
-  const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as PairedBackupManifest;
+  const bytes = readFileSync(manifestPath);
+  const manifest = JSON.parse(bytes.toString()) as PairedBackupManifest;
+  if (manifest.version !== 3 || manifest.sdk_lock !== generationLock || manifest.build_identity !== buildIdentity()) {
+    throw new Error("Paired backup generation or verified manifest digest mismatch.");
+  }
   const govPath = path.join(directory, GOVERNANCE_BACKUP_FILE);
   const tracePath = path.join(directory, TRACE_BACKUP_FILE);
-  if (manifest.version !== 1 || !Number.isSafeInteger(manifest.created_at) || manifest.created_at <= 0 ||
+  if (!Number.isSafeInteger(manifest.created_at) || manifest.created_at <= 0 ||
       await hashBackupFile(govPath) !== manifest.governance_sha256 ||
       await hashBackupFile(tracePath) !== manifest.trace_sha256) {
     throw new Error("Paired backup manifest or file digest mismatch.");
   }
+  checkSchema(govPath);
   const gov = readBackupGovernance(govPath);
   if (gov.runtime_epoch !== manifest.runtime_epoch ||
       gov.trace_identity !== manifest.trace_identity ||
       gov.governance_watermark !== manifest.governance_watermark ||
-      await inspectTraceIdentity(tracePath) !== manifest.trace_identity) {
+      await inspectTraceIdentity(tracePath, manifest.trace_sha256) !== manifest.trace_identity) {
     throw new Error("Paired backup epoch, identity or watermark mismatch.");
   }
   return manifest;
@@ -437,13 +454,16 @@ export async function createPairedBackupSnapshot(
   inspectTraceIdentity: InspectTraceIdentity,
   checkpointTrace: (file: string) => Promise<void>,
 ): Promise<PairedBackupManifest> {
+  if (checkGeneration(dataDir) !== "current") throw new Error("No current pair to back up.");
   const lock = await acquireDataDirLock(dataDir);
   try {
+    if (checkGeneration(lock.dataDir) !== "current") throw new Error("No current pair to back up.");
     const govSource = path.join(lock.dataDir, GOVERNANCE_BACKUP_FILE);
     const traceSource = path.join(lock.dataDir, TRACE_BACKUP_FILE);
     for (const source of [govSource, traceSource]) {
       if (!lstatSync(source).isFile()) throw new Error("Backup requires regular database files.");
     }
+    await checkpointTrace(traceSource);
     if (hasPendingWal(govSource)) {
       const db = new DatabaseSync(govSource);
       try {
@@ -454,11 +474,10 @@ export async function createPairedBackupSnapshot(
         db.close();
       }
     }
-    if (hasPendingWal(traceSource)) await checkpointTrace(traceSource);
     const governance_sha256 = await hashBackupFile(govSource);
     const trace_sha256 = await hashBackupFile(traceSource);
     mkdirSync(path.dirname(directory), { recursive: true });
-    mkdirSync(directory);
+    mkdirSync(directory, { mode: 0o700 });
     const govPath = path.join(directory, GOVERNANCE_BACKUP_FILE);
     const tracePath = path.join(directory, TRACE_BACKUP_FILE);
     copyFileSync(govSource, govPath);
@@ -466,11 +485,11 @@ export async function createPairedBackupSnapshot(
     const gov = readBackupGovernance(govPath);
     if (await hashBackupFile(govPath) !== governance_sha256 ||
         await hashBackupFile(tracePath) !== trace_sha256 ||
-        await inspectTraceIdentity(tracePath) !== gov.trace_identity) {
+        await inspectTraceIdentity(tracePath, trace_sha256) !== gov.trace_identity) {
       throw new Error("Source databases changed or their lineage disagrees.");
     }
     const manifest: PairedBackupManifest = {
-      version: 1, created_at: Date.now(), ...gov, governance_sha256, trace_sha256,
+      version: 3, build_identity: buildIdentity(), sdk_lock: generationLock, created_at: Date.now(), ...gov, governance_sha256, trace_sha256,
     };
     writeFileSync(path.join(directory, BACKUP_MANIFEST_FILE), JSON.stringify(manifest, null, 2) + "\n", { flag: "wx" });
     return manifest;
@@ -479,138 +498,64 @@ export async function createPairedBackupSnapshot(
   }
 }
 
-// Merge only in the staged governance copy, before either live file is moved.
-// Older paired drills with no Vault authority on either side stay byte-identical.
-function retainVaultAuthority(livePath: string, stagedPath: string, traceIdentity: string) {
-  const schema = (db: DatabaseSync) => Number(db.prepare("PRAGMA user_version").get()?.user_version);
-  const pending = new DatabaseSync(stagedPath, { readOnly: true });
-  let incoming: number;
-  try { incoming = schema(pending); } finally { pending.close(); }
-  const live = existsSync(livePath) ? new DatabaseSync(livePath, { readOnly: true }) : null;
+// The backup cannot attest to subsequent revocations, charges or dispatches.
+function restrictSnapshot(file: string) {
+  const { db } = openGovernanceDb(file);
   try {
-    if (live && live.prepare("PRAGMA quick_check").get()?.quick_check !== "ok") {
-      throw new Error("Cannot verify current Vault authority.");
-    }
-    const latest = live && schema(live) >= 20 ? live : null;
-    const blocked = !latest || getPairedManifest(latest)?.trace_identity !== traceIdentity ||
-      latest.prepare("SELECT blocked FROM vault_recovery WHERE id=1").get()?.blocked !== 0;
-    if (live && incoming < 20 && (!latest || (!blocked &&
-        !latest.prepare("SELECT 1 FROM vault_policy LIMIT 1").get() &&
-        !latest.prepare("SELECT 1 FROM vault_versions LIMIT 1").get() &&
-        !latest.prepare("SELECT 1 FROM vault_revocations LIMIT 1").get()))) return;
-    const { db } = openGovernanceDb(stagedPath);
-    try {
-      withImmediateTx(db, () => {
-        if (latest) {
-          // Preserve historical restrictions from both sets. Only the latest
-          // installation can identify active versions and their parent chains.
-          db.exec("UPDATE vault_versions SET current=0");
-          const columns = `version_id,source_id,principal_id,scope_id,vault_binding,kind,path,path_key,file_id,
-            digest,restriction,parents_json,observed_at,current`;
-          const insert = db.prepare(`INSERT INTO vault_versions(${columns}) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-            ON CONFLICT(version_id) DO UPDATE SET current=excluded.current`);
-          for (const row of latest.prepare(`SELECT ${columns} FROM vault_versions`).iterate()) {
-            insert.run(...Object.values(row));
-          }
-          const revoke = db.prepare("INSERT OR IGNORE INTO vault_revocations VALUES(?,?,?,?)");
-          for (const row of latest.prepare("SELECT grant_id,principal_id,scope_id,revoked_at FROM vault_revocations").iterate()) {
-            revoke.run(...Object.values(row));
-          }
-          const add = db.prepare("INSERT OR IGNORE INTO vault_policy(principal_id,scope_id) VALUES(?,?)");
-          for (const row of latest.prepare("SELECT principal_id,scope_id FROM vault_policy").iterate()) {
-            add.run(row.principal_id!, row.scope_id!);
-          }
-          const scope = latest.prepare("SELECT allowed_principals_json,cancelled FROM scopes WHERE scope_id=?");
-          for (const { scope_id } of db.prepare("SELECT DISTINCT scope_id FROM vault_policy").all()) {
-            const current = scope.get(scope_id!);
-            db.prepare(`UPDATE scopes SET cancelled=max(cancelled,?),
-              allowed_principals_json=(SELECT json_group_array(value) FROM json_each(allowed_principals_json)
-                WHERE value IN (SELECT value FROM json_each(?))) WHERE scope_id=?`)
-              .run(current?.cancelled ?? 1, current?.allowed_principals_json ?? "[]", scope_id!);
-          }
-        }
-        if (blocked) db.exec("UPDATE vault_recovery SET blocked=1");
-        db.exec("UPDATE vault_policy SET binding=NULL,revision=hex(randomblob(16))");
-        const revoked = db.prepare("UPDATE model_disclosure_grants SET revoked_at=? WHERE source_type='vault_read' AND revoked_at IS NULL")
-          .run(Date.now());
-        writeAuditEvent(db, { entityType: "vault", entityId: "restore", eventKey: mintId("restore"),
-          eventType: "vault_authority_merged", occurredAt: Date.now(), details: { blocked, revoked: Number(revoked.changes) } });
-      });
-      if (db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get()?.busy !== 0) {
-        throw new Error("Could not checkpoint staged Vault authority.");
+    const now = Date.now();
+    const reconfirm = withImmediateTx(db, () => {
+      const reset = db.prepare("UPDATE continuity_grants SET revoked_at=? WHERE revoked_at IS NULL").run(now);
+      for (const table of ["sessions", "model_disclosure_grants", "source_read_grants", "approval_rules"]) {
+        db.prepare(`UPDATE ${table} SET revoked_at=? WHERE revoked_at IS NULL`).run(now);
       }
-    } finally { db.close(); }
-  } finally { live?.close(); }
+      db.prepare("UPDATE directory_bindings SET detached_at=?,generation=generation+1 WHERE detached_at IS NULL").run(now);
+      db.exec(`UPDATE vault_recovery SET blocked=1;
+        UPDATE vault_policy SET binding=NULL,revision=hex(randomblob(16));
+        UPDATE effects SET state='QUARANTINED',reason='snapshot_restore' WHERE state='READY';
+        UPDATE effects SET state='UNKNOWN',reason='snapshot_restore' WHERE state='SUBMITTING';`);
+      for (const table of ["signal_outbox", "decision_signal_outbox"]) {
+        db.prepare(`UPDATE ${table} SET state='ISOLATED',reason='snapshot_restore',updated_at=? WHERE state='PENDING'`).run(now);
+      }
+      writeAuditEvent(db, { entityType: "installation", entityId: "restore", eventKey: mintId("restore"),
+        eventType: "snapshot_restricted", occurredAt: now, details: { reconfirm: Number(reset.changes) } });
+      return Number(reset.changes);
+    });
+    if (db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get()?.busy !== 0) throw new Error("Restore checkpoint failed.");
+    return reconfirm;
+  } finally { db.close(); }
 }
 
 export async function restorePairedBackupSnapshot(
   dataDir: string,
   directory: string,
   inspectTraceIdentity: InspectTraceIdentity,
-): Promise<{ manifest: PairedBackupManifest; rollbackDirectory: string }> {
+) {
+  function requireEmpty(root: string) {
+    if (checkGeneration(root) !== "empty") throw new Error("Restore requires a separate empty directory.");
+  }
+  requireEmpty(dataDir);
+  const manifest = await verifyPairedBackupManifest(directory, inspectTraceIdentity);
   const lock = await acquireDataDirLock(dataDir);
   try {
-    const manifest = await verifyPairedBackupManifest(directory, inspectTraceIdentity);
-    const files = [GOVERNANCE_BACKUP_FILE, TRACE_BACKUP_FILE];
-    const rollbackDirectory = mkdtempSync(path.join(lock.dataDir, `paired-rollback-${Date.now()}-`));
-    const incoming = path.join(rollbackDirectory, "incoming");
-    mkdirSync(incoming);
-    const staged: string[] = [];
-    const moved: string[] = [];
-    const installed: string[] = [];
+    requireEmpty(lock.dataDir);
     const pending = path.join(lock.dataDir, ".paired-restore-pending");
-    let marked = false;
-    try {
-      for (const file of files) {
-        const destination = path.join(incoming, file);
-        staged.push(destination);
-        copyFileSync(path.join(directory, file), destination);
-      }
-      if (await hashBackupFile(staged[0]!) !== manifest.governance_sha256 ||
-          await hashBackupFile(staged[1]!) !== manifest.trace_sha256) {
-        throw new Error("Paired backup changed during staging.");
-      }
-      const destinations = files.flatMap((name) => [name, `${name}-wal`, `${name}-shm`]);
-      for (const file of destinations) {
-        const entry = lstatSync(path.join(lock.dataDir, file), { throwIfNoEntry: false });
-        if (entry && !entry.isFile()) throw new Error("Restore destination contains a non-regular database file.");
-      }
-      const sidecars = [`${staged[0]}-shm`, `${staged[0]}-wal`];
-      staged.push(...sidecars);
-      retainVaultAuthority(path.join(lock.dataDir, GOVERNANCE_BACKUP_FILE), staged[0]!, manifest.trace_identity);
-      if (hasPendingWal(staged[0]!)) throw new Error("Staged governance database has pending writes.");
-      for (const file of sidecars) if (existsSync(file)) unlinkSync(file);
-      writeFileSync(pending, path.basename(rollbackDirectory), { flag: "wx", flush: true });
-      marked = true;
-      for (const file of destinations) {
-        const source = path.join(lock.dataDir, file);
-        const entry = lstatSync(source, { throwIfNoEntry: false });
-        if (!entry) continue;
-        if (!entry.isFile()) throw new Error("Restore destination contains a non-regular database file.");
-        renameSync(source, path.join(rollbackDirectory, file));
-        moved.push(file);
-      }
-      for (const file of files) {
-        renameSync(path.join(incoming, file), path.join(lock.dataDir, file));
-        installed.push(file);
-      }
-      rmdirSync(incoming);
-      unlinkSync(pending);
-      return { manifest, rollbackDirectory };
-    } catch (error) {
-      try {
-        for (const file of installed.reverse()) unlinkSync(path.join(lock.dataDir, file));
-        for (const file of moved.reverse()) renameSync(path.join(rollbackDirectory, file), path.join(lock.dataDir, file));
-        if (marked) unlinkSync(pending);
-        for (const file of staged) if (existsSync(file)) unlinkSync(file);
-        if (existsSync(incoming)) rmdirSync(incoming);
-        rmdirSync(rollbackDirectory);
-      } catch (rollbackError) {
-        throw new AggregateError([error, rollbackError], `Restore rollback failed. Retained files at ${rollbackDirectory}.`);
-      }
-      throw error;
+    writeFileSync(pending, JSON.stringify(manifest), { flag: "wx", flush: true });
+    // Any interruption leaves an ineligible target. Never move or overwrite an existing pair.
+    const staging = mkdtempSync(path.join(lock.dataDir, ".restore-"));
+    for (const [name, digest] of [[GOVERNANCE_BACKUP_FILE, manifest.governance_sha256],
+      [TRACE_BACKUP_FILE, manifest.trace_sha256]] as const) {
+      const staged = path.join(staging, name);
+      copyFileSync(path.join(directory, name), staged, constants.COPYFILE_EXCL);
+      if (await hashBackupFile(staged) !== digest) throw new Error("Snapshot changed during restore.");
     }
-  } finally {
-    await lock.release();
-  }
+    const reconfirmContinuity = restrictSnapshot(path.join(staging, GOVERNANCE_BACKUP_FILE));
+    for (const name of [GOVERNANCE_BACKUP_FILE, TRACE_BACKUP_FILE]) {
+      copyFileSync(path.join(staging, name), path.join(lock.dataDir, name), constants.COPYFILE_EXCL);
+      unlinkSync(path.join(staging, name));
+    }
+    rmdirSync(staging);
+    recordGeneration(lock.dataDir);
+    unlinkSync(pending);
+    return { manifest, reconfirmContinuity, scheduling: "restricted" };
+  } finally { await lock.release(); }
 }

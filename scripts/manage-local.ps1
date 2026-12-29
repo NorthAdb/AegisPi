@@ -3,12 +3,11 @@ param(
     [Parameter(Mandatory)]
     [ValidateSet('start', 'status', 'stop', 'open', 'copy-token', 'backup', 'install-autostart', 'autostart-status', 'uninstall-autostart')]
     [string] $Action,
-    [string] $NodeExe = 'D:\AegisPi\tools\node-v22.23.5\node.exe',
+    [string] $NodeExe = $env:AEGISPI_NODE_EXE,
     [string] $DataDir = (Join-Path $env:LOCALAPPDATA 'AegisPi'),
     [ValidateRange(1, 65535)] [int] $Port = 4310,
     [ValidateRange(1, 600)] [int] $TimeoutSec = 60,
     [string] $BackupDir = (Join-Path $env:LOCALAPPDATA 'AegisPi-backups'),
-    [ValidateRange(1, 100)] [int] $KeepBackups = 7,
     [switch] $RestartAfterBackup,
     [ValidatePattern('^[A-Za-z0-9._-]{1,64}$')] [string] $AutostartName = 'AegisPi-LocalHost',
     [string] $StartupDir = ([Environment]::GetFolderPath('Startup')),
@@ -19,6 +18,9 @@ $ErrorActionPreference = 'Stop'
 $directory = [IO.Path]::GetFullPath($DataDir)
 $repo = Split-Path -Parent $PSScriptRoot
 $recordFile = Join-Path $directory 'managed-host.json'
+if ($Action -in @('start', 'open', 'backup', 'install-autostart')) {
+    $NodeExe = & (Join-Path $PSScriptRoot 'resolve-node.ps1') $NodeExe
+}
 
 function Get-AutostartShortcutPath() {
     if (-not $StartupDir) { throw 'Startup directory path is unavailable.' }
@@ -55,7 +57,6 @@ if ($Action -in @('install-autostart', 'autostart-status', 'uninstall-autostart'
         [pscustomobject] @{ Installed = $false; Removed = $removed; Shortcut = $shortcutPath }
         return
     }
-    if (-not (Test-Path -LiteralPath $NodeExe -PathType Leaf)) { throw "Node executable not found: $NodeExe" }
     [void] [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($shortcutPath))
     $sysRoot = if ($env:SystemRoot) { $env:SystemRoot } else { 'C:\Windows' }
     $psExe = Join-Path $sysRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
@@ -90,6 +91,19 @@ if ($Action -in @('install-autostart', 'autostart-status', 'uninstall-autostart'
     return
 }
 
+if ($Action -in @('start', 'open')) {
+    & $NodeExe (Join-Path $PSScriptRoot '../src/index.ts') --data-dir $directory --initialize-only | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot initialize or verify the installation.' }
+} elseif ([IO.Directory]::Exists($directory)) {
+    if ($Action -ne 'backup') { $NodeExe = & (Join-Path $PSScriptRoot 'resolve-node.ps1') $NodeExe }
+    $installation = & $NodeExe (Join-Path $repo 'src/index.ts') --data-dir $directory --check-installation
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot verify the installation.' }
+    if ($installation -eq 'empty') {
+        if ($Action -eq 'backup') { throw 'Empty installation.' }
+        [pscustomobject] @{ State = 'Stopped' }
+        return
+    }
+}
 if ($Action -eq 'copy-token') {
     if ($PSVersionTable.PSEdition -eq 'Desktop') { Add-Type -AssemblyName System.Security }
     $encrypted = [IO.File]::ReadAllBytes((Join-Path $directory 'console-token.dpapi'))
@@ -104,7 +118,6 @@ if ($Action -eq 'copy-token') {
     return
 }
 
-if ($Action -in @('start', 'open')) { [void] [IO.Directory]::CreateDirectory($directory) }
 if (-not [IO.Directory]::Exists($directory)) {
     if ($Action -eq 'backup') { throw "Data directory does not exist: $directory" }
     [pscustomobject] @{ State = 'Stopped' }
@@ -128,7 +141,16 @@ function Get-ManagedHealth($Record) {
         } finally { $response.Dispose() }
         $owner = Get-NetTCPConnection -State Listen -LocalAddress 127.0.0.1 -LocalPort $Record.Port -ErrorAction SilentlyContinue |
             Where-Object OwningProcess -eq $Record.Pid
-        if ($owner) { return $result.health }
+        if ($owner) {
+            $command = (Get-CimInstance Win32_Process -Filter "ProcessId=$($Record.Pid)").CommandLine
+            $quotedDir = $directory -replace '(\\+)$', '$1$1'
+            $expected = '"--data-dir" "' + $quotedDir + '" "--port" "' + $Record.Port + '"'
+            if ($command.Contains($expected) -and $command.TrimEnd().EndsWith('"--windows-management-id" "' + $Record.Id + '"')) {
+                return $result.health
+            }
+            $script:HealthFailure = 'managed directory or instance did not match'
+            return $null
+        }
         $script:HealthFailure = 'listener PID did not match the managed process'
     } catch {
         $script:HealthFailure = $_.Exception.GetBaseException().GetType().Name
@@ -166,11 +188,11 @@ function Request-ManagedStop($Record, [Diagnostics.Stopwatch] $Clock) {
     }
 }
 
-function Start-ManagedInstance([int] $LaunchPort, [bool] $ShouldOpenBrowser) {
+function Start-ManagedInstance([int] $LaunchPort) {
     $id = [Guid]::NewGuid().ToString('N')
     $startupErrorFile = Join-Path $directory 'managed-host-startup-error.txt'
     if ([IO.File]::Exists($startupErrorFile)) { [IO.File]::Delete($startupErrorFile) }
-    $launch = @{ NodeExe = $NodeExe; DataDir = $directory; Port = $LaunchPort; BackgroundManagementId = $id; OpenBrowser = $ShouldOpenBrowser }
+    $launch = @{ NodeExe = $NodeExe; DataDir = $directory; Port = $LaunchPort; BackgroundManagementId = $id }
     $started = & (Join-Path $PSScriptRoot 'start-local.ps1') @launch
     $rec = [pscustomobject] @{
         Id = $id; Pid = $started.Id; Port = $LaunchPort; Started = $started.StartTime.ToUniversalTime().Ticks.ToString()
@@ -226,7 +248,7 @@ try {
     $process = $null
     if ([IO.File]::Exists($recordFile)) {
         $record = [IO.File]::ReadAllText($recordFile) | ConvertFrom-Json
-        if ($record.Id -cnotmatch '^[a-f0-9]{32}$' -or $record.Port -lt 1 -or $record.Port -gt 65535) {
+        if ($record.Pid -notmatch '^[1-9][0-9]*$' -or $record.Port -notmatch '^[1-9][0-9]*$' -or $record.Id -cnotmatch '^[a-f0-9]{32}$' -or $record.Port -lt 1 -or $record.Port -gt 65535) {
             throw 'Invalid managed host record.'
         }
         $process = Get-Process -Id $record.Pid -ErrorAction SilentlyContinue
@@ -236,22 +258,24 @@ try {
         }
     }
 
-    if ($Action -eq 'start') {
-        if ($process) { throw "AegisPi is already managed (PID $($process.Id))." }
-        $started = Start-ManagedInstance $Port ([bool]$OpenBrowser)
-        $record = $started.Record
-        $health = $started.Health
-    } elseif ($Action -eq 'open') {
+    if ($Action -in @('start', 'open')) {
         if ($process) {
+            if ($Action -eq 'start') { throw "AegisPi is already managed (PID $($process.Id))." }
+            if ($PSBoundParameters.ContainsKey('Port') -and $Port -ne $record.Port) { throw 'Managed port differs from requested port.' }
             $health = Get-ManagedHealth $record
-            Start-Process ("http://127.0.0.1:$($record.Port)/")
         } else {
-            $started = Start-ManagedInstance $Port $true
+            $started = Start-ManagedInstance $Port
             $record = $started.Record
             $health = $started.Health
         }
+        if ($Action -eq 'open' -or $OpenBrowser) {
+            if ($health -ne 'READY') { throw 'Console not ready. Check managed status before opening.' }
+            $url = "http://127.0.0.1:$($record.Port)/"
+            if ([Environment]::UserInteractive) {
+                try { Start-Process $url } catch { Write-Warning "Open manually: $url" }
+            }
+        }
     } elseif ($Action -eq 'backup') {
-        if (-not (Test-Path -LiteralPath $NodeExe -PathType Leaf)) { throw "Node executable not found: $NodeExe" }
         $wasRunning = [bool]$process
         $previousPort = if ($record) { [int]$record.Port } else { $Port }
         if ($process) {
@@ -269,35 +293,23 @@ try {
         }
         Push-Location -LiteralPath $repo
         try {
-            $backupOut = & $NodeExe (Join-Path $repo 'src/index.ts') --data-dir $directory --paired-backup $snapshotDir 2>&1
+            $backupOut = & $NodeExe (Join-Path $repo 'src/index.ts') --data-dir $directory --paired-backup $snapshotDir
             if ($LASTEXITCODE -ne 0) { throw "Paired backup failed (code $LASTEXITCODE): $($backupOut -join ' ')" }
-            $verifyOut = & $NodeExe (Join-Path $repo 'src/index.ts') --verify-paired-backup $snapshotDir 2>&1
+            $verifyOut = & $NodeExe (Join-Path $repo 'src/index.ts') --verify-paired-backup $snapshotDir
             if ($LASTEXITCODE -ne 0) { throw "Paired backup verification failed (code $LASTEXITCODE): $($verifyOut -join ' ')" }
         } finally {
             Pop-Location
         }
-        $managedSnapshots = @(Get-ChildItem -LiteralPath $backupRoot -Directory -Force |
-            Where-Object { $_.Name -match '^snap-\d{8}-\d{6}(?:-\d+)?$' } |
-            Sort-Object -Property Name -Descending)
-        $pruned = 0
-        if ($managedSnapshots.Count -gt $KeepBackups) {
-            foreach ($old in $managedSnapshots | Select-Object -Skip $KeepBackups) {
-                Remove-Item -LiteralPath $old.FullName -Recurse -Force
-                $pruned++
-            }
-        }
-        $retained = [Math]::Min($managedSnapshots.Count, $KeepBackups)
+        # A name cannot prove ownership. Never prune sibling snapshots.
         $hostState = 'Stopped'
         if ($wasRunning -and $RestartAfterBackup) {
-            $restarted = Start-ManagedInstance $previousPort $false
+            $restarted = Start-ManagedInstance $previousPort
             $hostState = "Running (PID $($restarted.Record.Pid))"
         }
         [pscustomobject] @{
             Action = 'backup'
             Snapshot = $snapshotDir
             Verified = $true
-            Retained = $retained
-            Pruned = $pruned
             HostState = $hostState
         }
         return

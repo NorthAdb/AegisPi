@@ -65,9 +65,9 @@ assert.throws(() => extractAttachmentText("fixture.md", Buffer.alloc(2_097_153, 
 
 const contract = getVerifiedModelBoundContract("deepseek", "deepseek-flash")!;
 const baseUrl = contract.allowedOfficialBaseUrls[0]!;
-assert.equal(allowedModelImages({ provider: "deepseek", modelId: contract.modelId, baseUrl }, 3)?.verifiedLiveWire, true);
-assert.equal(allowedModelImages({ provider: "deepseek", modelId: contract.modelId, baseUrl }, 2), undefined);
-assert.equal(allowedModelImages({ provider: "unverified", modelId: "unknown", baseUrl }, 3), undefined);
+assert.equal(allowedModelImages({ provider: "deepseek", modelId: contract.modelId, baseUrl })?.verifiedLiveWire, true);
+assert.equal(allowedModelImages({ provider: "deepseek", modelId: "unknown", baseUrl }), undefined);
+assert.equal(allowedModelImages({ provider: "unverified", modelId: "unknown", baseUrl }), undefined);
 assert.equal(estimateModelSlotMaximumMu({ slotName: "router", modelId: contract.modelId, provider: "deepseek",
   contextWindow: 4096, maxTokens: 16, baseUrl, credentialSlotId: "fixture", outboundAuthorized: false, priceSchedule: {
     priceVersion: "verified-peak-usd-fixture", allowTokenBoundEstimation: true, provider: "deepseek", modelId: contract.modelId,
@@ -97,7 +97,7 @@ let edge: Awaited<ReturnType<typeof launchReliableHeadlessBrowser>> | undefined;
 try {
   const requests: Array<{ messages: Array<{ role: string; content: unknown }>; max_tokens: number }> = [];
   host = await AegisHostRuntime.start({
-    dataDir, vault, egressPolicy: { stage: 3 }, consoleCredentials: tokens,
+    dataDir, vault, consoleCredentials: tokens,
     smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "fixture@local.test" },
     modelSlots: [{ slotName: "router", provider: "fake-local", modelId, baseUrl: fake.baseUrl, contextWindow: 32_768,
       maxTokens: 1024, credentialSlotId: "fixture", outboundAuthorized: true,
@@ -109,7 +109,7 @@ try {
       return fetch(request);
     },
   });
-  web = await startWebServer({ host, uiMode: "stage2", port: 0, consoleToken: tokens.get("owner"),
+  web = await startWebServer({ host, port: 0, consoleToken: tokens.get("owner"),
     consoleTokens: { observer: tokens.get("observer")! } });
   const origin = web.baseUrl;
   const login = async (principal: string) => {
@@ -207,6 +207,13 @@ try {
   const sent = await submit("attachment-fixture", selected.map((file) => file.attachmentId), true);
   assert.equal(sent.status, 200, await sent.clone().text());
   await conversation.waitForIdle(context);
+  const ids = selected.map(file => file.attachmentId);
+  const replay = await call(uri + "/chat","POST",{runtimeEpoch:epoch,chatKey:"attachment-fixture",content:"",
+    attachmentIds:ids,authorizeAttachments:true,attachmentDestination:"stale"});
+  assert.equal(replay.status,200);
+  assert.equal((await replay.json()).submissionId,(await sent.json()).submissionId);
+  assert.equal((await submit("attachment-fixture",ids.slice().reverse(),true)).status,409);
+  assert.equal((await submit("attachment-fixture",ids,true,"请阅读我发送的附件。")).status,409);
   assert.equal((await fake.stats()).totalPhysicalRequests, 1);
   assert.equal(requests.length, 1);
   const parts = requests[0]!.messages.flatMap((message) => Array.isArray(message.content) ? message.content : []);
@@ -256,6 +263,8 @@ try {
     metadata: { mailbox: "INBOX" }, now: Date.now() });
   assert.equal((await call("/api/source-grants/" + grant.grant_id + "/revoke", "POST", { reason: "fixture" })).status, 200);
   assert.equal((await call(link(pngRef))).status, 403);
+  assert.equal((await submit("attachment-fixture",ids,true)).status,403);
+  assert.equal((await fake.stats()).totalPhysicalRequests,1);
   for (const file of [pngRef, jpegRef, webpRef, ...docs]) assert.equal(existsSync(stored(file)), false);
   assert.doesNotMatch(await (await call(uri + "/snapshot")).text(), new RegExp(pngRef.attachmentId));
   await cdp.waitFor("document.querySelector('[data-chat-stream]')?.textContent.includes('附件已脱敏') && !document.querySelector('[data-attachment-kind=image] img')");

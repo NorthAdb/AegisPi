@@ -4,9 +4,8 @@ import { hasConversationAccess } from "./access.ts";
 export function isShadowConversation(db: DatabaseSync, conversationId: string): boolean {
   return Boolean(db.prepare(`
     SELECT 1 FROM audit_events WHERE entity_type = 'shadow_identity' AND entity_id = ?
-    UNION ALL SELECT 1 FROM shadow_runs WHERE shadow_conversation_id = ?
     LIMIT 1
-  `).get(conversationId, conversationId));
+  `).get(conversationId));
 }
 
 // Task adapters need production access. Interactive actions must additionally

@@ -29,9 +29,8 @@ export function registerSettings(app: WebApp, services: Pick<RouteServices,
 
   app.use("/api/operator-settings", checkOperatorSettings);
   app.use("/api/operator-settings/*", checkOperatorSettings);
-  app.use("/api/operator/settings", checkOperatorSettings);
   const checkWorkspaceOperator: typeof checkOperatorSettings = async (c, next) => {
-    if (!canManageSettings(c.get("authSession").principalId) || config.host.config.egressPolicy?.stage !== 3) {
+    if (!canManageSettings(c.get("authSession").principalId)) {
       return c.json({ error: "workspace_forbidden" }, 403);
     }
     c.header("cache-control", "private, no-store");
@@ -92,15 +91,14 @@ export function registerSettings(app: WebApp, services: Pick<RouteServices,
   const operatorSettingsResponse = () => {
     const { workspaceWarning, vaultWarning, ...settings } = config.operatorSettings!.get();
     return { ok: true, settings, workspaceWarning, vaultWarning,
-      sandboxConfigured: Boolean(config.host.config.stageThreeSandbox?.templates.length),
+      sandboxConfigured: Boolean(config.host.config.sandbox?.templates.length),
       credentials: config.operatorCredentialStatus, connections: config.operatorConnections?.status(),
       webSearch: config.host.config.webSearch?.status(), customMcpAvailable: Boolean(config.host.customMcp) };
   };
   app.get("/api/operator-settings", (c) => c.json(operatorSettingsResponse()));
-  app.get("/api/operator/settings", (c) => c.json(operatorSettingsResponse()));
   app.put("/api/operator-settings/web-search", bodyLimit({ maxSize: 4096 }), async (c) => {
     const search = config.host.config.webSearch;
-    if (!search || config.host.config.egressPolicy?.stage !== 3) return c.json({ ok: false, error: "settings_unavailable" }, 404);
+    if (!search) return c.json({ ok: false, error: "settings_unavailable" }, 404);
     const input: unknown = await c.req.json().catch(() => null);
     const error = search.save(input);
     if (error) return c.json({ ok: false, error }, error === "search_settings_write_failed" ? 500 : 400);
@@ -108,7 +106,7 @@ export function registerSettings(app: WebApp, services: Pick<RouteServices,
   });
   app.post("/api/operator-settings/web-search/test", async (c) => {
     const search = config.host.config.webSearch;
-    if (!search || config.host.config.egressPolicy?.stage !== 3) return c.json({ ok: false, error: "settings_unavailable" }, 404);
+    if (!search) return c.json({ ok: false, error: "settings_unavailable" }, 404);
     const current = search.status();
     if (!current.provider) return c.json({ ok: false, error: "search_not_configured" }, 400);
     try {
@@ -125,19 +123,15 @@ export function registerSettings(app: WebApp, services: Pick<RouteServices,
       return c.json({ ok: false, error: code }, 502);
     }
   });
-  for (const route of ["/api/operator-settings", "/api/operator/settings"]) app.patch(route, bodyLimit({ maxSize: 4096 }), async (c) => {
+  app.patch("/api/operator-settings", bodyLimit({ maxSize: 4096 }), async (c) => {
     const input: unknown = await c.req.json().catch(() => null);
     if (config.operatorConnections?.applying) return c.json({ ok: false, error: "settings_busy" }, 503);
-    if (input && typeof input === "object" && "trustProfile" in input && input.trustProfile === "strict" &&
-        config.host.config.modelSlots.some((slot) => slot.standardCatalog)) {
-      return c.json({ ok: false, error: "strict_verified_model_required" }, 409);
-    }
-    const previousProfile = config.operatorSettings!.get().active.trustProfile;
+    const previousRoot = config.operatorSettings!.get().active.vaultRoot;
     try {
       if (!config.operatorSettings!.update(input, config.hotApplyModelSettings, config.hotApplyWorkspace, config.hotApplyBudget)) {
         return c.json({ ok: false, error: "invalid_settings" }, 400);
       }
-      if (config.operatorSettings!.get().active.trustProfile !== previousProfile) config.cognitive?.quoteCheck.clear();
+      if (config.operatorSettings!.get().active.vaultRoot !== previousRoot) config.cognitive?.quoteCheck.clear();
     } catch (error) {
       const code = error instanceof Error ? error.message : "";
       if (["invalid_workspace", "invalid_workspace_root", "invalid_vault_root", "vault_managed_workspace_overlap",
@@ -172,12 +166,12 @@ export function registerSettings(app: WebApp, services: Pick<RouteServices,
       const grants = listDestinationDisclosureGrants(db, key)
         .filter((grant) => grant.source_type === "vault_read" && grant.source_id.startsWith(prefix));
       return { target, sourceType: "vault_read", sourceId, grants, contentDigest, automatic, forbidden,
-        confirmation: sha256Hex(JSON.stringify([sourceId, item.policyRevision, item.trustProfile, automatic, forbidden])),
+        confirmation: sha256Hex(JSON.stringify([sourceId, item.policyRevision, automatic, forbidden])),
         granted: automatic || (!forbidden && Boolean(vaultGrantId(db, key))) };
     }
     if (selection.purpose !== "conversation" || selection.slotName !== "router" || relPath.startsWith(VAULT_TOOL_PREFIX)) return null;
     const root = config.host.config.workspaceReadRoot;
-    if (config.host.config.egressPolicy?.stage !== 3 || !root || !target ||
+    if (!root || !target ||
         !hasActiveScopeAccess(config.host.govDb, target.scopeId, principalId)) return null;
     const readGrant = checkSourceReadAuthorized(config.host.govDb, { ...target, sourceType: "workspace", resourceId: "workspace",
       operation: "read", path: relPath });
@@ -255,7 +249,7 @@ export function registerSettings(app: WebApp, services: Pick<RouteServices,
   app.put("/api/operator-settings/connections", bodyLimit({ maxSize: 8192 }), async (c) => {
     if (!config.operatorConnections) return c.json({ ok: false, error: "settings_unavailable" }, 404);
     const input: unknown = await c.req.json().catch(() => null);
-    const error = await config.operatorConnections.save(input, config.operatorSettings?.get().active.trustProfile);
+    const error = await config.operatorConnections.save(input);
     if (error) return c.json({ ok: false, error }, error === "settings_busy" ? 409 : 400);
     config.cognitive?.kick();
     return c.json(operatorSettingsResponse());
@@ -298,9 +292,11 @@ export function registerSettings(app: WebApp, services: Pick<RouteServices,
     const active = config.operatorConnections?.active;
     const entry = kind === "gmail" ? active?.gmail : kind === "github" ? active?.github : undefined;
     if (!entry || !active?.model) return null;
-    const { provider, modelId, baseUrl } = active.model;
+    const destination = activeRouterDestination(principalId);
+    if (!destination || destination.provider !== active.model.provider || destination.modelId !== active.model.modelId ||
+        destination.baseUrl !== active.model.baseUrl.replace(/\/+$/, "")) return null;
     return {
-      principalId, scopeId: "scope:default", provider, modelId, baseUrl,
+      ...destination,
       sourceType: "mailbox" in entry ? "imap" as const : "github_mcp" as const,
       sourceId: `operator-connection:${entry.connectionId}`,
     };
@@ -325,9 +321,10 @@ export function registerSettings(app: WebApp, services: Pick<RouteServices,
   app.put("/api/operator-settings/disclosure/:kind", bodyLimit({ maxSize: 2048 }), async (c) => {
     const principalId = c.get("authSession").principalId;
     const kind = c.req.param("kind");
+    const input = await c.req.json<{ authorized?: boolean; confirmation?: string }>().catch(() => null);
+    if (config.operatorConnections?.applying) return c.json({ ok: false, error: "settings_busy" }, 503);
     const target = disclosureTarget(principalId, kind);
     if (!target) return c.json({ ok: false, code: "disclosure_unavailable" }, 409);
-    const input = await c.req.json<{ authorized?: boolean; confirmation?: string }>().catch(() => null);
     if (!input || typeof input.authorized !== "boolean" || input.confirmation !== sha256Hex(JSON.stringify(target))) {
       return c.json({ ok: false, code: "disclosure_confirmation_required" }, 400);
     }

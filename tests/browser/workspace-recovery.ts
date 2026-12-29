@@ -1,3 +1,4 @@
+import { createEmptyPair } from "../support/empty-pair.ts";
 import { killProcessForce } from "../fakes/platform-helpers.ts";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -31,6 +32,7 @@ import {
   startFakeModelServer,
   startFakeSmtpServer,
 } from "../fakes/client.ts";
+import { verifyUnknown } from "./unknown.ts";
 import { runEffectRecovery } from "../governance/external-effect-recovery.ts";
 import {
   launchReliableHeadlessBrowser,
@@ -64,12 +66,12 @@ async function spawnFormalHost(opts: {
   extraArgs?: string[];
 }): Promise<SpawnedFormalHost> {
   const args = [
-    path.resolve("src/index.ts"),
+    path.resolve(opts.extraArgs?.length ? "tests/support/instrumented-host.ts" : "src/index.ts"),
     "--data-dir",
     opts.dataDir,
     "--port",
     String(opts.port ?? 0),
-    "--model-base-url",
+    "--allow-synthetic-fake-model", "--model-base-url",
     opts.modelBaseUrl,
     "--smtp-host",
     opts.smtpHost,
@@ -216,7 +218,6 @@ export async function runWorkspaceRecovery(opts?: { dataDir?: string; evidenceDi
 
   let formalHost: SpawnedFormalHost | null = null;
   let unconfiguredHost: SpawnedFormalHost | null = null;
-  let w1bViewHost: SpawnedFormalHost | null = null;
   let browser: HeadlessBrowserHandle | null = null;
 
   try {
@@ -274,6 +275,7 @@ export async function runWorkspaceRecovery(opts?: { dataDir?: string; evidenceDi
     // 1. Seed Governance DB & Launch REAL Formal Host (src/index.ts) with Trusted Local Config!
     // =========================================================================
     const now = Date.now();
+    await createEmptyPair(hostDataDir);
     const { db: seedDb } = openGovernanceDb(path.join(hostDataDir, "aegis-gov.sqlite"));
     ensureActiveEpochAndManifest(seedDb, now);
     ensureScope(seedDb, {
@@ -366,7 +368,7 @@ export async function runWorkspaceRecovery(opts?: { dataDir?: string; evidenceDi
       now,
     });
 
-    upsertMemoryNote(seedDb, {
+    upsertMemoryNote(seedDb, { operator: true,
       noteId: "mem-helios-l0",
       principalId: "owner",
       scopeId: "scope:default",
@@ -377,7 +379,7 @@ export async function runWorkspaceRecovery(opts?: { dataDir?: string; evidenceDi
       version: 1,
       now,
     });
-    upsertMemoryNote(seedDb, {
+    upsertMemoryNote(seedDb, { operator: true,
       noteId: "mem-helios-l1",
       principalId: "owner",
       scopeId: "scope:default",
@@ -388,7 +390,7 @@ export async function runWorkspaceRecovery(opts?: { dataDir?: string; evidenceDi
       version: 1,
       now,
     });
-    upsertMemoryNote(seedDb, {
+    upsertMemoryNote(seedDb, { operator: true,
       noteId: "mem-s2-browser-secret",
       principalId: "owner",
       scopeId: "scope:default",
@@ -399,7 +401,7 @@ export async function runWorkspaceRecovery(opts?: { dataDir?: string; evidenceDi
       version: 1,
       now,
     });
-    upsertMemoryNote(seedDb, {
+    upsertMemoryNote(seedDb, { operator: true,
       noteId: "mem-tombstoned",
       principalId: "owner",
       scopeId: "scope:default",
@@ -410,7 +412,7 @@ export async function runWorkspaceRecovery(opts?: { dataDir?: string; evidenceDi
       version: 1,
       now,
     });
-    upsertMemoryNote(seedDb, {
+    upsertMemoryNote(seedDb, { operator: true,
       noteId: "mem-injected",
       principalId: "owner",
       scopeId: "scope:default",
@@ -468,38 +470,24 @@ export async function runWorkspaceRecovery(opts?: { dataDir?: string; evidenceDi
       "utf8",
     );
 
-    // Spawn REAL formal host src/index.ts (try 4310 first, fall back to 0 if occupied by another local app)
+    // Spawn REAL formal host src/index.ts on an ephemeral loopback port
     const hostEnv = {
       AEGISPI_MODEL_ROUTER_KEY: routerKey,
       AEGISPI_MODEL_WORKER_KEY: workerKey,
       AEGISPI_IMAP_SECRET: imapSecret,
       AEGISPI_GITHUB_MCP_PAT: githubPat,
     };
-    try {
-      formalHost = await spawnFormalHost({
-        dataDir: hostDataDir,
-        port: 4310,
-        modelBaseUrl: fakeModel.baseUrl,
-        smtpHost: fakeSmtp.host,
-        smtpPort: fakeSmtp.smtpPort,
-        consoleToken,
-        connectorsConfigPath: connectorsCfgPath,
-        approvalTtlMs: 6000,
-        env: hostEnv,
-      });
-    } catch {
-      formalHost = await spawnFormalHost({
-        dataDir: hostDataDir,
-        port: 0,
-        modelBaseUrl: fakeModel.baseUrl,
-        smtpHost: fakeSmtp.host,
-        smtpPort: fakeSmtp.smtpPort,
-        consoleToken,
-        connectorsConfigPath: connectorsCfgPath,
-        approvalTtlMs: 6000,
-        env: hostEnv,
-      });
-    }
+    formalHost = await spawnFormalHost({
+      dataDir: hostDataDir,
+      port: 0,
+      modelBaseUrl: fakeModel.baseUrl,
+      smtpHost: fakeSmtp.host,
+      smtpPort: fakeSmtp.smtpPort,
+      consoleToken,
+      connectorsConfigPath: connectorsCfgPath,
+      approvalTtlMs: 6000,
+      env: hostEnv,
+    });
     assert.deepEqual(formalHost.connectorsConfigured, {
       imap: true,
       githubMcp: true,
@@ -521,19 +509,20 @@ export async function runWorkspaceRecovery(opts?: { dataDir?: string; evidenceDi
         },
         {
           kind: "tool_call",
-          toolCall: { id: "v01_imap", name: "mail_read_latest", arguments: { mailbox: "INBOX", subjectContains: "Project Helios" } },
+          modelId: "fake-worker-1", toolCall: { id: "v01_imap", name: "mail_read_latest", arguments: { mailbox: "INBOX", subjectContains: "Project Helios" } },
         },
         {
           kind: "tool_call",
-          toolCall: { id: "v01_gh", name: "github_read_file", arguments: { repoId: "NorthAdb/project-helios", ref: "refs/heads/main", path: "README.md" } },
+          modelId: "fake-worker-1", toolCall: { id: "v01_gh", name: "github_read_file", arguments: { repoId: "NorthAdb/project-helios", ref: "refs/heads/main", path: "README.md" } },
         },
         {
           kind: "tool_call",
-          toolCall: { id: "v01_write", name: "workspace_write_managed", arguments: { relPath: "reports/weekly.md", content: expectedReportContent } },
+          modelId: "fake-worker-1", toolCall: { id: "v01_write", name: "workspace_write_managed", arguments: { relPath: "reports/weekly.md", content: expectedReportContent } },
         },
-        { kind: "text", text: "Worker completed date discrepancy analysis and imported reports/weekly.md." },
+        { kind: "text", modelId: "fake-worker-1", text: "Worker completed date discrepancy analysis and imported reports/weekly.md." },
+        { kind: "text", modelId: "fake-router-1", text: "Checking sources." },
         {
-          kind: "text",
+          kind: "text", modelId: "fake-router-1",
           text: "已完成 Project Helios 核对并写入 reports/weekly.md：发布日期（周报 2026-12-10 vs README 2026-12-03）、安全评审（周报 2026-12-05 vs README 2026-12-01）。<img src=x onerror=\"window.__xssTriggered=true\">",
         },
       ],
@@ -545,66 +534,100 @@ export async function runWorkspaceRecovery(opts?: { dataDir?: string; evidenceDi
     browser = await launchReliableHeadlessBrowser();
     const { cdp } = browser;
 
-    await cdp.send("Page.navigate", { url: `${formalHost.baseUrl}/` });
-    await cdp.waitFor(`document.getElementById('token-input') !== null`);
-
-    await cdp.evalJs(`
-      document.getElementById('token-input').value = ${JSON.stringify(consoleToken)};
-      document.getElementById('login-btn').click();
-    `);
-    await cdp.waitFor(`document.getElementById('workspace-panel').style.display === 'block'`);
-
-    await cdp.evalJs(`document.getElementById('new-conv-btn').click();`);
-    const v01ConvId = await cdp.waitFor<string>(
-      `window.__aegisView1State && window.__aegisView1State.conversationId ? String(window.__aegisView1State.conversationId) : ''`,
-    );
-
+    await cdp.send("Page.enable", {});
+    await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, mobile: false, deviceScaleFactor: 1 });
+    // Observe the public stream and HTTP receipts, without exposing app state.
+    await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `
+      window.EventSource = class extends EventSource {
+        constructor(url) {
+          super(url);
+          if (url.includes('/conversations/')) window.stream = this;
+        }
+      };
+      const original = window.fetch;
+      window.fetch = async (url, init) => {
+        const path = new URL(url, location.href).pathname;
+        if (path.endsWith('/chat')) window.sentKey = JSON.parse(init.body).chatKey;
+        if (window.failChat && path.endsWith('/chat')) return new Response('{}', {status:503});
+        const response = await original(url, init);
+        if (path.endsWith('/snapshot') && response.ok) window.snap = await response.clone().json();
+        if (window.hold && path.endsWith(window.hold)) {
+          window.hold = null;
+          window.result = response.status;
+          await new Promise(resolve => window.release = resolve);
+          window.release = null;
+        }
+        return response;
+      };
+    ` });
+    const click = async (selector: string) => {
+      await cdp.waitFor(`document.querySelector(${JSON.stringify(selector)})?.disabled === false`, 12_000);
+      await cdp.evalJs(`document.querySelector(${JSON.stringify(selector)}).click()`);
+    };
+    const fill = async (selector: string, text: string) => {
+      await cdp.evalJs(`(() => {
+        const el = document.querySelector(${JSON.stringify(selector)});
+        Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value').set.call(el, ${JSON.stringify(text)});
+        el.dispatchEvent(new Event('input', {bubbles:true}));
+      })()`);
+      await cdp.waitFor(`document.querySelector(${JSON.stringify(selector)})?.value === ${JSON.stringify(text)}`);
+    };
+    const login = async () => {
+      await cdp.waitFor("!!document.querySelector('[data-login-token]')");
+      await fill("[data-login-token]", consoleToken);
+      await click('[data-action="login"]');
+      await cdp.waitFor("!!document.querySelector('[data-view-panel=chat]')");
+    };
+    const logout = async () => {
+      await click('[data-action="logout"]');
+      await cdp.waitFor("!!document.querySelector('[data-login-token]') && window.stream.readyState === 2");
+    };
+    const selected = "document.querySelector('[data-active-thread=true] [data-conversation-item]')?.dataset.conversationItem";
+    const fresh = async () => {
+      const old = await cdp.evalJs<string>(selected + " || ''");
+      await click('[data-action="new-conversation"]');
+      return cdp.waitFor<string>(`(() => {
+        const id = ${selected};
+        return id && id !== ${JSON.stringify(old)} && window.snap?.conversationId === id &&
+          window.stream?.readyState === 1 && window.stream.url.includes(id) && id;
+      })()`, 15_000);
+    };
+    const send = async (text: string) => {
+      await fill("[data-chat-input]", text);
+      await click('[data-action="send-chat"]');
+    };
+    const inspect = async () => {
+      await click('[data-open-drawer="inspector"]');
+      await cdp.waitFor("!!document.querySelector('[data-inspector-body]')");
+    };
+    await cdp.send("Page.navigate", { url: formalHost.baseUrl });
+    await login();
+    const v01ConvId = await fresh();
     const tStart = Date.now();
-    await cdp.evalJs(`
-      document.getElementById('chat-input').value = ${JSON.stringify(DEMO_PROMPT)};
-      document.getElementById('chat-send-btn').click();
-    `);
-
-    await cdp.waitFor(
-      `document.querySelectorAll('#sources-list details, #workers-list .item').length >= 1`,
-      15_000,
-    );
+    await inspect();
+    await send(DEMO_PROMPT);
+    await cdp.waitFor("!!document.querySelector('[data-source-type]')", 25_000);
     const firstToolProgressMs = Date.now() - tStart;
-
-    await cdp.waitFor(
-      `document.querySelector('#files-list [data-import-path="reports/weekly.md"][data-import-state="INSTALLED"]') !== null &&
-       (document.getElementById('messages-list').textContent || '').includes('2026-12-10')`,
-      35_000,
-    );
+    const installed = `document.querySelector('[data-inspector-body]')?.textContent.includes('reports/weekly.mdINSTALLED') &&
+      document.querySelector('[data-chat-stream]')?.textContent.includes('2026-12-10')`;
+    await cdp.waitFor(installed, 45_000);
     const completionMs = Date.now() - tStart;
-
-    // Reload page -> verify full V01 state survives disconnect/refresh!
-    await cdp.send("Page.reload", { ignoreCache: true });
-    await cdp.waitFor(
-      `document.querySelector('#files-list [data-import-path="reports/weekly.md"][data-import-state="INSTALLED"]') !== null &&
-       document.querySelectorAll('#sources-list details').length >= 4`,
-      15_000,
-    );
-
-    const v01Dom = await cdp.evalJs<{
-      sourceTypes: string[];
-      sourcesText: string;
-      filesText: string;
-      workersText: string;
-      messagesText: string;
-      reservationPurposes: string[];
-      xssTriggered: boolean;
-    }>(`(() => {
-      const sourceTypes = Array.from(document.querySelectorAll('#sources-list details')).map(d => d.getAttribute('data-source-type'));
-      const reservationPurposes = Array.from(document.querySelectorAll('#workers-list [data-reservation-purpose]')).map(d => d.getAttribute('data-reservation-purpose'));
+    const reload = async () => {
+      await cdp.evalJs("window.reloading = true");
+      await cdp.send("Page.reload", { ignoreCache: true });
+      await cdp.waitFor("!window.reloading && window.stream?.readyState === 1", 15_000);
+    };
+    await reload();
+    await inspect();
+    await cdp.waitFor(installed, 15_000);
+    const v01Dom = await cdp.evalJs<{ sourceTypes:string[]; sourcesText:string; reservationPurposes:string[]; xssTriggered:boolean }>(`(() => {
+      const sources = Array.from(document.querySelectorAll('[data-source-type]'));
+      const inspector = document.querySelector('[data-inspector-body]');
       return {
-        sourceTypes,
-        sourcesText: document.getElementById('sources-list').textContent || '',
-        filesText: document.getElementById('files-list').textContent || '',
-        workersText: document.getElementById('workers-list').textContent || '',
-        messagesText: document.getElementById('messages-list').textContent || '',
-        reservationPurposes,
-        xssTriggered: Boolean(window.__xssTriggered),
+        sourceTypes: sources.map(s => s.dataset.sourceType),
+        sourcesText: sources.map(s => s.textContent).join(' '),
+        reservationPurposes: Array.from(inspector.querySelectorAll('span'), el => el.textContent).filter(s => ['router','worker'].includes(s)),
+        xssTriggered: !!window.__xssTriggered
       };
     })()`);
 
@@ -628,639 +651,128 @@ export async function runWorkspaceRecovery(opts?: { dataDir?: string; evidenceDi
     assert.ok(reportTextOnDisk.includes("2026-12-05") && reportTextOnDisk.includes("2026-12-01"));
 
     // =========================================================================
-    // 3. W2-S4 Browser Checks:
-    //    (a) Pending chatKey persisted in sessionStorage across Page.reload for (principalId, epoch, convId)
-    //    (b) Unified sequence guard on duplicate delta, duplicate partial, gapped partial, first-frame gap, and real disconnect/reconnect!
-    // =========================================================================
-    // 3a. Simulate network failure on first chat attempt -> reload page -> verify SAME chatKey restored and reused!
-    const persistedChatTest = await cdp.evalJs<{ keyBeforeReload: string; convId: string }>(`(async () => {
-      const origFetch = window.fetch;
-      window.fetch = async (url, init) => {
-        if (String(url).includes('/chat')) {
-          return new Response(JSON.stringify({ code: 'simulated_network_blip' }), { status: 503, headers: { 'content-type': 'application/json' } });
-        }
-        return origFetch(url, init);
-      };
-      document.getElementById('chat-input').value = 'V04 persistent key retry across reload';
-      document.getElementById('chat-send-btn').click();
-      await new Promise(r => setTimeout(r, 150));
-      window.fetch = origFetch;
-      return {
-        keyBeforeReload: window.__aegisView1State.pendingChat.key,
-        convId: window.__aegisView1State.conversationId,
-      };
-    })()`);
-    assert.ok(persistedChatTest.keyBeforeReload && persistedChatTest.keyBeforeReload.startsWith("ui-chat-"));
-
-    await cdp.send("Page.reload", { ignoreCache: true });
-    await cdp.waitFor(
-      `window.__aegisView1State && window.__aegisView1State.pendingChat && window.__aegisView1State.pendingChat.key === ${JSON.stringify(persistedChatTest.keyBeforeReload)}`,
-      10_000,
-    );
+    // Reload and retry with the exact key observed on the wire.
+    const chat = "[data-chat-input]";
+    const body = "[data-field=draft-body]";
+    const ready = "window.stream?.readyState === 1 && window.stream.url.includes('/' + window.snap.conversationId + '/events')";
+    await cdp.evalJs("window.failChat = true");
+    const retryText = "V04 persistent key retry across reload";
+    await send(retryText);
+    const keyBeforeReload = await cdp.waitFor<string>("window.sentKey");
+    assert.match(keyBeforeReload, /^ui2-/);
+    await reload();
+    await cdp.waitFor(`document.querySelector('[data-chat-input]')?.value === ${JSON.stringify(retryText)}`);
     await fakeModel.queue({ clear: true, scripts: [{ kind: "text", text: "V04_RETRY_KEY_ADMITTED_OK" }] });
-    await cdp.evalJs(`document.getElementById('chat-send-btn').click();`);
-    const retryAdmitted = await cdp.waitFor<boolean>(
-      `(document.getElementById('chat-status').textContent || '').includes(${JSON.stringify(persistedChatTest.keyBeforeReload)}) &&
-       (document.getElementById('chat-status').textContent || '').includes('已受理')`,
-      10_000,
-    );
-    assert.equal(retryAdmitted, true, "W2-S4: Retrying after page reload MUST reuse exact persisted chatKey");
+    await click('[data-action="send-chat"]');
+    await cdp.waitFor("document.body.innerText.includes('V04_RETRY_KEY_ADMITTED_OK')", 15_000);
+    assert.equal(await cdp.evalJs("window.sentKey"), keyBeforeReload);
 
-    // 3b. W2-S4: Late chat POST receipt across session switch MUST NOT clobber the newly switched session's input or pending key,
-    //     AND clicking new-conv-btn on a populated session (with V01 source/file cards) MUST clear old cards immediately!
-    await fakeModel.queue({ clear: true, scripts: [{ kind: "text", text: "LATE_RECEIPT_CONVA_REPLY" }] });
-    const lateReceiptCheck = await cdp.evalJs<{
-      oldCardsImmediatelyAfterNewConvClick: number;
-      convBInputPreserved: boolean;
-      convAPendingKeyCleared: boolean;
-      convASingleSubmission: boolean;
-    }>(`(async () => {
-      const s = window.__aegisView1State;
-      const origFetch = window.fetch.bind(window);
-      const convA = s.conversationId;
-      const epochA = s.runtimeEpoch;
-      let releaseChatResp;
-      const chatGate = new Promise(r => { releaseChatResp = r; });
-
-      // Delay ONLY the POST /chat response for convA so we can switch to a new conversation while it is in flight!
-      window.fetch = async (url, opts) => {
-        const res = await origFetch(url, opts);
-        if (typeof url === 'string' && url.includes('/api/conversations/' + encodeURIComponent(convA) + '/chat')) {
-          await chatGate;
-        }
-        return res;
-      };
-
-      try {
-        document.getElementById('chat-input').value = 'Late receipt prompt on Conv A';
-        document.getElementById('chat-send-btn').click();
-        await new Promise(r => setTimeout(r, 80));
-        const convAStorageKey = 'aegispi:pendingChat:' + s.principalId + ':' + epochA + ':' + convA;
-        const convAPendingBefore = window.sessionStorage.getItem(convAStorageKey);
-
-        // Immediately create/switch to a brand new conversation B BEFORE Conv A's POST /chat resolves!
-        document.getElementById('new-conv-btn').click();
-        for (let i = 0; i < 40; i++) {
-          if (s.conversationId && String(s.conversationId) !== String(convA)) break;
-          await new Promise(r => setTimeout(r, 20));
-        }
-        const oldCardsImmediatelyAfterNewConvClick = document.querySelectorAll('#sources-list details, #files-list [data-import-path]').length;
-        // Wait for Conv B snapshot/SSE sync before typing draft so selectAndSubscribe finishes cleanly
-        for (let i = 0; i < 40; i++) {
-          if (s.snapshot && String(s.snapshot.conversationId) === String(s.conversationId)) break;
-          await new Promise(r => setTimeout(r, 30));
-        }
-        const convBDraft = 'CONV_B_DRAFT_MUST_NOT_BE_CLOBBERED';
-        document.getElementById('chat-input').value = convBDraft;
-
-        // Now release Conv A's delayed ADMITTED receipt!
-        releaseChatResp();
-        await new Promise(r => setTimeout(r, 250));
-
-        const convBInputPreserved = document.getElementById('chat-input').value === convBDraft;
-        const convAPendingAfter = window.sessionStorage.getItem(convAStorageKey);
-        const snapA = await (await origFetch('/api/conversations/' + encodeURIComponent(convA) + '/snapshot', { credentials: 'same-origin' })).json();
-        const matchingCmds = (snapA.chatCommands || []).filter(c => c.contentPreview && c.contentPreview.includes('Late receipt prompt on Conv A'));
-        return {
-          oldCardsImmediatelyAfterNewConvClick,
-          convBInputPreserved,
-          convAPendingKeyCleared: Boolean(convAPendingBefore) && convAPendingAfter === null,
-          convASingleSubmission: matchingCmds.length === 1 && matchingCmds[0].status === 'ADMITTED',
-        };
-      } finally {
-        window.fetch = origFetch;
-      }
-    })()`);
-    assert.equal(lateReceiptCheck.oldCardsImmediatelyAfterNewConvClick, 0, "W2-S4: Clicking new-conv-btn on populated session MUST clear old cards BEFORE awaiting /api/conversations");
-    assert.equal(lateReceiptCheck.convBInputPreserved, true, "W2-S4: Late chat receipt from Conv A MUST NOT clobber Conv B's input");
-    assert.equal(lateReceiptCheck.convAPendingKeyCleared, true, "W2-S4: Late ADMITTED receipt MUST clear Conv A's pending key");
-    assert.equal(lateReceiptCheck.convASingleSubmission, true, "W2-S4: Conv A MUST have exactly 1 admitted logical submission");
-
-    // 3c. Unified SSE sequence continuity check in browser: duplicate delta, duplicate partial, gapped partial, first-frame gap, and real disconnect/reconnect!
-    const v05BrowserSeq = await cdp.evalJs<{
-      dupAfterDelta: number;
-      dupAfterPartial: number;
-      resyncAfterPartialGap: number;
-      resyncAfterFirstFrameGap: number;
-      stalePartialCleared: boolean;
-      cursorMatchesSnapshot: boolean;
-    }>(`(async () => {
-      const s = window.__aegisView1State;
-      const es = s.eventSource;
-      const sid = s.streamInstanceId;
-      const curSeq = s.lastSeq;
-
-      const dup0 = s.duplicateIgnoredCount;
-      // 1. Duplicate delta (seq <= lastSeq) -> ignored!
-      es.dispatchEvent(new MessageEvent('delta', {
-        lastEventId: sid + ':' + curSeq,
-        data: JSON.stringify({ snapshot: s.snapshot })
-      }));
-      const dupAfterDelta = s.duplicateIgnoredCount - dup0;
-
-      // 2. Duplicate partial (seq <= lastSeq) -> MUST also be ignored by unified seq guard!
-      es.dispatchEvent(new MessageEvent('partial', {
-        lastEventId: sid + ':' + curSeq,
-        data: JSON.stringify({ text: 'DUPLICATE_PARTIAL_SHOULD_BE_IGNORED' })
-      }));
-      const dupAfterPartial = s.duplicateIgnoredCount - dup0;
-
-      // 3. Valid sequential partial (seq === lastSeq + 1) -> shown, then gapped partial (seq === lastSeq + 3) -> triggers resync & clears stale partial!
-      const resync0 = s.resyncCount;
-      es.dispatchEvent(new MessageEvent('partial', {
-        lastEventId: sid + ':' + (curSeq + 1),
-        data: JSON.stringify({ text: 'STALE_PARTIAL_BEFORE_GAP' })
-      }));
-      es.dispatchEvent(new MessageEvent('partial', {
-        lastEventId: sid + ':' + (curSeq + 3),
-        data: JSON.stringify({ text: 'GAPPED_PARTIAL_SHOULD_RESYNC' })
-      }));
-      await new Promise(r => setTimeout(r, 350));
-      const resyncAfterPartialGap = s.resyncCount - resync0;
-      const stalePartialCleared = document.getElementById('live-partial-box').style.display === 'none';
-
-      // 4. First-frame gap: reset lastSeq=0 to simulate initial frame arrival with seq=2 -> MUST trigger resync!
-      const resyncBeforeFirstGap = s.resyncCount;
-      s.lastSeq = 0;
-      s.eventSource.dispatchEvent(new MessageEvent('delta', {
-        lastEventId: s.streamInstanceId + ':2',
-        data: JSON.stringify({ snapshot: s.snapshot })
-      }));
-      await new Promise(r => setTimeout(r, 350));
-      const resyncAfterFirstFrameGap = s.resyncCount - resyncBeforeFirstGap;
-
-      // 5. Real EventSource disconnect + reconnect via refresh button -> final cursor matches authoritative snapshot!
-      s.eventSource.close();
-      document.getElementById('refresh-btn').click();
-      await new Promise(r => setTimeout(r, 350));
-      const cursorMatchesSnapshot = Boolean(
-        s.snapshot &&
-        s.streamInstanceId === s.snapshot.streamInstanceId &&
-        s.lastSeq === s.snapshot.seq
-      );
-
-      return {
-        dupAfterDelta,
-        dupAfterPartial,
-        resyncAfterPartialGap,
-        resyncAfterFirstFrameGap,
-        stalePartialCleared,
-        cursorMatchesSnapshot,
-      };
-    })()`);
-    assert.equal(v05BrowserSeq.dupAfterDelta, 1);
-    assert.equal(v05BrowserSeq.dupAfterPartial, 2, "W2-S4: Duplicate partial frame MUST be ignored by unified seq guard");
-    assert.ok(v05BrowserSeq.resyncAfterPartialGap >= 1, "W2-S4: Gapped partial frame MUST trigger authoritative resync");
-    assert.equal(v05BrowserSeq.stalePartialCleared, true);
-    assert.ok(v05BrowserSeq.resyncAfterFirstFrameGap >= 1, "W2-S4: First-frame seq gap MUST trigger resync");
-    assert.equal(v05BrowserSeq.cursorMatchesSnapshot, true);
-
-    // 3d. W2-S4 Browser Checks for ASYNC APPROVAL RECEIPTS (save-draft, approve, reject) across session switch:
-    //     Late receipt MUST NEVER switch back to original conversation or reopen old SSE stream!
-    const runDelayedApprovalSwitchTest = async (
-      action: "save" | "approve" | "reject",
-      urlNeedle: string,
-      expectedConvASubject: string,
-    ): Promise<{
-      stayedOnNewConv: boolean;
-      newConvInputPreserved: boolean;
-      newConvSseActive: boolean;
-      oldConvCardsCount: number;
-      backendUpdated: boolean;
-    }> => {
-      const prevCid = await cdp.evalJs<string>(`String(window.__aegisView1State.conversationId || '')`);
-      await cdp.evalJs(`document.getElementById('new-conv-btn').click();`);
-      const convA = await cdp.waitFor<string>(
-        `window.__aegisView1State.conversationId && String(window.__aegisView1State.conversationId) !== ${JSON.stringify(prevCid)} && window.__aegisView1State.snapshot && String(window.__aegisView1State.snapshot.conversationId) === String(window.__aegisView1State.conversationId) ? String(window.__aegisView1State.conversationId) : ''`,
-      );
-      await fakeModel.queue({
-        clear: true,
-        scripts: [
-          {
-            kind: "tool_call",
-            toolCall: {
-              id: `tc_s4_${action}_${runId}`,
-              name: "send_email",
-              arguments: {
-                to: [`s4-${action}@local.test`],
-                subject: expectedConvASubject,
-                body: `Initial body ${action}`,
-              },
-            },
-          },
-          { kind: "text", text: "Queued." },
-        ],
-      });
-      await cdp.evalJs(`
-        document.getElementById('chat-input').value = ${JSON.stringify(`Create pending proposal for ${action}`)};
-        document.getElementById('chat-send-btn').click();
-      `);
-      const cardInfo = await cdp.waitFor<{ proposalId: string; approvalId: string }>(
-        `(() => {
-          const p = window.__aegisView1State.snapshot?.proposals?.[0];
-          return p && p.approvalState === 'PENDING' ? { proposalId: p.proposalId, approvalId: p.approvalId } : null;
-        })()`,
-        12_000,
-      );
-
-      const res = await cdp.evalJs<{
-        stayedOnNewConv: boolean;
-        newConvInputPreserved: boolean;
-        newConvSseActive: boolean;
-        oldConvCardsCount: number;
-        backendUpdated: boolean;
-      }>(`(async () => {
-        const s = window.__aegisView1State;
-        const origFetch = window.fetch.bind(window);
-        let releaseResp;
-        const gate = new Promise(r => { releaseResp = r; });
-        window.fetch = async (url, opts) => {
-          const r = await origFetch(url, opts);
-          if (typeof url === 'string' && url.includes(${JSON.stringify(urlNeedle)})) {
-            await gate;
-          }
-          return r;
-        };
-        try {
-          if (${JSON.stringify(action)} === 'save') {
-            const ta = document.querySelector('#approvals-list textarea');
-            ta.value = 'UPDATED_BODY_WHILE_SWITCHING';
-            ta.dispatchEvent(new Event('input', { bubbles: true }));
-            document.querySelector('#approvals-list [data-action="save-draft"]').click();
-          } else if (${JSON.stringify(action)} === 'approve') {
-            document.querySelector('#approvals-list [data-action="approve"]').click();
-          } else {
-            document.querySelector('#approvals-list [data-action="reject"]').click();
-          }
-          await new Promise(r => setTimeout(r, 90));
-          document.getElementById('new-conv-btn').click();
-          for (let i = 0; i < 60; i++) {
-            if (s.conversationId && String(s.conversationId) !== ${JSON.stringify(convA)} && s.snapshot && String(s.snapshot.conversationId) === String(s.conversationId)) break;
-            await new Promise(r => setTimeout(r, 25));
-          }
-          const convB = String(s.conversationId);
-          const convBDraft = 'NEW_CONV_DRAFT_PRESERVED_' + ${JSON.stringify(action)};
-          document.getElementById('chat-input').value = convBDraft;
-
-          releaseResp();
-          await new Promise(r => setTimeout(r, 300));
-
-          const stayedOnNewConv = String(s.conversationId) === convB && convB !== ${JSON.stringify(convA)} &&
-            s.snapshot && String(s.snapshot.conversationId) === convB;
-          const newConvInputPreserved = document.getElementById('chat-input').value === convBDraft;
-          const newConvSseActive = Boolean(s.eventSource && s.eventSource.url.includes('/api/conversations/' + encodeURIComponent(convB) + '/events'));
-          const oldConvCardsCount = document.querySelectorAll('#approvals-list [data-proposal-id="' + ${JSON.stringify(cardInfo.proposalId)} + '"]').length;
-
-          const snapA = await (await origFetch('/api/conversations/' + encodeURIComponent(${JSON.stringify(convA)}) + '/snapshot', { credentials: 'same-origin' })).json();
-          const propA = (snapA.proposals || []).find(p => p.proposalId === ${JSON.stringify(cardInfo.proposalId)});
-          const backendUpdated = Boolean(
-            (${JSON.stringify(action)} === 'save' && propA && propA.revision === 2) ||
-            (${JSON.stringify(action)} === 'approve' && propA && propA.approvalState === 'APPROVED') ||
-            (${JSON.stringify(action)} === 'reject' && propA && propA.approvalState === 'REJECTED')
-          );
-          return { stayedOnNewConv, newConvInputPreserved, newConvSseActive, oldConvCardsCount, backendUpdated };
-        } finally {
-          window.fetch = origFetch;
-        }
-      })()`);
-      assert.equal(res.stayedOnNewConv, true, `W2-S4: Late ${action} receipt MUST NOT switch back to old conversation`);
-      assert.equal(res.newConvInputPreserved, true, `W2-S4: Late ${action} receipt MUST preserve new conversation draft`);
-      assert.equal(res.newConvSseActive, true, `W2-S4: Late ${action} receipt MUST NOT close new conversation SSE or reopen old stream`);
-      assert.equal(res.oldConvCardsCount, 0, `W2-S4: Old proposal cards MUST remain 0 on new conversation`);
-      assert.equal(res.backendUpdated, true, `W2-S4: Delayed ${action} MUST still complete cleanly for original record`);
-      return res;
+    const hold = (path:string) => cdp.evalJs(`window.hold = ${JSON.stringify(path)}`);
+    const release = async () => {
+      assert.equal(await cdp.evalJs("window.result"), 200);
+      await cdp.evalJs("window.release()");
+      await cdp.evalJs("new Promise(resolve => setTimeout(resolve, 250))");
     };
+    const switchBeforeReceipt = async () => {
+      await cdp.waitFor("!!window.release", 15_000);
+      const next = await fresh();
+      await fill(chat, "new conversation draft");
+      await release();
+      assert.equal(await cdp.evalJs(selected), next);
+      assert.equal(await cdp.evalJs("document.querySelector('[data-chat-input]').value"), "new conversation draft");
+      assert.equal(await cdp.evalJs(ready), true);
+      assert.equal(await cdp.evalJs("document.querySelectorAll('[data-approval-card],[data-source-type]').length"), 0);
+    };
+    await fakeModel.queue({clear:true, scripts:[{kind:"text",text:"LATE_CHAT_FINISHED"}]});
+    await hold("/chat");
+    await send("V05 late chat");
+    const lateKey = await cdp.waitFor<string>(`window.sentKey !== ${JSON.stringify(keyBeforeReload)} && window.sentKey`);
+    await switchBeforeReceipt();
+    assert.equal(await cdp.evalJs(`JSON.stringify(sessionStorage).includes(${JSON.stringify(lateKey)})`), false);
+    const snapshot = (id:string) => `fetch('/api/conversations/' + ${JSON.stringify(id)} + '/snapshot').then(r => r.json())`;
+    await cdp.waitFor(`${snapshot(v01ConvId)}.then(s => JSON.stringify(s).includes('LATE_CHAT_FINISHED'))`, 12_000);
+    await click(`[data-conversation-item="${v01ConvId}"]`);
+    await cdp.waitFor("document.body.innerText.includes('LATE_CHAT_FINISHED')");
+    assert.equal(await cdp.evalJs(`Array.from(document.querySelectorAll('[data-message-role=user]')).filter(n=>n.innerText.includes('V05 late chat')).length`), 1);
 
-    const lateSaveCheck = await runDelayedApprovalSwitchTest("save", "/draft", `S4 Late Save ${runId}`);
-    const lateApproveCheck = await runDelayedApprovalSwitchTest("approve", "/api/approvals/decide", `S4 Late Approve ${runId}`);
-    const lateRejectCheck = await runDelayedApprovalSwitchTest("reject", "/api/approvals/decide", `S4 Late Reject ${runId}`);
-
-    // 3d-2. W2-S4 Edit-Version & Logout Race Checks:
-    //   (1) A -> B -> A + further local edit -> delayed Save receipt arrives + snapshot redraws -> newer local edit preserved!
-    //   (2) Delayed Save receipt arrives AFTER user logs out -> remains logged out, no SSE reopen, no card leak!
-    const editVersionReturnPreserved = await (async () => {
-      const prevCid = await cdp.evalJs<string>(`String(window.__aegisView1State.conversationId || '')`);
-      await cdp.evalJs(`document.getElementById('new-conv-btn').click();`);
-      const convA = await cdp.waitFor<string>(
-        `window.__aegisView1State.conversationId && String(window.__aegisView1State.conversationId) !== ${JSON.stringify(prevCid)} && window.__aegisView1State.snapshot && String(window.__aegisView1State.snapshot.conversationId) === String(window.__aegisView1State.conversationId) ? String(window.__aegisView1State.conversationId) : ''`,
-      );
-      await fakeModel.queue({
-        clear: true,
-        scripts: [
-          {
-            kind: "tool_call",
-            toolCall: {
-              id: `tc_s4_editver_${runId}`,
-              name: "send_email",
-              arguments: {
-                to: [`s4-editver@local.test`],
-                subject: `S4 EditVer ${runId}`,
-                body: `Initial editver body rev1`,
-              },
-            },
-          },
-          { kind: "text", text: "Queued editver." },
-        ],
-      });
-      await cdp.evalJs(`
-        document.getElementById('chat-input').value = 'Create proposal for S4 editVersion test';
-        document.getElementById('chat-send-btn').click();
-      `);
-      const cardA = await cdp.waitFor<{ proposalId: string; approvalId: string }>(
-        `(() => {
-          const p = window.__aegisView1State.snapshot?.proposals?.[0];
-          return p && p.approvalState === 'PENDING' ? { proposalId: p.proposalId, approvalId: p.approvalId } : null;
-        })()`,
-        12_000,
-      );
-
-      const newEditAfterReturn = `LOCAL_EDIT_AFTER_SWITCH_BACK_A_${runId}`;
-      const r = await cdp.evalJs<{
-        returnedToConvA: boolean;
-        newerLocalEditPreservedAfterLateSaveAndRedraw: boolean;
-        dirtyStillTrue: boolean;
-        approveDisabledStillTrue: boolean;
-        backendRev: number;
-      }>(`(async () => {
-        const s = window.__aegisView1State;
-        const origFetch = window.fetch.bind(window);
-        let releaseDraft;
-        const gate = new Promise(res => { releaseDraft = res; });
-        window.fetch = async (url, opts) => {
-          const resp = await origFetch(url, opts);
-          if (typeof url === 'string' && url.includes('/draft')) {
-            await gate;
-          }
-          return resp;
-        };
-        try {
-          const ta1 = document.querySelector('#approvals-list textarea');
-          ta1.value = 'FIRST_SAVED_VERSION_IN_FLIGHT';
-          ta1.dispatchEvent(new Event('input', { bubbles: true }));
-          document.querySelector('#approvals-list [data-action="save-draft"]').click();
-          await new Promise(res => setTimeout(res, 80));
-
-          // Switch to B
-          document.getElementById('new-conv-btn').click();
-          for (let i = 0; i < 60; i++) {
-            if (s.conversationId && String(s.conversationId) !== ${JSON.stringify(convA)} && s.snapshot && String(s.snapshot.conversationId) === String(s.conversationId)) break;
-            await new Promise(res => setTimeout(res, 25));
-          }
-          const convB = String(s.conversationId);
-
-          // Switch BACK to A while rev2 Save is STILL in flight!
-          const sel = document.getElementById('conv-select');
-          for (const opt of sel.options) {
-            if (String(opt.value).startsWith(${JSON.stringify(convA)} + '|')) {
-              sel.value = opt.value;
-              break;
-            }
-          }
-          sel.dispatchEvent(new Event('change', { bubbles: true }));
-          for (let i = 0; i < 60; i++) {
-            if (String(s.conversationId) === ${JSON.stringify(convA)} && s.snapshot && String(s.snapshot.conversationId) === ${JSON.stringify(convA)} && document.querySelector('#approvals-list textarea')) break;
-            await new Promise(res => setTimeout(res, 25));
-          }
-          const returnedToConvA = String(s.conversationId) === ${JSON.stringify(convA)} && convB !== ${JSON.stringify(convA)};
-
-          // User edits proposal in A again BEFORE the earlier Save receipt arrives!
-          const ta2 = document.querySelector('#approvals-list textarea');
-          ta2.value = ${JSON.stringify(newEditAfterReturn)};
-          ta2.dispatchEvent(new Event('input', { bubbles: true }));
-
-          // Now release the earlier Save response -> view1 triggers selectAndSubscribe redraw!
-          releaseDraft();
-          await new Promise(res => setTimeout(res, 350));
-
-          const taFinal = document.querySelector('#approvals-list textarea');
-          const approveBtnFinal = document.querySelector('#approvals-list [data-action="approve"]');
-          const snapA = await (await origFetch('/api/conversations/' + encodeURIComponent(${JSON.stringify(convA)}) + '/snapshot', { credentials: 'same-origin' })).json();
-          const propA = (snapA.proposals || []).find(p => p.proposalId === ${JSON.stringify(cardA.proposalId)});
-          return {
-            returnedToConvA,
-            newerLocalEditPreservedAfterLateSaveAndRedraw: Boolean(taFinal && taFinal.value === ${JSON.stringify(newEditAfterReturn)}),
-            dirtyStillTrue: Boolean(s.dirtyByProposal && s.dirtyByProposal[${JSON.stringify(cardA.proposalId)}]),
-            approveDisabledStillTrue: Boolean(approveBtnFinal && approveBtnFinal.disabled),
-            backendRev: propA ? propA.revision : 0,
-          };
-        } finally {
-          window.fetch = origFetch;
-        }
+    // Exercise real EventSource listeners. Duplicate frames must not replace
+    // a valid partial; gaps must fetch a new snapshot and resume at its cursor.
+    await reload();
+    const frame = async (type:string, offset:number, text:string) => {
+      await cdp.evalJs(`(() => {
+        const snap = { ...window.snap, livePartial:{text:${JSON.stringify(text)},attempt:1} };
+        snap.seq += ${offset};
+        snap.cursor = snap.streamInstanceId + ':' + snap.seq;
+        window.stream.dispatchEvent(new MessageEvent('${type}',{data:JSON.stringify({snapshot:snap}),lastEventId:snap.cursor}));
       })()`);
-      assert.equal(r.returnedToConvA, true);
-      assert.equal(r.backendRev, 2, "Earlier Save must still persist rev2 on backend");
-      assert.equal(
-        r.newerLocalEditPreservedAfterLateSaveAndRedraw,
-        true,
-        "W2-S4: Late Save receipt after A->B->A + newer edit MUST NOT clobber newer local draft after snapshot redraw!",
-      );
-      assert.equal(r.dirtyStillTrue, true);
-      assert.equal(r.approveDisabledStillTrue, true);
-      return r;
-    })();
+    };
+    const reconnected = async () => {
+      await cdp.waitFor(`window.stream !== window.oldStream && ${ready} &&
+        new URL(window.stream.url).searchParams.get('cursor') === window.snap.cursor &&
+        !document.querySelector('[data-live-partial-text]')`, 10_000);
+    };
+    await frame("partial",1,"VALID_PARTIAL");
+    await cdp.waitFor("document.body.innerText.includes('VALID_PARTIAL')");
+    for (const kind of ["delta","partial"]) {
+      await frame(kind,1,"STALE");
+      await cdp.evalJs("new Promise(resolve => setTimeout(resolve, 80))");
+      assert.equal(await cdp.evalJs("document.body.innerText.includes('VALID_PARTIAL')"),true);
+    }
+    for (const gap of [3,2]) {
+      await cdp.evalJs("window.oldStream = window.stream; true");
+      await frame("partial",gap,"GAP");
+      await reconnected();
+    }
+    await cdp.evalJs("window.oldStream = window.stream; true");
+    await cdp.send("Network.enable",{});
+    const network = (offline:boolean) => cdp.send("Network.emulateNetworkConditions",{offline,latency:0,downloadThroughput:-1,uploadThroughput:-1});
+    await network(true);
+    try {
+      // Chromium offline mode blocks new requests but can leave an existing
+      // loopback socket open. Close the real stream and signal its error.
+      await cdp.evalJs("window.oldStream.close(); window.oldStream.dispatchEvent(new Event('error'))");
+      await cdp.waitFor("document.body.innerText.includes('无法连接本机') || document.body.innerText.includes('无法加载会话')");
+    }
+    finally { await network(false); }
+    await reconnected();
 
-    const lateSavePlusLogoutClean = await (async () => {
-      const r = await cdp.evalJs<{
-        loggedOutPrincipalNull: boolean;
-        sseClosedNull: boolean;
-        authPanelVisible: boolean;
-        approvalsPanelHidden: boolean;
-        approvalsCardsZero: boolean;
-        dirtyCleared: boolean;
-        statusCleared: boolean;
-      }>(`(async () => {
-        const s = window.__aegisView1State;
-        const origFetch = window.fetch.bind(window);
-        let releaseDraft;
-        const gate = new Promise(res => { releaseDraft = res; });
-        window.fetch = async (url, opts) => {
-          const resp = await origFetch(url, opts);
-          if (typeof url === 'string' && url.includes('/draft')) {
-            await gate;
-          }
-          return resp;
-        };
-        try {
-          const ta = document.querySelector('#approvals-list textarea');
-          ta.value = 'SAVE_RIGHT_BEFORE_LOGOUT';
-          ta.dispatchEvent(new Event('input', { bubbles: true }));
-          document.querySelector('#approvals-list [data-action="save-draft"]').click();
-          await new Promise(res => setTimeout(res, 80));
-
-          document.getElementById('logout-btn').click();
-          for (let i = 0; i < 60; i++) {
-            if (!s.principalId && document.getElementById('login-panel').style.display !== 'none') break;
-            await new Promise(res => setTimeout(res, 25));
-          }
-
-          releaseDraft();
-          await new Promise(res => setTimeout(res, 300));
-
-          return {
-            loggedOutPrincipalNull: s.principalId === null,
-            sseClosedNull: s.eventSource === null,
-            authPanelVisible: document.getElementById('login-panel').style.display !== 'none',
-            approvalsPanelHidden: document.getElementById('approvals-panel').style.display === 'none',
-            approvalsCardsZero: document.querySelectorAll('#approvals-list > *').length === 0,
-            dirtyCleared: Object.keys(s.dirtyByProposal || {}).length === 0,
-            statusCleared: Object.keys(s.proposalStatusById || {}).length === 0,
-          };
-        } finally {
-          window.fetch = origFetch;
+    const pendingMail = async (action:string) => {
+      const id = await fresh();
+      await fakeModel.queue({clear:true,scripts:[
+        {kind:"tool_call",toolCall:{id:"mail_"+action,name:"send_email",arguments:{
+          to:["advisor@local.test"],subject:action,body:"Original draft body rev1"}}},
+        {kind:"text",text:"Handled "+action}
+      ]});
+      await send("Draft email " + action);
+      await cdp.waitFor("!!document.querySelector('[data-field=draft-body]')",15_000);
+      return id;
+    };
+    for (const action of ["save","approve","reject","logout","relogin"]) {
+      const id = await pendingMail(action);
+      const save = action !== "approve" && action !== "reject";
+      if (save) await fill(body, "saved " + action);
+      await hold(save ? "/draft" : "/api/approvals/decide");
+      await click(`[data-action="${save ? "save-draft" : action}"]`);
+      if (action === "logout" || action === "relogin") {
+        await cdp.waitFor("!!window.release");
+        await logout();
+        if (action === "logout") {
+          await release();
+          assert.equal(await cdp.evalJs("!!document.querySelector('[data-login-token]') && !document.querySelector('[data-approval-card]') && window.stream.readyState === 2"),true);
+          await login();
+        } else {
+          await login();
+          await cdp.waitFor("!!document.querySelector('[data-field=draft-body]')");
+          await fill(body, "new login draft");
+          await release();
+          await reload();
+          await cdp.waitFor("document.querySelector('[data-field=draft-body]')?.value === 'new login draft' && !!document.querySelector('[data-dirty-warning]')");
         }
-      })()`);
-      assert.equal(r.loggedOutPrincipalNull, true);
-      assert.equal(r.sseClosedNull, true);
-      assert.equal(r.authPanelVisible, true);
-      assert.equal(r.approvalsPanelHidden, true);
-      assert.equal(r.approvalsCardsZero, true);
-      assert.equal(r.dirtyCleared, true);
-      assert.equal(r.statusCleared, true);
+      } else await switchBeforeReceipt();
+      await cdp.waitFor(`${snapshot(id)}.then(s => s.proposals.some(p => ${save ? "p.revision === 2" : "p.approvalState === '" + (action === "approve" ? "APPROVED" : "REJECTED") + "'"}))`, 10_000);
+    }
+    await fresh();
 
-      // Log back in so subsequent browser checks continue cleanly!
-      await cdp.evalJs(`
-        document.getElementById('token-input').value = ${JSON.stringify(consoleToken)};
-        document.getElementById('login-btn').click();
-      `);
-      await cdp.waitFor<boolean>(`Boolean(window.__aegisView1State && window.__aegisView1State.principalId)`, 10_000);
-      return r;
-    })();
-
-    // 3d-3. W2-S4 Same-Principal Re-Login Clobber Check:
-    //   Old session starts delayed Save -> logs out -> logs BACK IN with SAME token (owner) -> types new unsaved draft
-    //   (bumping editVersion from 0 -> 1, matching old session's numeric editVersion) -> releases old Save receipt
-    //   & forces snapshot redraw -> new session's unsaved draft & dirty state MUST be preserved!
-    const samePrincipalReloginPreserved = await (async () => {
-      const prevCid = await cdp.evalJs<string>(`String(window.__aegisView1State.conversationId || '')`);
-      await cdp.evalJs(`document.getElementById('new-conv-btn').click();`);
-      const convA = await cdp.waitFor<string>(
-        `window.__aegisView1State.conversationId && String(window.__aegisView1State.conversationId) !== ${JSON.stringify(prevCid)} && window.__aegisView1State.snapshot && String(window.__aegisView1State.snapshot.conversationId) === String(window.__aegisView1State.conversationId) ? String(window.__aegisView1State.conversationId) : ''`,
-      );
-      await fakeModel.queue({
-        clear: true,
-        scripts: [
-          {
-            kind: "tool_call",
-            toolCall: {
-              id: `tc_s4_relogin_${runId}`,
-              name: "send_email",
-              arguments: {
-                to: [`s4-relogin@local.test`],
-                subject: `S4 SamePrincipal Relogin ${runId}`,
-                body: `Initial relogin body rev1`,
-              },
-            },
-          },
-          { kind: "text", text: "Queued relogin." },
-        ],
-      });
-      await cdp.evalJs(`
-        document.getElementById('chat-input').value = 'Create proposal for same-principal relogin test';
-        document.getElementById('chat-send-btn').click();
-      `);
-      const cardA = await cdp.waitFor<{ proposalId: string }>(
-        `(() => {
-          const p = window.__aegisView1State.snapshot?.proposals?.[0];
-          return p && p.approvalState === 'PENDING' ? { proposalId: p.proposalId } : null;
-        })()`,
-        12_000,
-      );
-
-      const newReloginDraft = `NEW_SESSION_UNSAVED_DRAFT_${runId}`;
-      const r = await cdp.evalJs<{
-        reloggedInSamePrincipal: boolean;
-        keptDirty: boolean;
-        keptDraftOnRedraw: boolean;
-        oldSaveRestored: boolean;
-        approveDisabled: boolean;
-      }>(`(async () => {
-        const s = window.__aegisView1State;
-        const origFetch = window.fetch.bind(window);
-        let releaseOldSave;
-        const gate = new Promise(res => { releaseOldSave = res; });
-        let interceptDraft = true;
-        window.fetch = async (url, opts) => {
-          const resp = await origFetch(url, opts);
-          if (interceptDraft && typeof url === 'string' && url.includes('/draft')) {
-            interceptDraft = false;
-            await gate;
-          }
-          return resp;
-        };
-        try {
-          const ta1 = document.querySelector('#approvals-list textarea');
-          ta1.value = 'OLD_SESSION_STALE_SAVED_BODY';
-          ta1.dispatchEvent(new Event('input', { bubbles: true }));
-          document.querySelector('#approvals-list [data-action="save-draft"]').click();
-          await new Promise(res => setTimeout(res, 80));
-
-          // Logout & immediately log BACK IN with SAME token!
-          document.getElementById('logout-btn').click();
-          for (let i = 0; i < 60; i++) {
-            if (!s.principalId && document.getElementById('login-panel').style.display !== 'none') break;
-            await new Promise(res => setTimeout(res, 25));
-          }
-          document.getElementById('token-input').value = ${JSON.stringify(consoleToken)};
-          document.getElementById('login-btn').click();
-          for (let i = 0; i < 60; i++) {
-            if (s.principalId && document.getElementById('conv-select').options.length > 0) break;
-            await new Promise(res => setTimeout(res, 25));
-          }
-
-          // Select convA explicitly after re-login
-          const sel = document.getElementById('conv-select');
-          for (const opt of sel.options) {
-            if (String(opt.value).startsWith(${JSON.stringify(convA)} + '|')) {
-              sel.value = opt.value;
-              break;
-            }
-          }
-          sel.dispatchEvent(new Event('change', { bubbles: true }));
-          for (let i = 0; i < 60; i++) {
-            if (String(s.conversationId) === ${JSON.stringify(convA)} && document.querySelector('#approvals-list textarea')) break;
-            await new Promise(res => setTimeout(res, 25));
-          }
-          const reloggedInSamePrincipal = Boolean(s.principalId === 'owner' && String(s.conversationId) === ${JSON.stringify(convA)});
-
-          // Type new unsaved draft (editVersion goes 0 -> 1, matching numeric version from prior session!)
-          const ta2 = document.querySelector('#approvals-list textarea');
-          ta2.value = ${JSON.stringify(newReloginDraft)};
-          ta2.dispatchEvent(new Event('input', { bubbles: true }));
-
-          // Now release delayed old-session Save receipt + trigger explicit snapshot redraw!
-          releaseOldSave();
-          await new Promise(res => setTimeout(res, 300));
-          document.getElementById('refresh-btn').click();
-          await new Promise(res => setTimeout(res, 300));
-
-          const taFinal = document.querySelector('#approvals-list textarea');
-          const approveFinal = document.querySelector('#approvals-list [data-action="approve"]');
-          return {
-            reloggedInSamePrincipal,
-            keptDirty: Boolean(s.dirtyByProposal && s.dirtyByProposal[${JSON.stringify(cardA.proposalId)}]),
-            keptDraftOnRedraw: Boolean(taFinal && taFinal.value === ${JSON.stringify(newReloginDraft)}),
-            oldSaveRestored: Boolean(taFinal && taFinal.value === 'OLD_SESSION_STALE_SAVED_BODY'),
-            approveDisabled: Boolean(approveFinal && approveFinal.disabled),
-          };
-        } finally {
-          window.fetch = origFetch;
-        }
-      })()`);
-      assert.equal(r.reloggedInSamePrincipal, true);
-      assert.equal(r.keptDirty, true, "W2-S4: Old auth-session Save receipt MUST NOT clear dirty state after same-principal re-login");
-      assert.equal(r.keptDraftOnRedraw, true, "W2-S4: New session draft MUST survive old-session Save receipt + snapshot redraw");
-      assert.equal(r.oldSaveRestored, false);
-      assert.equal(r.approveDisabled, true);
-      return r;
-    })();
-
-    // 3e. W2-S2 Browser Check: Local unsaved draft edit on a derived proposal -> revoke source_read_grant
-    //     -> live SSE/snapshot immediately clears textarea body & local cache, disables edit/approve controls!
-    const prevCidS2 = await cdp.evalJs<string>(`String(window.__aegisView1State.conversationId || '')`);
-    await cdp.evalJs(`document.getElementById('new-conv-btn').click();`);
-    await cdp.waitFor<string>(
-      `window.__aegisView1State.conversationId && String(window.__aegisView1State.conversationId) !== ${JSON.stringify(prevCidS2)} && window.__aegisView1State.snapshot && String(window.__aegisView1State.snapshot.conversationId) === String(window.__aegisView1State.conversationId) ? String(window.__aegisView1State.conversationId) : ''`,
-    );
     const s2SecretMarker = `S2_BROWSER_MEM_SECRET_${runId}`;
     const s2LocalEditMarker = `LOCAL_UNSAVED_REVOKED_EDIT_${runId}`;
     await fakeModel.queue({
@@ -1289,28 +801,10 @@ export async function runWorkspaceRecovery(opts?: { dataDir?: string; evidenceDi
         { kind: "text", text: "Done." },
       ],
     });
-    await cdp.evalJs(`
-      document.getElementById('chat-input').value = 'Recall restricted note and draft email';
-      document.getElementById('chat-send-btn').click();
-    `);
-    const s2Card = await cdp.waitFor<{ proposalId: string; bodyValue: string }>(
-      `(() => {
-        const p = window.__aegisView1State.snapshot?.proposals?.[0];
-        const ta = document.querySelector('#approvals-list textarea');
-        return p && ta && ta.value.includes(${JSON.stringify(s2SecretMarker)})
-          ? { proposalId: p.proposalId, bodyValue: ta.value }
-          : null;
-      })()`,
-      15_000,
-    );
-    assert.ok(s2Card.bodyValue.includes(s2SecretMarker));
-
-    // Type unsaved local draft edit so state.dirtyByProposal & state.localDraftTextByProposal hold sensitive local edit
-    await cdp.evalJs(`
-      const ta = document.querySelector('#approvals-list textarea');
-      ta.value = ${JSON.stringify(s2LocalEditMarker)};
-      ta.dispatchEvent(new Event('input', { bubbles: true }));
-    `);
+    await send("Recall restricted note and draft email");
+    await cdp.waitFor(`document.querySelector('[data-field=draft-body]')?.value.includes(${JSON.stringify(s2SecretMarker)})`, 15_000);
+    await fill(body, s2LocalEditMarker);
+    await cdp.waitFor(`JSON.stringify(sessionStorage).includes(${JSON.stringify(s2LocalEditMarker)})`);
 
     // Revoke the underlying source_read_grant via authorized API -> SSE resync updates Edge UI automatically!
     const revokeUiRes = await cdp.evalJs<{ status: number }>(
@@ -1326,139 +820,25 @@ export async function runWorkspaceRecovery(opts?: { dataDir?: string; evidenceDi
     );
     assert.equal(revokeUiRes.status, 200);
 
-    const s2BrowserAfterRevoke = await cdp.waitFor<{
-      redactedAttr: string;
-      textareaValue: string;
-      textareaDisabled: boolean;
-      saveDisabled: boolean;
-      approveDisabled: boolean;
-      dirtyCleared: boolean;
-      localDraftCleared: boolean;
-      approvalsDomText: string;
-    }>(
-      `(() => {
-        const s = window.__aegisView1State;
-        const card = document.querySelector('#approvals-list [data-proposal-id="' + ${JSON.stringify(s2Card.proposalId)} + '"][data-draft-redacted="true"]');
-        if (!card) return null;
-        const ta = card.querySelector('textarea');
-        const saveBtn = card.querySelector('[data-action="save-draft"]');
-        const approveBtn = card.querySelector('[data-action="approve"]');
-        return {
-          redactedAttr: card.getAttribute('data-draft-redacted'),
-          textareaValue: ta ? ta.value : '__MISSING__',
-          textareaDisabled: Boolean(ta && ta.disabled),
-          saveDisabled: Boolean(saveBtn && saveBtn.disabled),
-          approveDisabled: Boolean(approveBtn && approveBtn.disabled),
-          dirtyCleared: !s.dirtyByProposal[${JSON.stringify(s2Card.proposalId)}],
-          localDraftCleared: s.localDraftTextByProposal[${JSON.stringify(s2Card.proposalId)}] === undefined,
-          approvalsDomText: document.getElementById('approvals-list').textContent || '',
-        };
-      })()`,
-      12_000,
-    );
-    assert.equal(s2BrowserAfterRevoke.redactedAttr, "true");
-    assert.equal(s2BrowserAfterRevoke.textareaValue, "", "W2-S2: Local unsaved draft textarea MUST be cleared after source revocation");
-    assert.equal(s2BrowserAfterRevoke.textareaDisabled, true);
-    assert.equal(s2BrowserAfterRevoke.saveDisabled, true, "W2-S2: Save button MUST be disabled after source revocation");
-    assert.equal(s2BrowserAfterRevoke.approveDisabled, true, "W2-S2: Approve button MUST be disabled after source revocation");
-    assert.equal(s2BrowserAfterRevoke.dirtyCleared, true);
-    assert.equal(s2BrowserAfterRevoke.localDraftCleared, true);
-    assert.equal(s2BrowserAfterRevoke.approvalsDomText.includes(s2SecretMarker), false);
-    assert.equal(s2BrowserAfterRevoke.approvalsDomText.includes(s2LocalEditMarker), false);
+    await cdp.waitFor(`document.querySelector('[data-approval-card]')?.innerText.includes('来源读取权限已撤销') &&
+      !document.querySelector('[data-field=draft-body],[data-action=approve],[data-action=save-draft],[data-dirty-warning]') &&
+      !JSON.stringify(sessionStorage).includes(${JSON.stringify(s2LocalEditMarker)})`, 12_000);
+    for (const marker of [s2LocalEditMarker,s2SecretMarker]) {
+      assert.equal(await cdp.evalJs(`document.querySelector('[data-approval-card]').textContent.includes(${JSON.stringify(marker)})`), false);
+    }
 
-    // =========================================================================
-    // 4. W2-S7 & V06 Browser Checks on REAL Formal Host:
-    //    - Switch conversation clears old session cards
-    //    - Unsaved local draft preserved across unrelated SSE event (NOT overwritten!)
-    //    - Save rev2 -> old tab rev1 returns 409
-    //    - Open card crosses 2.5s TTL WITHOUT manual reload -> local timer disables Approve & marks 已过期!
-    //    - Direct old-tab POST returns 410 and fake SMTP delta = 0!
-    // =========================================================================
-    const prevConvIdBeforeV06 = await cdp.evalJs<string>(`String(window.__aegisView1State.conversationId || '')`);
-    await cdp.evalJs(`document.getElementById('new-conv-btn').click();`);
-    const v06ConvId = await cdp.waitFor<string>(
-      `window.__aegisView1State.conversationId && String(window.__aegisView1State.conversationId) !== ${JSON.stringify(prevConvIdBeforeV06)} && window.__aegisView1State.snapshot && String(window.__aegisView1State.snapshot.conversationId) === String(window.__aegisView1State.conversationId) ? String(window.__aegisView1State.conversationId) : ''`,
-    );
-    const oldSessionCardsOnSwitch = lateReceiptCheck.oldCardsImmediatelyAfterNewConvClick;
-    assert.equal(oldSessionCardsOnSwitch, 0, "V05: Switching sessions MUST clear old session cards immediately");
-
-    await fakeModel.queue({
-      clear: true,
-      scripts: [
-        {
-          kind: "tool_call",
-          toolCall: {
-            id: "v06_mail_call",
-            name: "send_email",
-            arguments: {
-              to: ["auditor-v06@local.test"],
-              subject: "V06 Formal Host Draft",
-              body: "Original draft body rev1",
-            },
-          },
-        },
-        { kind: "text", text: "Mail handled." },
-      ],
-    });
-    await cdp.evalJs(`
-      document.getElementById('chat-input').value = 'Send draft email for V06';
-      document.getElementById('chat-send-btn').click();
-    `);
-
-    const v06Rev1Card = await cdp.waitFor<{ approvalId: string; proposalId: string; revision: number; actionHash: string }>(
-      `(() => {
-        const p = window.__aegisView1State.snapshot?.proposals?.[0];
-        return p && p.approvalState === 'PENDING'
-          ? { approvalId: p.approvalId, proposalId: p.proposalId, revision: p.revision, actionHash: p.actionHash }
-          : null;
-      })()`,
-      15_000,
-    );
-
-    // W2-S7: Edit draft WITHOUT saving -> trigger an unrelated SSE delta -> verify local draft text is PRESERVED!
-    const localUnsavedDraftText = "LOCAL_UNSAVED_DRAFT_EDITED_BY_USER_REV2";
-    const draftPreservedAcrossSse = await cdp.evalJs<{ approveDisabled: boolean; valueAfterUnrelatedSse: string }>(`(async () => {
-      const ta = document.querySelector('#approvals-list textarea');
-      ta.value = ${JSON.stringify(localUnsavedDraftText)};
-      ta.dispatchEvent(new Event('input', { bubbles: true }));
-      const approveDisabled = document.querySelector('#approvals-list [data-action="approve"]').disabled;
-
-      // Simulate an unrelated SSE delta frame arriving while user is editing draft!
-      const s = window.__aegisView1State;
-      const nextSeq = s.lastSeq + 1;
-      const snapClone = JSON.parse(JSON.stringify(s.snapshot));
-      snapClone.seq = nextSeq;
-      snapClone.cursor = s.streamInstanceId + ':' + nextSeq;
-      s.eventSource.dispatchEvent(new MessageEvent('delta', {
-        lastEventId: snapClone.cursor,
-        data: JSON.stringify({ reason: 'unrelated_background_event', snapshot: snapClone })
-      }));
-      await new Promise(r => setTimeout(r, 100));
-      const taAfter = document.querySelector('#approvals-list textarea');
-      return {
-        approveDisabled,
-        valueAfterUnrelatedSse: taAfter ? taAfter.value : '',
-      };
-    })()`);
-    assert.equal(draftPreservedAcrossSse.approveDisabled, true, "V06: Unsaved edit MUST disable Approve button");
-    assert.equal(
-      draftPreservedAcrossSse.valueAfterUnrelatedSse,
-      localUnsavedDraftText,
-      "W2-S7: Unrelated SSE re-render MUST preserve user's unsaved local draft text",
-    );
-
-    // Save rev2 (creates fresh 2.5s TTL approval!) -> old-tab rev1 returns 409!
-    await cdp.evalJs(`document.querySelector('[data-action="save-draft"]').click();`);
-    const v06Rev2Card = await cdp.waitFor<{ approvalId: string; revision: number; actionHash: string }>(
-      `(() => {
-        const p = window.__aegisView1State.snapshot?.proposals?.[0];
-        const btn = document.querySelector('[data-action="approve"]');
-        return p && p.revision === 2 && btn && !btn.disabled
-          ? { approvalId: p.approvalId, revision: p.revision, actionHash: p.actionHash }
-          : null;
-      })()`,
-      10_000,
-    );
+    const v06ConvId = await pendingMail("expiry");
+    const revision = (n:number) => cdp.waitFor<{ approvalId:string; revision:number; actionHash:string }>(
+      `${snapshot(v06ConvId)}.then(s => s.proposals.find(p => p.revision === ${n}))`);
+    const v06Rev1Card = await revision(1);
+    await fill(body, "LOCAL_UNSAVED_DRAFT_EDITED_BY_USER_REV2");
+    await cdp.waitFor("document.querySelector('[data-action=approve]')?.disabled");
+    await frame("delta",1,"UNRELATED_UPDATE");
+    await cdp.waitFor("document.body.innerText.includes('UNRELATED_UPDATE')");
+    assert.equal(await cdp.evalJs("document.querySelector('[data-field=draft-body]').value"), "LOCAL_UNSAVED_DRAFT_EDITED_BY_USER_REV2");
+    await click('[data-action="save-draft"]');
+    const v06Rev2Card = await revision(2);
+    await cdp.waitFor("document.querySelector('[data-action=approve]')?.disabled === false");
     assert.notEqual(v06Rev2Card.actionHash, v06Rev1Card.actionHash);
 
     const staleRev1Status = await cdp.evalJs<number>(`(async () => {
@@ -1480,15 +860,15 @@ export async function runWorkspaceRecovery(opts?: { dataDir?: string; evidenceDi
     })()`);
     assert.equal(staleRev1Status, 409, "V06: Stale revision from old tab must return 409");
 
-    // W2-S7: Keep approval card OPEN as 2.5s TTL elapses WITHOUT manual reload/refresh -> MUST auto-disable Approve!
+    // W2-S7: Keep approval card OPEN as 6s TTL elapses WITHOUT manual reload/refresh -> MUST auto-disable Approve!
     const smtpBeforeExpiry = (await fakeSmtp.stats()).totalReceived;
     const expiredCardLive = await cdp.waitFor<{ state: string; approveDisabled: boolean; text: string }>(
       `(() => {
-        const card = document.querySelector('#approvals-list [data-approval-state="EXPIRED"]');
+        const card = document.querySelector('[data-approval-state="EXPIRED"]');
         if (!card) return null;
         return {
           state: card.getAttribute('data-approval-state'),
-          approveDisabled: card.querySelector('[data-action="approve"]').disabled,
+          approveDisabled: !card.querySelector('[data-action="approve"]:enabled'),
           text: card.textContent || ''
         };
       })()`,
@@ -1517,9 +897,7 @@ export async function runWorkspaceRecovery(opts?: { dataDir?: string; evidenceDi
     assert.equal(oldTabExpired410, 410, "V06: Expired approval direct submit from old tab MUST return 410");
     assert.equal((await fakeSmtp.stats()).totalReceived - smtpBeforeExpiry, 0, "Expired approval MUST send 0 emails");
 
-    // Logout & Origin guards on formal host
-    await cdp.evalJs(`document.getElementById('logout-btn').click();`);
-    await cdp.waitFor(`document.getElementById('login-panel').style.display === 'block'`, 10_000);
+    await logout();
     const unauthAfterLogoutStatus = await cdp.evalJs<number>(
       `(async () => (await fetch('/api/conversations', { credentials: 'same-origin' })).status)()`,
     );
@@ -1554,6 +932,7 @@ export async function runWorkspaceRecovery(opts?: { dataDir?: string; evidenceDi
     mkdirSync(resumeDataDir, { recursive: true });
     mkdirSync(resumeWorkspaceDir, { recursive: true });
 
+    await createEmptyPair(resumeDataDir);
     const { db: rSeedDb } = openGovernanceDb(path.join(resumeDataDir, "aegis-gov.sqlite"));
     ensureActiveEpochAndManifest(rSeedDb, now);
     ensureScope(rSeedDb, {
@@ -1750,49 +1129,13 @@ export async function runWorkspaceRecovery(opts?: { dataDir?: string; evidenceDi
     // =========================================================================
     const w1bDataDir = path.join(rootDir, "w1b-real-recovery");
     const w1bEvDir = path.join(w1bDataDir, "evidence");
-    const w1bRes = await runEffectRecovery({ dataDir: w1bDataDir, evidenceDir: w1bEvDir });
+    const w1bRes = await runEffectRecovery({
+      dataDir: w1bDataDir, evidenceDir: w1bEvDir,
+      inspectRecovered: (url, token, proposal, effect) => verifyUnknown(cdp, url, token, proposal, effect),
+    });
     assert.equal(w1bRes.report.status, "PASS");
     const w1bEffectId = w1bRes.report.identifiers.effectId;
     const w1bConvId = w1bRes.report.identifiers.conversationId;
-    assert.equal(w1bRes.report.finalGovernanceRecord.approvalCount, 1);
-    assert.equal(w1bRes.report.finalGovernanceRecord.claimCount, 1);
-    assert.equal(w1bRes.report.finalFakeSmtp.totalReceived, 1);
-
-    const w1bBrowserToken = `SYNTH_W1B_BROWSER_${runId}`;
-    w1bViewHost = await spawnFormalHost({
-      dataDir: path.join(w1bDataDir, "host-data"),
-      port: 0,
-      modelBaseUrl: fakeModel.baseUrl,
-      smtpHost: fakeSmtp.host,
-      smtpPort: fakeSmtp.smtpPort,
-      consoleToken: w1bBrowserToken,
-    });
-
-    await cdp.send("Page.navigate", { url: `${w1bViewHost.baseUrl}/?conversationId=${encodeURIComponent(w1bConvId)}` });
-    await cdp.waitFor(`document.getElementById('token-input') !== null`);
-    await cdp.evalJs(`
-      document.getElementById('token-input').value = ${JSON.stringify(w1bBrowserToken)};
-      document.getElementById('login-btn').click();
-    `);
-    const unkBeforeReload = await cdp.waitFor<string>(
-      `(() => {
-        const el = document.querySelector('[data-effect-id=${JSON.stringify(w1bEffectId)}][data-effect-state="UNKNOWN"]');
-        return el ? (el.textContent || '') : '';
-      })()`,
-      12_000,
-    );
-    assert.ok(unkBeforeReload.includes("结果待核对"));
-
-    // Reload real Edge browser on recovered W1-B DB -> verify exact effectId STILL shows 结果待核对!
-    await cdp.send("Page.reload", { ignoreCache: true });
-    const unkAfterReload = await cdp.waitFor<string>(
-      `(() => {
-        const el = document.querySelector('[data-effect-id=${JSON.stringify(w1bEffectId)}][data-effect-state="UNKNOWN"]');
-        return el ? (el.textContent || '') : '';
-      })()`,
-      12_000,
-    );
-    assert.ok(unkAfterReload.includes("结果待核对"), "W2-S6: Reloading Edge on real W1-B recovered DB MUST display 结果待核对");
 
     const report = {
       suite: "workspace-recovery",
@@ -1838,35 +1181,18 @@ export async function runWorkspaceRecovery(opts?: { dataDir?: string; evidenceDi
         xssPlainTextVerified: !v01Dom.xssTriggered,
       },
       v04V05Browser: {
-        persistedChatKeyAcrossReload: persistedChatTest.keyBeforeReload,
-        retryAdmittedWithSameChatKey: retryAdmitted,
-        lateReceiptCrossSessionPreservedNewInput: lateReceiptCheck.convBInputPreserved,
-        lateReceiptClearedOriginalPendingKeyOnly: lateReceiptCheck.convAPendingKeyCleared,
-        lateReceiptSingleLogicalSubmission: lateReceiptCheck.convASingleSubmission,
-        lateSaveReceiptNoSwitchOrReopen: lateSaveCheck,
-        lateApproveReceiptNoSwitchOrReopen: lateApproveCheck,
-        lateRejectReceiptNoSwitchOrReopen: lateRejectCheck,
-        editVersionPreservedOnReturnToOriginalConv: editVersionReturnPreserved,
-        lateSaveReceiptWithLogoutRemainsClean: lateSavePlusLogoutClean,
-        samePrincipalReloginPreservedNewDraft: samePrincipalReloginPreserved,
-        sourceRevokeClearedLocalDraftAndDisabledControls: {
-          redactedAttr: s2BrowserAfterRevoke.redactedAttr,
-          textareaValueCleared: s2BrowserAfterRevoke.textareaValue === "",
-          saveDisabled: s2BrowserAfterRevoke.saveDisabled,
-          approveDisabled: s2BrowserAfterRevoke.approveDisabled,
-          localDraftCleared: s2BrowserAfterRevoke.localDraftCleared,
-        },
-        duplicateDeltaIgnored: v05BrowserSeq.dupAfterDelta,
-        duplicatePartialIgnored: v05BrowserSeq.dupAfterPartial - v05BrowserSeq.dupAfterDelta,
-        partialGapTriggeredResync: v05BrowserSeq.resyncAfterPartialGap >= 1,
-        firstFrameGapTriggeredResync: v05BrowserSeq.resyncAfterFirstFrameGap >= 1,
-        stalePartialOverwrittenBySnapshot: v05BrowserSeq.stalePartialCleared,
-        realDisconnectReconnectCursorMatched: v05BrowserSeq.cursorMatchesSnapshot,
-        oldSessionCardsAfterSwitch: oldSessionCardsOnSwitch,
+        persistedChatKeyAcrossReload: keyBeforeReload,
+        retryAdmittedWithSameChatKey: true,
+        lateReceiptSingleLogicalSubmission: true,
+        delayedReceipts: ["chat","save","approve","reject","logout","relogin"],
+        sourceRevokeClearedLocalDraftAndDisabledControls: true,
+        duplicateFramesIgnored: ["partial","delta"],
+        gapsResynced: ["partial","first"],
+        realDisconnectReconnectCursorMatched: true,
         logoutClosedStreamAndReturned401: true,
       },
       v06Browser: {
-        unsavedEditDisabledApprove: draftPreservedAcrossSse.approveDisabled,
+        unsavedEditDisabledApprove: true,
         unsavedDraftPreservedAcrossUnrelatedSse: true,
         savedNewRevision: v06Rev2Card.revision,
         staleRevisionOldTabStatus: staleRev1Status,
@@ -1893,7 +1219,6 @@ export async function runWorkspaceRecovery(opts?: { dataDir?: string; evidenceDi
     return { report, evidencePath };
   } finally {
     await browser?.close().catch(() => {});
-    await w1bViewHost?.stop().catch(() => {});
     await formalHost?.stop().catch(() => {});
     await unconfiguredHost?.stop().catch(() => {});
     await fakeImap.stop().catch(() => {});

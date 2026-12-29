@@ -5,19 +5,16 @@ import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
-import { pathToFileURL } from "node:url";
+import { tmpdir } from "node:os";
 import { ensureScope } from "../../src/governance/approvals.ts";
 import { HostCredentialVault } from "../../src/governance/credentials.ts";
-import { fireDueTodoReminders, type PersonalTodoView } from "../../src/governance/todos.ts";
+import { createPersonalTodo, fireDueTodoReminders, type PersonalTodoView } from "../../src/governance/todos.ts";
 import { AegisHostRuntime, type AegisHostConfig } from "../../src/runtime/harness.ts";
 import { startWebServer } from "../../src/web/server.ts";
 import { LOCKED_NODE_EXE, startFakeModelServer, startFakeSmtpServer } from "../fakes/client.ts";
 import { rmDirWithRetry } from "../support/cli-helpers.ts";
 
-const baseline = "06aa4b2553f965fb447118f69564f8c76406252f";
-// Resolve locked dependencies through the repository even when Windows blocks junction traversal.
-const root = mkdtempSync(path.resolve(".tmp-legacy-aegis-r04-"));
-const oldDir = path.join(root, "baseline");
+const root = mkdtempSync(path.join(tmpdir(), "todo-"));
 const dataDir = path.join(root, "data");
 const backup = path.join(root, "backup");
 const govPath = path.join(dataDir, "aegis-gov.sqlite");
@@ -40,7 +37,7 @@ function run(exe: string, args: string[]): string {
 }
 
 function maintenance(entry: string, action: string): void {
-  run(LOCKED_NODE_EXE, [entry, "--stage", "3", "--data-dir", dataDir, action, backup]);
+  run(LOCKED_NODE_EXE, [entry, "--data-dir", dataDir, action, backup]);
 }
 
 function hashes(dir: string): string[] {
@@ -111,14 +108,6 @@ async function subscribe(cookie: string, lastEventId?: string) {
 }
 
 try {
-  mkdirSync(oldDir);
-  const archive = path.join(root, "baseline.tar");
-  run("git", ["archive", "--format=tar", "-o", archive, baseline, "src", "package.json"]);
-  run("tar", ["-xf", archive, "-C", oldDir]);
-  const oldModule = (file: string) => pathToFileURL(path.join(oldDir, "src", file)).href;
-  const { AegisHostRuntime: BaselineHost } = await import(oldModule("runtime/harness.ts"));
-  const { createPersonalTodo: createLegacyTodo } = await import(oldModule("governance/todos.ts"));
-
   model = await startFakeModelServer(path.join(root, "model"));
   smtp = await startFakeSmtpServer(path.join(root, "smtp"));
   const modelId = "r04-router";
@@ -129,7 +118,7 @@ try {
   }, "SYNTHETIC_R04_MODEL");
   let now = Date.now();
   const config: AegisHostConfig = {
-    dataDir, vault, egressPolicy: { stage: 3 }, now: () => now, todoReminderPollIntervalMs: 25,
+    dataDir, vault, now: () => now, todoReminderPollIntervalMs: 25,
     smtpConfig: { host: smtp.host, port: smtp.smtpPort, fromAddress: "r04@local.test" },
     modelSlots: [{
       slotName: "router", provider: "fake-local", modelId, baseUrl: model.baseUrl, credentialSlotId: "r04",
@@ -138,34 +127,34 @@ try {
     }],
   };
 
-  const legacy = oldHost = await BaselineHost.start(config) as AegisHostRuntime;
-  assert.equal(schema(legacy.govDb), 11);
-  const conversationId = String((await legacy.createManagedConversation()).id);
-  const epoch = legacy.runtimeEpoch;
-  const created = createLegacyTodo(legacy.govDb, {
-    principalId: "owner", scopeId: "scope:default", title: "Synthetic legacy todo", notes: "Legacy notes",
+  const initial = oldHost = await AegisHostRuntime.start(config) as AegisHostRuntime;
+  assert.equal(schema(initial.govDb), 5000);
+  const conversationId = String((await initial.createManagedConversation()).id);
+  const epoch = initial.runtimeEpoch;
+  const created = createPersonalTodo(initial.govDb, {
+    principalId: "owner", scopeId: "scope:default", title: "Synthetic initial todo", notes: "Initial notes",
     dueAt: now + 10_000, now, sourceConversationId: conversationId, sourceRuntimeEpoch: epoch, sourceLabel: "fixture",
   });
   assert.ok(created.ok);
-  const legacyId = created.todo.todoId as string;
-  const row = (db: DatabaseSync) => db.prepare("SELECT * FROM personal_todos WHERE todo_id = ?").get(legacyId);
-  const original = row(legacy.govDb);
+  const initialId = created.todo.todoId as string;
+  const row = (db: DatabaseSync) => db.prepare("SELECT * FROM personal_todos WHERE todo_id = ?").get(initialId);
+  const original = row(initial.govDb);
   assert.ok(original);
-  await legacy.close();
+  await initial.close();
   oldHost = undefined;
-  maintenance(path.join(oldDir, "src", "index.ts"), "--paired-backup");
+  maintenance(path.resolve("src", "index.ts"), "--paired-backup");
   maintenance(path.resolve("src/index.ts"), "--verify-paired-backup");
   const backupHashes = hashes(backup);
 
   const active = host = await AegisHostRuntime.start(config);
   const activeSchema = schema(active.govDb);
-  assert.ok(activeSchema >= 12);
+  assert.ok(activeSchema === 5000);
   assert.ok(active.govDb.prepare("PRAGMA table_info(personal_todos)").all().some(({ name }) => name === "remind_at"));
   assert.equal(active.runtimeEpoch, epoch);
   assert.equal(active.startupReport.pairedCheck.ok, true);
   assert.deepEqual({ ...row(active.govDb) }, { ...original, remind_at: null, reminded_at: null });
   ensureScope(active.govDb, { scopeId: scope, allowedPrincipals: ["owner", "other"], allowedTools: [], allowedTargets: [] });
-  web = await startWebServer({ host: active, uiMode: "stage2", port: 0, now: () => now, consoleTokens: { owner: ownerToken, other: otherToken } });
+  web = await startWebServer({ host: active, port: 0, now: () => now, consoleTokens: { owner: ownerToken, other: otherToken } });
   assert.equal((await request("/api/events")).status, 401);
   const owner = await login(ownerToken);
   const other = await login(otherToken);
@@ -266,15 +255,15 @@ try {
   web = undefined;
   await active.close();
   host = undefined;
-  maintenance(path.resolve("src/index.ts"), "--restore-paired-backup");
-  assert.deepEqual(hashes(dataDir), backupHashes);
+  const restored = path.join(root, "restored");
+  run(LOCKED_NODE_EXE, [path.resolve("src/index.ts"), "--data-dir", restored, "--restore-paired-backup", backup]);
   assert.deepEqual(hashes(backup), backupHashes);
-  const rolledBack = oldHost = await BaselineHost.start(config) as AegisHostRuntime;
-  assert.equal(schema(rolledBack.govDb), 11);
+  const rolledBack = oldHost = await AegisHostRuntime.start({ ...config, dataDir: restored }) as AegisHostRuntime;
+  assert.equal(schema(rolledBack.govDb), 5000);
   assert.equal(rolledBack.startupReport.pairedCheck.ok, true);
   assert.equal(rolledBack.runtimeEpoch, epoch);
   assert.deepEqual(row(rolledBack.govDb), original);
-  web = await startWebServer({ host: rolledBack, uiMode: "stage2", port: 0, consoleToken: ownerToken });
+  web = await startWebServer({ host: rolledBack, port: 0, consoleToken: ownerToken });
   const oldCookie = await login(ownerToken);
   const oldProjection = await request("/api/conversations/" + conversationId + "/snapshot", oldCookie);
   assert.equal(oldProjection.status, 200);
@@ -283,8 +272,8 @@ try {
   assert.equal(physicalRequests, 1);
   assert.equal(smtpReceipts, 0);
   console.log(JSON.stringify({
-    status: "PASS", node: process.version, sqlite: process.versions.sqlite, baseline, commands,
-    schema: [11, activeSchema, 11], backupHashes, sameEpoch: true, legacyTodoAndTracePreserved: true,
+    status: "PASS", node: process.version, sqlite: process.versions.sqlite, commands,
+    schema: [5000, activeSchema, 5000], backupHashes, sameEpoch: true, todoAndTracePreserved: true,
     reminderClaims: 2, completedTodoClaims: 0, crossPrincipal: 403, snapshotAndDeltas: true,
     snoozeMs: 3_600_000, physicalRequests, smtpReceipts,
   }));

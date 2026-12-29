@@ -36,11 +36,20 @@ async function withFixtureCase<T>(
 
 assert.ok(existsSync(path.resolve("src/cli/trace.ts")), "src/cli/trace.ts must exist");
 const defaults = parseHostOptions([], {});
-assert.equal(defaults.stage, 1);
-assert.equal(defaults.uiMode, "stage1");
-const options = parseHostOptions(["--stage", "3", "--web-dist", "fixture"], { AEGISPI_STAGE: "1" });
-assert.equal(options.stage, 3);
-assert.equal(options.uiMode, "stage2");
+assert.ok(!("stage" in defaults));
+for (const args of [["--ui-mode","stage1"], ["--ui-mode=stage2"], ["--ui-mode"]]) {
+  assert.throws(() => parseHostOptions(args, {}), /ui-mode/);
+}
+for (const value of ["", "1", "2", "3", "4", "03", "true"]) {
+  assert.throws(() => parseHostOptions(["--stage", value], {}), /Remove --stage/);
+  assert.throws(() => parseHostOptions(["--stage=" + value], {}), /Remove --stage/);
+  assert.throws(() => parseHostOptions([], { AEGISPI_STAGE: value }), /Remove --stage/);
+}
+for (const bridge of ["--import-v25-sha256","--import-v25-sha256=abc"]) {
+  assert.throws(() => parseHostOptions([bridge], {}), /unsupported/);
+}
+assert.throws(() => parseHostOptions(["--initialize-only","--data-dir"], {}), /explicit/);
+const options = parseHostOptions(["--web-dist", "fixture"], {});
 assert.equal(options.webDistDir, "fixture");
 assert.throws(() => parseHostOptions(["--paired-backup"], {}), /directory/);
 assert.throws(() => parseHostOptions(["--paired-backup", "a", "--restore-paired-backup", "b"], {}), /single/);
@@ -76,12 +85,14 @@ assert.equal(validCli.ok, true, `valid CLI fixture failed: ${JSON.stringify(vali
 fixtureResults.push({ id: "valid_cli_and_nested_imports", ...validCli });
 
 const sdkImports = await withFixtureCase("sdk-entries", {
+  "src/runtime/foreground/exec.ts": "import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node';",
+  "src/runtime/unguarded.ts": "import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node';",
   "src/runtime/pi-sdk/context.ts": "export * from '@earendil-works/chord/context';",
   "src/runtime/deep.ts": "type T = import('@earendil-works/pi-durable/dist/private').T;",
   "src/runtime/app.ts": "import '@earendil-works/chord';",
   "src/runtime/agent.ts": "void import('@earendil-works/pi-coding-agent');",
 }, ({ srcRoot }) => checkLayerBoundary({ srcRoot, webSrcRoot: null }));
-assert.deepEqual(sdkImports.violations, ["agent", "app", "deep"].map(name => "unreviewed-pi-import:runtime/" + name + ".ts"));
+assert.deepEqual(sdkImports.violations, ["agent", "app", "deep", "unguarded"].map(name => "unreviewed-pi-import:runtime/" + name + ".ts"));
 fixtureResults.push({ id: "runtime_pi_entry_points", ...sdkImports });
 
 const cliToCapabilities = await withFixtureCase("cli-to-cap", {

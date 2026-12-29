@@ -1,12 +1,11 @@
 #!/usr/bin/env node
 // Serial regression. Use functional names for report keys and files.
 // Chains static gates (lock digests, backend types, typed web build, layer/SDK-import guard,
-// frozen-path diffs), the stage-three suites, the ten-minute Edge demo, and every
-// historical regression suite. Each child runs under the locked Node with the locked tool
+// frozen paths) and the current suites, including the Edge demo. Each child runs under the locked Node with the locked tool
 // directory first on PATH and a scrubbed AEGISPI_* environment. Any core failure exits
 // non-zero while keeping the evidence collected so far.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,18 +17,23 @@ import { parseTestArgs, rmDirWithRetry } from "../support/cli-helpers.ts";
 import { cleanupWeek2DockerRun } from "../sandbox/resources.ts";
 import { checkLayerBoundary } from "../architecture/layer-boundary.ts";
 
-const EXPECTED_ROOT_LOCK_SHA256 = "f3a4f7e06b22afe1c53c9cfdb31c7574d8f032468106eb60d5c415aeb2a86006";
-const EXPECTED_ROOT_MANIFEST_SHA256 = "4394d6af11b64747f613aa9a4e88a81e3558a155e83c7b3b13ad857a925b197a";
+const EXPECTED_ROOT_LOCK_SHA256 = "7159dbd581f98fff0c3fe8fa03a8e030e28e776a402dc5ecb7025ef1ca459cef";
+const EXPECTED_ROOT_MANIFEST_SHA256 = "632298f6add538e32d20b6fb41b18b261b97bc472f0af85a26e477fbb1d7591c";
 // ADR-0005 re-pins the two frontend files independently of the performance baseline.
-const EXPECTED_WEB_LOCK_SHA256 = "0030cda8c483089276a9793042554032d702ca1dd4e241ddb665487a6411d929";
-const EXPECTED_WEB_MANIFEST_SHA256 = "af5c03bd4b0b3811801325c65d5f613f517421f4f232d5d84f2ae81f4a3af1eb";
-const PERF_BASELINE_SHA = "d1599008b153e0f9e271463c43413eea989256cf";
-const FROZEN_PATHS = [
-  "src/governance/approvals.ts",
-  "src/governance/effects.ts",
-  // ADR-0008 authorizes test helpers for process termination and browser discovery in week1/week2.
-  // ADR-0009 authorizes Week 2 CLI lifecycle changes and preserves the test assertions.
-];
+const EXPECTED_WEB_LOCK_SHA256 = "7aeff77193e84f227cf6c7e2bd2953c1195979d44bc7fc413cc2dba31cd53a58";
+const EXPECTED_WEB_MANIFEST_SHA256 = "dc3ce064776b8441295f31e4bf2ad1a975ed9a42280a144eb598e39898ad54db";
+// The two original d159900 pins, including mode. No history fetch required.
+const frozenBlobs = {
+  "src/governance/approvals.ts": "a785a9e866bb46e5be8ad9fd50751817bc0af21c",
+  "src/governance/effects.ts": "2f1bfb1e0d6e31d1030fe9a35a4527d057b34d00",
+};
+function checkFrozenPaths() {
+  const paths = Object.keys(frozenBlobs);
+  const expected = Object.entries(frozenBlobs).map(([name, blob]) => `100644 blob ${blob}\t${name}`).join("\n");
+  const headMatches = gitOutput(["ls-tree", "HEAD", "--", ...paths]) === expected;
+  const workingTreeClean = gitOutput(["status", "--porcelain", "--", ...paths]) === "";
+  return { headMatches, workingTreeClean };
+}
 
 type ItemStatus = "PASS" | "FAIL" | "NOT_RUN";
 type ItemResult = {
@@ -75,8 +79,8 @@ if (process.argv.slice(2).includes("--check-foundation")) {
     integrityRecordsMatch() &&
     digest(readFileSync("web/package-lock.json")) === EXPECTED_WEB_LOCK_SHA256 &&
     digest(readFileSync("web/package.json")) === EXPECTED_WEB_MANIFEST_SHA256;
-  const frozen = spawnSync("git", ["diff", "--quiet", PERF_BASELINE_SHA, "--", ...FROZEN_PATHS]);
-  const frozenPaths = frozen.status === 0;
+  const { headMatches, workingTreeClean } = checkFrozenPaths();
+  const frozenPaths = headMatches && workingTreeClean;
   console.log(JSON.stringify({ layerBoundary: boundary, lockIntegrity: locks, frozenPaths }));
   process.exit(boundary.ok && locks && frozenPaths ? 0 : 1);
 }
@@ -95,7 +99,7 @@ function childEnv(): NodeJS.ProcessEnv {
 }
 
 function gitOutput(args: string[]): string {
-  return spawnSync("git", args, { encoding: "utf8", env: childEnv() }).stdout.trim();
+  return execFileSync("git", args, { encoding: "utf8", windowsHide: true, env: childEnv() }).trim();
 }
 
 function probeVersion(command: string, args: string[]): string {
@@ -172,7 +176,6 @@ mkdirSync(evidenceDir, { recursive: true });
 assert.ok(readFileSync("package.json", "utf8").includes('"aegis-pi"'), "regression must execute from the repository root");
 
 const headSha = gitOutput(["rev-parse", "HEAD"]);
-const baselineSha = gitOutput(["rev-parse", PERF_BASELINE_SHA]);
 const npmCli = resolveNpmCli(LOCKED_NODE_EXE);
 const npmCommand = npmCli ? path.resolve(LOCKED_NODE_EXE) : process.platform === "win32" ? "cmd.exe" : "npm";
 const npmArgs = npmCli ? [npmCli] : process.platform === "win32" ? ["/d", "/c", "npm.cmd"] : [];
@@ -232,19 +235,18 @@ setStatic("webBuild", webBuild as Record<string, unknown>);
 const boundary = checkLayerBoundary();
 setStatic("layerBoundary", { status: boundary.ok ? "PASS" : "FAIL", violations: boundary.violations });
 
-const frozenBaselineDiff = gitOutput(["diff", "--stat", `${PERF_BASELINE_SHA}..HEAD`, "--", ...FROZEN_PATHS]);
-const frozenWorkingTree = gitOutput(["status", "--porcelain", "--", ...FROZEN_PATHS]);
+const { headMatches, workingTreeClean } = checkFrozenPaths();
 const webManifestSha256 = createHash("sha256").update(readFileSync("web/package.json")).digest("hex");
 const webFilesPinned = webManifestSha256 === EXPECTED_WEB_MANIFEST_SHA256 &&
   webLockSha256 === EXPECTED_WEB_LOCK_SHA256;
 setStatic("frozenPaths", {
-  status: frozenBaselineDiff === "" && frozenWorkingTree === "" && webFilesPinned ? "PASS" : "FAIL",
-  baselineToHeadDiffEmpty: frozenBaselineDiff === "",
-  workingTreeClean: frozenWorkingTree === "",
+  status: headMatches && workingTreeClean && webFilesPinned ? "PASS" : "FAIL",
+  headMatches,
+  workingTreeClean,
   webFilesPinned,
   webManifestSha256,
   expectedWebManifestSha256: EXPECTED_WEB_MANIFEST_SHA256,
-  baselineSha,
+  frozenBlobs,
   headSha,
 });
 
@@ -280,14 +282,8 @@ const functionalSuites: SuiteSpec[] = [
   { key: "path-jail-and-trace", script: "tests/security/path-jail-and-trace.ts", args: browserEvidenceArgs, timeoutMs: 150_000 },
   { key: "tool-image-validation", script: "tests/security/tool-image-validation.ts", timeoutMs: 120_000 },
   { key: "sdk-durability", script: "tests/runtime/sdk-durability.ts", timeoutMs: 20 * 60_000 },
-  { key: "schema-upgrades", script: "tests/migration/schema-upgrades.ts", timeoutMs: 5 * 60_000 },
-  { key: "schema-14-to-25", script: "tests/migration/schema-upgrades.ts", args: ["25", "14"], timeoutMs: 5 * 60_000 },
-  { key: "schema-15-to-25", script: "tests/migration/schema-upgrades.ts", args: ["25", "15"], timeoutMs: 5 * 60_000 },
-  { key: "schema-16-to-17", script: "tests/migration/schema-upgrades.ts", args: ["17", "16", "dd1188d"], timeoutMs: 5 * 60_000 },
-  { key: "schema-17-to-25", script: "tests/migration/schema-upgrades.ts", args: ["25", "17"], timeoutMs: 5 * 60_000 },
-  { key: "schema-20-to-25", script: "tests/migration/schema-upgrades.ts", args: ["25", "20"], timeoutMs: 5 * 60_000 },
-  { key: "schema-24-to-25", script: "tests/migration/schema-upgrades.ts", args: ["25", "24"], timeoutMs: 5 * 60_000 },
-  { key: "governance-v19", script: "tests/migration/governance-v19.ts", timeoutMs: 5 * 60_000 },
+  { key: "installation", script: "tests/governance/installation.ts", timeoutMs: 5 * 60_000 },
+  { key: "cognitive-store", script: "tests/governance/cognitive-store.ts", timeoutMs: 5 * 60_000 },
   { key: "ledger", script: "tests/vault/ledger.ts", timeoutMs: 5 * 60_000 },
   { key: "privacy", script: "tests/vault/privacy.ts", timeoutMs: 60_000 },
   { key: "cognitive-disclosure", script: "tests/vault/cognitive-disclosure.ts", timeoutMs: 5 * 60_000 },
@@ -322,8 +318,6 @@ const functionalSuites: SuiteSpec[] = [
   { key: "mcp", script: "tests/runtime/mcp.ts", args: browserEvidenceArgs, timeoutMs: 180_000 },
   { key: "download-and-execute", script: "tests/sandbox/download-and-execute.ts", timeoutMs: 20 * 60_000 },
   { key: "background-worker", script: "tests/runtime/background-worker.ts", timeoutMs: 20 * 60_000 },
-  { key: "shadow-replay", script: "tests/runtime/shadow-replay.ts", timeoutMs: 20 * 60_000 },
-  { key: "skill-candidates", script: "tests/runtime/skill-candidates.ts", args: browserEvidenceArgs, timeoutMs: 20 * 60_000 },
   { key: "dreaming", script: "tests/runtime/dreaming.ts", args: browserEvidenceArgs, timeoutMs: 20 * 60_000 },
 ];
 const demoSuite: SuiteSpec = {
@@ -458,7 +452,6 @@ try {
   const summary = {
     runId,
     commitSha: headSha,
-    perfBaselineSha: baselineSha,
     status: allPassed ? "PASS" : "FAIL",
     executedAt: new Date().toISOString(),
     environment,

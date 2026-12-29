@@ -76,7 +76,7 @@ try {
   vault.registerConnectorSlot({ slotId: "github", kind: "github_mcp", target: serverId,
     secretValue: "SYNTHETIC_GITHUB_R08F", githubMcpBinding: { ...mcpPin, readOnlyRequired: true } });
   const active = host = await AegisHostRuntime.start({
-    dataDir: path.join(root, "host"), vault, now: () => now, egressPolicy: { stage: 3 },
+    dataDir: path.join(root, "host"), vault, now: () => now,
     routinesEnabled: true, routinePollIntervalMs: 3600_000, zone: "UTC", workspaceReadRoot: workspace, imapEndpoint: endpoint,
     githubMcpBridge: () => github ?? null,
     webFetchFixture: { loopbackOrigins: [slowOrigin] },
@@ -88,7 +88,7 @@ try {
         syntheticFixedUpperMu: 100, syntheticFixedActualMu: 60 },
     })),
   });
-  const web = server = await startWebServer({ host: active, port: 0, uiMode: "stage2", now: () => now,
+  const web = server = await startWebServer({ host: active, port: 0, now: () => now,
     consoleTokens: { owner, other } });
   const origin = web.baseUrl;
   const call = (route: string, cookie?: string, body?: Record<string, unknown>) => fetch(origin + route, {
@@ -232,8 +232,8 @@ try {
   await (await probe.submit({ type: "input", content: "Check offline execution." }, context)).wait(context);
   const probeStats = await model.stats();
   assert.ok(probeStats.records.some(record => (record.markerHits?.[mailHint] ?? 0) >= 2));
-  assert.ok(probeStats.records.some(record => record.markerHits?.["No sandbox templates configured"]));
-  assert.ok(probeStats.records.some(record => record.markerHits?.["sandbox_not_configured"]));
+  assert.ok(!probeStats.records.some(record => record.markerHits?.["No sandbox templates configured"]));
+  assert.ok(!probeStats.records.some(record => record.markerHits?.["sandbox_not_configured"]));
   assert.equal(active.govDb.prepare("SELECT count(*) AS n FROM sandbox_jobs").get()?.n, 0);
   assert.equal(active.govDb.prepare("SELECT count(*) AS n FROM audit_events WHERE event_type = 'worker_tool_interrupted'").get()?.n, 1);
   assert.equal(notificationCount(), 2);

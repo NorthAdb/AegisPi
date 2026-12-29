@@ -1,27 +1,15 @@
 import type { DatabaseSync } from "node:sqlite";
-import { liveProject, projectRecord } from "./project-disclosure.ts";
+import { temporaryProject, projectRecord, type Consent, type Identity } from "./project-disclosure.ts";
+import { hasInteractiveConversation } from "./conversation-authority.ts";
+import { projectEntries, projectContext, projectVersion, boundedProject } from "./project-fields.ts";
+import { directoryAccess, grantDirectory, managedRecord, type DirectoryChoice, isManagedSource } from "./managed-directory.ts";
+import { selectChoice } from "./continuity.ts";
 import type { VaultOwner } from "./vault-ledger.ts";
-import { mintId, sha256Hex } from "./canonical.ts";
+import { canonicalJson, mintId, sha256Hex } from "./canonical.ts";
 import { withImmediateTx, writeAuditEvent } from "./db.ts";
 
+export { grantSourceRead, grantModelDisclosure } from "./grant-writes.ts";
 export type SourceType = "memory" | "imap" | "github_mcp" | "workspace" | "workspace_write" | "skill";
-
-export function requireStoredMemorySources(db: DatabaseSync, now: number): void {
-  writeAuditEvent(db, {
-    entityType: "governance_policy",
-    entityId: "memory_sources",
-    eventKey: "stage3_memory_sources_enforced",
-    eventType: "stage3_memory_sources_enforced",
-    occurredAt: now,
-  });
-}
-
-export function requiresStoredMemorySources(db: DatabaseSync): boolean {
-  return Boolean(db.prepare(`
-    SELECT 1 FROM audit_events WHERE entity_type = 'governance_policy' AND entity_id = 'memory_sources'
-      AND event_key = 'stage3_memory_sources_enforced'
-  `).get());
-}
 
 export interface SourceReadGrantRow {
   grant_id: string;
@@ -69,16 +57,38 @@ type VaultReference = VaultDestination & {
 };
 
 interface WorkspaceAuthority {
+  validateManagedFile?(root:string,binding:string,source:ConversationSourceRow):boolean;
+  validateDirectory?: Parameters<typeof directoryAccess>[5];
+  ordinaryProject?(fields: string[]): boolean;
   recordVaultReference(auth: VaultReference, path: string): boolean;
   canReadLegacy(source: ConversationSourceRow): boolean;
-  vaultReadable(source: ConversationSourceRow, owner: { principalId: string; scopeId: string }, destination?: VaultDestination): boolean;
-  vaultAuthorityGrants?(source: ConversationSourceRow, owner: { principalId: string; scopeId: string }, destination?: VaultDestination): string[] | null;
+  vaultAuthorityGrants(source: ConversationSourceRow, owner: { principalId: string; scopeId: string }, destination?: VaultDestination): string[] | null;
 }
 
 const workspaceAuthorities = new WeakMap<DatabaseSync, WorkspaceAuthority>();
 
 export function registerWorkspaceAuthority(db: DatabaseSync, authority: WorkspaceAuthority): void {
   workspaceAuthorities.set(db, authority);
+}
+
+export function managedAccess(db:DatabaseSync, id:Identity, target:VaultDestination|undefined, now:number, writing=false,contextOnly=false) {
+  const validate = workspaceAuthorities.get(db)?.validateDirectory;
+  const src = managedRecord(db,id.runtimeEpoch,id.conversationId);
+  if (src && validate) return directoryAccess(db,id,src,target,now,validate,writing,contextOnly);
+}
+
+export function bindDirectory(db:DatabaseSync, owner:{principalId:string;scopeId:string}, projectId:string, revision:number,
+  choice:DirectoryChoice, now:number) {
+  const id = {...owner,runtimeEpoch:choice.runtimeEpoch,conversationId:choice.conversationId};
+  if (!db.isTransaction || managedRecord(db,id.runtimeEpoch,id.conversationId)) throw Error("directory_already_bound");
+  const grant = grantDirectory(db,id,projectId,revision,choice,now);
+  recordSourceInTx(db,{...id,...grant,sourceType:"managed_directory",sourceId:projectId,
+    versionRef:grant.contentDigest,title:"",now});
+  if (!managedAccess(db,id,choice.target,now,choice.write,!!choice.local)) throw Error("directory_changed");
+}
+
+export function ordinaryProject(db: DatabaseSync, fields:string[]) {
+  return workspaceAuthorities.get(db)?.ordinaryProject?.(fields) === true;
 }
 
 export function recordVaultReference(db: DatabaseSync, auth: VaultReference, path: string): boolean {
@@ -108,56 +118,6 @@ export function vaultGrantId(db: DatabaseSync, p: VaultGrant): string | undefine
   return listDestinationDisclosureGrants(db, p).find((grant) => grant.source_type === "vault_read" && grant.source_id === id &&
     grant.provider === p.provider && grant.model_id === p.modelId && grant.slot_name === p.slotName &&
     grant.base_url === p.baseUrl.replace(/\/+$/, ""))?.grant_id;
-}
-
-export function grantSourceRead(
-  db: DatabaseSync,
-  params: {
-    principalId: string;
-    scopeId: string;
-    sourceType: SourceType;
-    resourceId: string;
-    operations: string[];
-    constraints?: Record<string, unknown>;
-    now: number;
-  },
-): SourceReadGrantRow {
-  return withImmediateTx(db, () => {
-    const grantId = mintId("srg");
-    db.prepare(
-      `INSERT INTO source_read_grants(
-         grant_id, principal_id, scope_id, source_type, resource_id,
-         operations_json, constraints_json, created_at, revoked_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
-    ).run(
-      grantId,
-      params.principalId,
-      params.scopeId,
-      params.sourceType,
-      params.resourceId,
-      JSON.stringify(params.operations),
-      JSON.stringify(params.constraints ?? {}),
-      params.now,
-    );
-    writeAuditEvent(db, {
-      entityType: "source_read_grant",
-      entityId: grantId,
-      eventKey: `grant:${grantId}`,
-      eventType: "source_read_granted",
-      occurredAt: params.now,
-      details: {
-        principalId: params.principalId,
-        scopeId: params.scopeId,
-        sourceType: params.sourceType,
-        resourceId: params.resourceId,
-        operations: params.operations,
-        constraints: params.constraints ?? {},
-      },
-    });
-    return db
-      .prepare("SELECT * FROM source_read_grants WHERE grant_id = ?")
-      .get(grantId) as unknown as SourceReadGrantRow;
-  });
 }
 
 const sourceRevocationListeners = new WeakMap<DatabaseSync, Set<(owner: { principalId: string; scopeId: string }) => void>>();
@@ -233,8 +193,6 @@ export interface SourceReadCheckParams {
   operatorConnectionId?: string;
   ref?: string;
   path?: string;
-  scriptId?: string;
-  scriptSha256?: string;
 }
 
 function matchesSourceReadGrantRow(row: SourceReadGrantRow, params: SourceReadCheckParams): boolean {
@@ -253,8 +211,6 @@ function matchesSourceReadGrantRow(row: SourceReadGrantRow, params: SourceReadCh
     allowedRefs?: string[];
     allowedPaths?: string[];
     allowedRelPaths?: string[];
-    allowedScriptIds?: string[];
-    allowedScriptSha256?: string[];
   };
   if (constraints.operatorConnectionId !== params.operatorConnectionId) return false;
   if (constraints.operatorConnectionId &&
@@ -271,18 +227,6 @@ function matchesSourceReadGrantRow(row: SourceReadGrantRow, params: SourceReadCh
   }
   if (params.path && Array.isArray(constraints.allowedRelPaths)) {
     if (!constraints.allowedRelPaths.some((rule) => rule === "*" || workspacePathMatchesRule(params.path!, rule))) {
-      return false;
-    }
-  }
-  if (params.scriptId && Array.isArray(constraints.allowedScriptIds)) {
-    if (!constraints.allowedScriptIds.includes(params.scriptId) && !constraints.allowedScriptIds.includes("*")) {
-      return false;
-    }
-  }
-  if (params.scriptSha256 && Array.isArray(constraints.allowedScriptSha256)) {
-    const targetSha = params.scriptSha256.toLowerCase();
-    const allowedLower = constraints.allowedScriptSha256.map((s) => s.toLowerCase());
-    if (!allowedLower.includes(targetSha)) {
       return false;
     }
   }
@@ -330,13 +274,9 @@ function compareRankDescending(a: readonly number[], b: readonly number[]): numb
   return 0;
 }
 
-function selectSourceReadGrant(
-  db: DatabaseSync,
-  params: SourceReadCheckParams,
-  extraFilter?: (row: SourceReadGrantRow) => boolean,
-): { ok: true; grant: SourceReadGrantRow } | { ok: false; code: string; reason: string } {
+function sourceCandidates(db: DatabaseSync, params: SourceReadCheckParams) {
   const wildcardPrefix = `${params.sourceType}:*`;
-  const rows = db
+  return db
     .prepare(
       `SELECT * FROM source_read_grants
         WHERE principal_id = ?
@@ -352,7 +292,14 @@ function selectSourceReadGrant(
       params.resourceId,
       wildcardPrefix,
     ) as unknown as SourceReadGrantRow[];
+}
 
+function selectSourceReadGrant(
+  db: DatabaseSync,
+  params: SourceReadCheckParams,
+  extraFilter?: (row: SourceReadGrantRow) => boolean,
+): { ok: true; grant: SourceReadGrantRow } | { ok: false; code: string; reason: string } {
+  const rows = sourceCandidates(db, params);
   const qualified = rows.filter((row) => matchesSourceReadGrantRow(row, params) && (!extraFilter || extraFilter(row)));
   if (qualified.length > 0) {
     qualified.sort((a, b) => {
@@ -367,7 +314,7 @@ function selectSourceReadGrant(
   return {
     ok: false,
     code: "source_read_denied",
-    reason: `No active ${params.sourceType} grant for principal=${params.principalId} scope=${params.scopeId} resource=${params.resourceId} op=${params.operation}${params.ref ? ` ref=${params.ref}` : ""}${params.path ? ` path=${params.path}` : ""}${params.scriptId ? ` scriptId=${params.scriptId}` : ""}`,
+    reason: `No active ${params.sourceType} grant for principal=${params.principalId} scope=${params.scopeId} resource=${params.resourceId} op=${params.operation}${params.ref ? ` ref=${params.ref}` : ""}${params.path ? ` path=${params.path}` : ""}`,
   };
 }
 
@@ -375,24 +322,7 @@ export function checkSourceReadAuthorized(
   db: DatabaseSync,
   params: SourceReadCheckParams,
 ): { ok: true; grant: SourceReadGrantRow } | { ok: false; code: string; reason: string } {
-  const wildcardPrefix = `${params.sourceType}:*`;
-  const rows = db
-    .prepare(
-      `SELECT * FROM source_read_grants
-        WHERE principal_id = ?
-          AND scope_id = ?
-          AND source_type = ?
-          AND revoked_at IS NULL
-          AND (resource_id = ? OR resource_id = '*' OR resource_id = ?)`,
-    )
-    .all(
-      params.principalId,
-      params.scopeId,
-      params.sourceType,
-      params.resourceId,
-      wildcardPrefix,
-    ) as unknown as SourceReadGrantRow[];
-
+  const rows = sourceCandidates(db, params);
   for (const row of rows) {
     if (matchesSourceReadGrantRow(row, params)) {
       return { ok: true, grant: row };
@@ -402,65 +332,8 @@ export function checkSourceReadAuthorized(
   return {
     ok: false,
     code: "source_read_denied",
-    reason: `No active ${params.sourceType} grant for principal=${params.principalId} scope=${params.scopeId} resource=${params.resourceId} op=${params.operation}${params.ref ? ` ref=${params.ref}` : ""}${params.path ? ` path=${params.path}` : ""}${params.scriptId ? ` scriptId=${params.scriptId}` : ""}`,
+    reason: `No active ${params.sourceType} grant for principal=${params.principalId} scope=${params.scopeId} resource=${params.resourceId} op=${params.operation}${params.ref ? ` ref=${params.ref}` : ""}${params.path ? ` path=${params.path}` : ""}`,
   };
-}
-
-export function grantModelDisclosure(
-  db: DatabaseSync,
-  params: {
-    principalId: string;
-    scopeId: string;
-    sourceType: string;
-    sourceId: string;
-    provider: string;
-    modelId: string;
-    baseUrl: string;
-    slotName: string;
-    now: number;
-  },
-): ModelDisclosureGrantRow {
-  const normalizedUrl = params.baseUrl.replace(/\/+$/, "");
-  return withImmediateTx(db, () => {
-    const grantId = mintId("mdg");
-    db.prepare(
-      `INSERT INTO model_disclosure_grants(
-         grant_id, principal_id, scope_id, source_type, source_id,
-         provider, model_id, base_url, slot_name, created_at, revoked_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
-    ).run(
-      grantId,
-      params.principalId,
-      params.scopeId,
-      params.sourceType,
-      params.sourceId,
-      params.provider,
-      params.modelId,
-      normalizedUrl,
-      params.slotName,
-      params.now,
-    );
-    writeAuditEvent(db, {
-      entityType: "model_disclosure_grant",
-      entityId: grantId,
-      eventKey: `grant:${grantId}`,
-      eventType: "model_disclosure_granted",
-      occurredAt: params.now,
-      details: {
-        principalId: params.principalId,
-        scopeId: params.scopeId,
-        sourceType: params.sourceType,
-        sourceId: params.sourceId,
-        provider: params.provider,
-        modelId: params.modelId,
-        baseUrl: normalizedUrl,
-        slotName: params.slotName,
-      },
-    });
-    return db
-      .prepare("SELECT * FROM model_disclosure_grants WHERE grant_id = ?")
-      .get(grantId) as unknown as ModelDisclosureGrantRow;
-  });
 }
 
 export function revokeModelDisclosureGrant(
@@ -536,7 +409,10 @@ export function recordConversationSource(
     now: number;
   },
 ): ConversationSourceRow {
-  return withImmediateTx(db, () => {
+  return withImmediateTx(db, () => recordSourceInTx(db,params));
+}
+
+function recordSourceInTx(db:DatabaseSync, params:Parameters<typeof recordConversationSource>[1]) {
     const existing = db
       .prepare(
         `SELECT * FROM conversation_sources
@@ -575,7 +451,6 @@ export function recordConversationSource(
     return db
       .prepare("SELECT * FROM conversation_sources WHERE record_id = ?")
       .get(recordId) as unknown as ConversationSourceRow;
-  });
 }
 
 export function listConversationSources(
@@ -698,6 +573,7 @@ export interface SourceAuthorityEvidence {
   vaultGrantIds?: string[];
   vaultBinding?: string;
   vaultVersionId?: string;
+  choiceId?: string;
   projectRecordId?: string;
   projectNonce?: string;
   projectId?: string;
@@ -729,17 +605,12 @@ function readCheckParamsForRecordedSource(
     `).get(
       noteId, principalId, scopeId, now, src.version_ref, src.content_digest,
     ) as { domain: string } | undefined : undefined;
-    const legacyGrantOnly = !note && noteId && !requiresStoredMemorySources(db) && !db.prepare(`
-      SELECT 1 FROM memory_notes WHERE note_id = ?
-      UNION ALL SELECT 1 FROM memory_tombstones WHERE note_id = ?
-      LIMIT 1
-    `).get(noteId, noteId);
-    if ((!note && !legacyGrantOnly) || src.principal_id !== principalId ||
-        (note && ((meta["domain"] !== undefined && meta["domain"] !== note.domain) ||
-          !memoryDerivationIsCurrent(db, { principalId, scopeId, domain: note.domain, now }, noteId!)))) {
+    if (!note || !noteId || src.principal_id !== principalId ||
+        (meta["domain"] !== undefined && meta["domain"] !== note.domain) ||
+        !memoryDerivationIsCurrent(db, { principalId, scopeId, domain: note.domain, now }, noteId)) {
       return { kind: "denied", reason: "Recorded memory version is unavailable." };
     }
-    const domain = note?.domain ?? (typeof meta["domain"] === "string" ? meta["domain"] : "");
+    const domain = note.domain;
     const resourceId = domain ? `memory:${domain}` : src.source_id;
     return { kind: "grant", params: { principalId, scopeId, sourceType: "memory", resourceId, operation: "read" } };
   }
@@ -811,17 +682,8 @@ function collectRecordedSourceReadAuthority(
     destinationConversation?: string;
     now?: number;
     readChain?: SourceReadGrantEvidence[];
-    captureSpecial?: {
-      vaultGrantIds?: string[];
-      vaultBinding?: string;
-      vaultVersionId?: string;
-      projectRecordId?: string;
-      projectNonce?: string;
-      projectId?: string;
-      projectLinkId?: string;
-      projectScopeEpoch?: number;
-      workerTaskId?: string;
-    };
+    pinnedChoice?: string;
+    captureSpecial?: Omit<SourceAuthorityEvidence,"recordId"|"sourceType"|"readChain">;
   },
 ): { ok: true } | { ok: false; code: "source_read_revoked"; blockedSource: { sourceType: string; sourceId: string; title: string }; reason: string } {
   const visited = params.visited ?? new Set<string>();
@@ -832,12 +694,49 @@ function collectRecordedSourceReadAuthority(
 
   const src = params.source;
   const now = params.now ?? Date.now();
+  if (isManagedSource(src.source_type)) {
+    const access = managedAccess(db,{principalId:params.principalId,scopeId:params.scopeId,
+      conversationId:src.conversation_id,runtimeEpoch:src.runtime_epoch},params.vaultDestination,now,false,src.source_type!=="native_file");
+    const parent = managedRecord(db,src.runtime_epoch,src.conversation_id);
+    let validFile = false;
+    let choice = src.source_type==="managed_directory" && access?.pin.local ? access.pin.local.directory : access?.pin.disclose;
+    let disclosure = access?.disclosureId;
+    if (access && parent) {
+      if (src.source_type==="managed_directory") validFile = src.record_id===parent.record_id;
+      else if (src.parent_source_ids_json===JSON.stringify([parent.record_id])) {
+        const {local,binding,version} = access.pin;
+        if (local && src.source_type==="native_file") validFile = access.pin.future;
+        else if (local && src.source_type==="local_command" && local.result) {
+          const target = params.vaultDestination;
+          choice = local.result;
+          disclosure = target && selectChoice(db,{principalId:params.principalId,scopeId:params.scopeId,
+            projectId:parent.source_id,binding,version,operation:"result",target,ordinary:true,now},
+            {grantId:local.result,version})?.disclosureId;
+          validFile = !target || !!disclosure;
+        } else if (!local) validFile = !!workspaceAuthorities.get(db)?.validateManagedFile?.(access.root,parent.content_digest,src);
+      }
+    }
+    if (!validFile || !access || (params.destinationConversation && params.destinationConversation!==src.conversation_id) ||
+        (params.pinnedChoice && params.pinnedChoice!==choice)) {
+      return {ok:false,code:"source_read_revoked",blockedSource:{sourceType:src.source_type,sourceId:"",title:""},
+        reason:"Managed directory no longer authorized."};
+    }
+    if (params.captureSpecial && disclosure) {
+      params.captureSpecial.choiceId = choice;
+      params.captureSpecial.disclosureGrantId = disclosure;
+    }
+    return {ok:true};
+  }
   if (src.source_type === "project_context") {
     const consent = (!params.destinationConversation || params.destinationConversation === src.conversation_id)
-      ? liveProject(db, src, params, params.vaultDestination)
+      ? liveProject(db, src, params, params.vaultDestination, now, params.pinnedChoice)
       : undefined;
     if (consent) {
       if (params.captureSpecial) {
+        if (consent.choiceId) {
+          params.captureSpecial.choiceId = consent.choiceId;
+          params.captureSpecial.disclosureGrantId = consent.disclosureId;
+        }
         params.captureSpecial.projectRecordId = consent.recordId;
         params.captureSpecial.projectNonce = consent.nonce;
         params.captureSpecial.projectId = consent.projectId;
@@ -875,30 +774,17 @@ function collectRecordedSourceReadAuthority(
       params.captureSpecial.workerTaskId = taskId;
     }
   } else if (src.source_type === "vault_read") {
-    const authority = workspaceAuthorities.get(db);
-    if (params.captureSpecial && authority?.vaultAuthorityGrants) {
-      const grants = authority.vaultAuthorityGrants(src, params, params.vaultDestination);
-      if (!grants) {
-        return {
-          ok: false,
-          code: "source_read_revoked",
-          blockedSource: { sourceType: src.source_type, sourceId: "", title: "" },
-          reason: "Vault authority is unavailable for this source.",
-        };
-      }
-      params.captureSpecial.vaultGrantIds = grants;
-      if (typeof meta["vaultBinding"] === "string") params.captureSpecial.vaultBinding = meta["vaultBinding"];
-      params.captureSpecial.vaultVersionId = src.version_ref;
-    } else if (!authority?.vaultReadable(src, params, params.vaultDestination)) {
+    const grants = workspaceAuthorities.get(db)?.vaultAuthorityGrants(src, params, params.vaultDestination);
+    if (!grants) {
       return {
         ok: false,
         code: "source_read_revoked",
         blockedSource: { sourceType: src.source_type, sourceId: "", title: "" },
         reason: "Vault authority is unavailable for this source.",
       };
-    } else if (params.captureSpecial) {
-      const metaGrants = Array.isArray(meta["grantIds"]) ? meta["grantIds"].filter((g): g is string => typeof g === "string") : [];
-      params.captureSpecial.vaultGrantIds = [...new Set(metaGrants)].sort();
+    }
+    if (params.captureSpecial) {
+      params.captureSpecial.vaultGrantIds = grants;
       if (typeof meta["vaultBinding"] === "string") params.captureSpecial.vaultBinding = meta["vaultBinding"];
       params.captureSpecial.vaultVersionId = src.version_ref;
     }
@@ -927,16 +813,7 @@ function collectRecordedSourceReadAuthority(
           reason: "Workspace source grant or root binding no longer matches.",
         };
       }
-      const chk = params.readChain
-        ? selectSourceReadGrant(db, spec.params, extraFilter)
-        : (() => {
-            const res = checkSourceReadAuthorized(db, spec.params);
-            if (!res.ok) return res;
-            if (extraFilter && !extraFilter(res.grant)) {
-              return selectSourceReadGrant(db, spec.params, extraFilter);
-            }
-            return res;
-          })();
+      const chk = selectSourceReadGrant(db, spec.params, extraFilter);
       if (!chk.ok) {
         return {
           ok: false,
@@ -1263,13 +1140,61 @@ export function matchesWorkspaceDisclosureGrant(
       (grant.source_type === "workspace_read" && grant.source_id === workspaceModelSourceId(sourceId, digest, root)));
 }
 
+// Rebuild only the bounded current projection. A source identifies a specific
+// project link and fact generation, never a reusable prompt or permission.
+function persistentProject(db:DatabaseSync, id:Identity, now:number, target?:VaultDestination, pinned?:string) {
+  if (!hasInteractiveConversation(db,id) || getWorkerExecutionRoot(db,id.runtimeEpoch,id.conversationId)) return;
+  const row = db.prepare(`SELECT p.project_id,p.name,p.goal,s.link_id,sc.scope_epoch FROM projects p
+    JOIN project_sources s USING(project_id) JOIN scopes sc USING(scope_id)
+    WHERE p.principal_id=? AND p.scope_id=? AND p.status='active' AND p.vault_binding IS NULL
+      AND s.kind='conversation' AND s.runtime_epoch=? AND s.source_id=?
+      AND s.entry_id IS NULL AND s.detached_at IS NULL`)
+    .get(id.principalId,id.scopeId,id.runtimeEpoch,id.conversationId);
+  if (!row) return;
+  const projectId = String(row.project_id), linkId = String(row.link_id);
+  const data = projectContext({projectId,name:String(row.name),goal:String(row.goal),entries:projectEntries(db,projectId).entries});
+  const payload = boundedProject(data, fields => ordinaryProject(db,fields));
+  if (!payload) return;
+  const version = projectVersion(db,projectId,data);
+  const choice = selectChoice(db,{...id,projectId,operation:"background",target,version,ordinary:true,now},pinned ? {grantId:pinned,version} : undefined);
+  if (!choice?.destination || !choice.disclosureId) return;
+  return {...id,projectId,linkId,scopeEpoch:Number(row.scope_epoch),payload,destination:choice.destination,
+    nonce:"v26:"+sha256Hex(canonicalJson([version,linkId])),choiceId:choice.grantId,disclosureId:choice.disclosureId};
+}
+
+// Internal admission only. No console action, fallback grant or transcript upgrade.
+export function bindProjectChoice(db:DatabaseSync, id:Identity, target:VaultDestination, now:number,
+  expected?:{projectId:string;linkId:string}): ConversationSourceRow | undefined {
+  if (!db.isTransaction) return withImmediateTx(db,()=>bindProjectChoice(db,id,target,now,expected));
+  if (target.slotName!=="router" || projectRecord(db,id.runtimeEpoch,id.conversationId)) return;
+  const c = persistentProject(db,id,now,target);
+  if (!c || (expected && (expected.projectId!==c.projectId || expected.linkId!==c.linkId))) return;
+  return recordSourceInTx(db,{...id,sourceType:"project_context",sourceId:c.projectId,
+    versionRef:c.nonce,contentDigest:sha256Hex(c.payload),title:"",now});
+}
+
+export function liveProject(db:DatabaseSync, source:ConversationSourceRow, owner:{principalId:string;scopeId:string},
+  target?:VaultDestination, now=Date.now(), pinned?:string): Omit<Consent,"current"> | undefined {
+  if (source.version_ref.startsWith("v26:")) {
+    try {
+      const grant = persistentProject(db,{principalId:owner.principalId,scopeId:owner.scopeId,
+        runtimeEpoch:source.runtime_epoch,conversationId:source.conversation_id},now,target,pinned);
+      if (grant && grant.projectId===source.source_id && grant.principalId===source.principal_id &&
+          grant.nonce===source.version_ref && sha256Hex(grant.payload)===source.content_digest &&
+          source.parent_source_ids_json==="[]") return {...grant,recordId:source.record_id};
+    } catch { /* corrupt or unavailable evidence */ }
+    return;
+  }
+  return temporaryProject(db,source,owner,target);
+}
+
 export function projectToolAllowed(db:DatabaseSync,runtimeEpoch:string,conversationId:string,
-  owner:{principalId:string;scopeId:string}) {
+  owner:{principalId:string;scopeId:string},now=Date.now()) {
   const source = projectRecord(db,runtimeEpoch,conversationId);
   if (!source) return true;
-  const consent = liveProject(db,source,owner);
+  const consent = liveProject(db,source,owner,undefined,now);
   return !!consent && checkConversationModelDisclosure(db,{
-    ...owner,runtimeEpoch,conversationId,...consent.destination,
+    ...owner,runtimeEpoch,conversationId,...consent.destination,now,
   }).ok;
 }
 
@@ -1388,17 +1313,7 @@ export function evaluateConversationModelDisclosure(
 
   for (const src of sources) {
     const readChain: SourceReadGrantEvidence[] = [];
-    const special: {
-      vaultGrantIds?: string[];
-      vaultBinding?: string;
-      vaultVersionId?: string;
-      projectRecordId?: string;
-      projectNonce?: string;
-      projectId?: string;
-      projectLinkId?: string;
-      projectScopeEpoch?: number;
-      workerTaskId?: string;
-    } = {};
+    const special: Omit<SourceAuthorityEvidence,"recordId"|"sourceType"|"readChain"> = {};
 
     const readStillActive = collectRecordedSourceReadAuthority(db, {
       principalId: params.principalId,
@@ -1423,7 +1338,7 @@ export function evaluateConversationModelDisclosure(
       return readStillActive;
     }
 
-    if (src.source_type === "worker_output" || src.source_type === "vault_read" || src.source_type === "project_context") {
+    if (src.source_type === "worker_output" || src.source_type === "vault_read" || isManagedSource(src.source_type) || src.source_type === "project_context") {
       evidence.push({
         recordId: src.record_id,
         sourceType: src.source_type,
@@ -1490,7 +1405,10 @@ export function verifyRecordedSourceAuthority(
   }
 
   const required: SourceReadGrantEvidence[] = [];
+  const captured: Partial<SourceAuthorityEvidence> = {};
   const liveRead = collectRecordedSourceReadAuthority(db, {
+    pinnedChoice: evidence.choiceId,
+    captureSpecial: isManagedSource(src.source_type) || src.source_type === "project_context" ? captured : undefined,
     readChain: required,
     principalId: params.principalId,
     scopeId: params.scopeId,
@@ -1538,16 +1456,11 @@ export function verifyRecordedSourceAuthority(
     }
   }
 
-  if (src.source_type === "project_context") {
-    const consent = liveProject(db, src, { principalId: params.principalId, scopeId: params.scopeId }, params.destination);
-    if (
-      !consent ||
-      consent.recordId !== evidence.projectRecordId ||
-      consent.nonce !== evidence.projectNonce ||
-      consent.projectId !== evidence.projectId ||
-      consent.linkId !== evidence.projectLinkId ||
-      consent.scopeEpoch !== evidence.projectScopeEpoch
-    ) {
+  if (isManagedSource(src.source_type) || src.source_type === "project_context") {
+    if (captured.projectRecordId !== evidence.projectRecordId ||
+        captured.projectNonce !== evidence.projectNonce || captured.projectId !== evidence.projectId ||
+        captured.projectLinkId !== evidence.projectLinkId || captured.projectScopeEpoch !== evidence.projectScopeEpoch ||
+        captured.choiceId !== evidence.choiceId || captured.disclosureGrantId !== evidence.disclosureGrantId) {
       return { ok: false, code: "disclosure_denied", reason: "Original project confirmation is no longer active." };
     }
     return { ok: true };

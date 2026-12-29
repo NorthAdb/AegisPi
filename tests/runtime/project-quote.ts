@@ -18,11 +18,11 @@ const root = mkdtempSync(path.join(tmpdir(), "quote-check-"));
 
 const fake = await startFakeModelServer(path.join(root, "model"));
 try {
-  for (const mode of ["file","parent","send","lifecycle","stop","close"] as const) {
+  for (const mode of ["file","parent","send","binding","roundTrip","lifecycle","stop","close"] as const) {
     const vault = path.join(root, mode);
     mkdirSync(vault);
     let beforeSend: (() => void) | undefined;
-    const profile = {now:Date.now(),strict:false,onReservationRecorded:()=>beforeSend?.()};
+    const profile = {now:Date.now(),unbound:false,onReservationRecorded:()=>beforeSend?.()};
     const app = await openCognitiveFixture(path.join(root,"data-"+mode),vault,fake.baseUrl,undefined,profile);
     let closed = false;
     try {
@@ -130,22 +130,21 @@ try {
       const stale = await preview();
       await post("quote",stale,409,second);
       await post("quote",stale,409);
-      async function setProfile(trustProfile: "standard" | "strict") {
+      async function setVault(vaultRoot: string | null) {
         const response = await fetch(origin+"/api/operator-settings", {
-          method:"PATCH", headers:{origin,cookie,"content-type":"application/json"}, body:JSON.stringify({trustProfile}) });
+          method:"PATCH", headers:{origin,cookie,"content-type":"application/json"}, body:JSON.stringify({vaultRoot}) });
         assert.equal(response.status,200,await response.text());
-        profile.strict = trustProfile === "strict";
       }
-      if (mode === "lifecycle") {
-        for (const reason of ["profile","cancel","logout"]) {
+      if (mode === "lifecycle" || mode === "binding") {
+        for (const reason of mode === "binding" ? ["binding"] : ["cancel","logout"]) {
           const ticket = await preview();
           await fake.queue({scripts:[{kind:"text",modelId:router,firstChunkBarrierKey:reason,
             chunks:["禁止展示首段","禁止展示尾段"],chunkDelayMs:900}]});
           const late = request("projects/quote",ticket,cookie);
           assert.ok((await fake.waitBarrier(reason)).arrived);
-          if (reason === "profile") {
-            await setProfile("strict");
-            await setProfile("standard");
+          if (reason === "binding") {
+            await setVault(null);
+            await setVault(vault);
           } else if (reason === "cancel") await post("quote",{cancel:ticket.confirm});
           else assert.ok((await request("auth/logout",{},cookie)).ok);
           const discarded = await late;
@@ -155,15 +154,19 @@ try {
         }
         continue;
       }
-      const roundTrip = await preview();
-      await setProfile("strict");
-      await setProfile("standard");
-      await post("quote",roundTrip,409);
-      const strict = await preview();
-      profile.strict = true;
+      if (mode === "roundTrip") {
+        const roundTrip = await preview();
+        await setVault(null);
+        await setVault(vault);
+        await post("quote",roundTrip,409);
+        assert.equal((await post("quote", selected)).available, false);
+        continue;
+      }
+      const detached = await preview();
+      profile.unbound = true;
       assert.equal((await post("quote",selected)).available,false);
-      await post("quote",strict,409);
-      profile.strict = false;
+      await post("quote",detached,409);
+      profile.unbound = false;
       const slots = host.config.modelSlots;
       const swap = await preview();
       const old = slots[0]!;

@@ -28,7 +28,7 @@ type Alert = { itemId: string; title: string; reason: string; evidence: string; 
 
 export function createRadarScheduler(options: {
   host: () => AegisHostRuntime; owner: () => CognitiveOwner; assertActive: (owner: CognitiveOwner) => { root: string };
-  wiki: (owner: CognitiveOwner, standard?: boolean, disclosure?: CognitiveDisclosure) => Knowledge;
+  wiki: (owner: CognitiveOwner, disclosure?: CognitiveDisclosure) => Knowledge;
   permission: (owner: CognitiveOwner) => CognitiveDisclosure;
   writer: (owner: CognitiveOwner) => ReturnType<typeof createVaultWriter>;
   guard: (value: string) => void; enqueue: (owner: CognitiveOwner, entry: CaptureEntry) => string;
@@ -225,7 +225,7 @@ export function createRadarScheduler(options: {
   };
   function briefing(owner: CognitiveOwner) {
     const disclosure = options.permission(owner);
-    const wiki = options.wiki(owner, true, disclosure);
+    const wiki = options.wiki(owner, disclosure);
     return createRadarBriefing({ db: host().govDb, owner, wiki, writer: options.writer(owner), guard,
       assertActive: () => { ensure(owner); disclosure.check(); },
       include: item => disclosure.reuse("triage", item.item_id, triageDigest(item)),
@@ -305,7 +305,7 @@ export function createRadarScheduler(options: {
     if (db.prepare("SELECT 1 FROM audit_events WHERE entity_type = 'wiki_lint' AND entity_id = ? AND event_key = ?")
       .get(key, issued(eventKey))) return;
     const disclosure = options.permission(owner);
-    const lint = createWikiLint({ owner, root: ensure(owner).root, wiki: options.wiki(owner, true, disclosure), guard, staleDays: host().config.dreamingStaleDays ?? 120,
+    const lint = createWikiLint({ owner, root: ensure(owner).root, wiki: options.wiki(owner, disclosure), guard, staleDays: host().config.dreamingStaleDays ?? 120,
       assertActive: () => {
         ensure(owner);
         if (!manual && !quiet?.(now())) throw new Error("wiki_lint_window_closed");

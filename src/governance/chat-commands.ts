@@ -60,21 +60,74 @@ export type RegisterChatCommandResult =
   | { action: "pending_reconcile"; command: ChatCommandRow }
   | { action: "conflict"; command: ChatCommandRow };
 
-export function registerOrLookupChatCommand(
-  db: DatabaseSync,
-  params: {
-    principalId: string;
-    runtimeEpoch: string;
-    conversationId: string;
-    chatKey: string;
-    content: string;
-    whenBusy?: "followUp" | "steer";
-    now: number;
-  },
-): RegisterChatCommandResult {
-  const contentDigest = params.whenBusy === "steer"
-    ? sha256Hex(canonicalJson({ content: params.content, whenBusy: "steer" }))
-    : computeChatContentDigest(params.content);
+type ChatIntent = {
+  principalId: string;
+  runtimeEpoch: string;
+  conversationId: string;
+  chatKey: string;
+  content: string;
+  whenBusy?: "followUp" | "steer";
+  attachmentIds?: string[];
+  managedFile?: { path: string; version: string };
+  now: number;
+};
+
+function intentDigest({ content, whenBusy, attachmentIds, managedFile }: ChatIntent) {
+  if (!whenBusy && !attachmentIds && !managedFile) return computeChatContentDigest(content);
+  return sha256Hex(canonicalJson({
+    content, ...(whenBusy && { whenBusy }), ...(attachmentIds && { attachmentIds }), ...(managedFile && { managedFile }),
+  }));
+}
+
+// A receipt identifies the submitted intent, not the current bytes or delivery destination.
+export function lookupChatCommand(db: DatabaseSync, params: ChatIntent): RegisterChatCommandResult | undefined {
+  const contentDigest = intentDigest(params);
+  const existing = db
+    .prepare(
+      `SELECT * FROM chat_commands
+        WHERE principal_id = ?
+          AND runtime_epoch = ?
+          AND conversation_id = ?
+          AND chat_key = ?`,
+    )
+    .get(
+      params.principalId,
+      params.runtimeEpoch,
+      params.conversationId,
+      params.chatKey,
+    ) as ChatCommandRow | undefined;
+
+  if (existing) {
+    if (existing.content_digest !== contentDigest) {
+      writeAuditEvent(db, {
+        entityType: "chat_command",
+        entityId: existing.command_id,
+        eventKey: `conflict:${existing.command_id}:${contentDigest.slice(0, 12)}:${params.now}`,
+        eventType: "chat_command_conflict",
+        occurredAt: params.now,
+        details: {
+          principalId: params.principalId,
+          runtimeEpoch: params.runtimeEpoch,
+          conversationId: params.conversationId,
+          chatKey: params.chatKey,
+          existingDigest: existing.content_digest,
+          incomingDigest: contentDigest,
+        },
+      });
+      return { action: "conflict", command: existing };
+    }
+    if (existing.status === "ADMITTED") {
+      return { action: "already_admitted", command: existing };
+    }
+    if (existing.status === "PENDING_RECONCILE") {
+      return { action: "pending_reconcile", command: existing };
+    }
+    return { action: "proceed_admit", created: false, command: existing };
+  }
+}
+
+export function registerOrLookupChatCommand(db: DatabaseSync, params: ChatIntent): RegisterChatCommandResult {
+  const contentDigest = intentDigest(params);
   const contentPreview = params.content.slice(0, 120);
   const piRequestId = deriveStablePiRequestId({
     principalId: params.principalId,
@@ -84,48 +137,8 @@ export function registerOrLookupChatCommand(
   });
 
   return withImmediateTx(db, () => {
-    const existing = db
-      .prepare(
-        `SELECT * FROM chat_commands
-          WHERE principal_id = ?
-            AND runtime_epoch = ?
-            AND conversation_id = ?
-            AND chat_key = ?`,
-      )
-      .get(
-        params.principalId,
-        params.runtimeEpoch,
-        params.conversationId,
-        params.chatKey,
-      ) as ChatCommandRow | undefined;
-
-    if (existing) {
-      if (existing.content_digest !== contentDigest) {
-        writeAuditEvent(db, {
-          entityType: "chat_command",
-          entityId: existing.command_id,
-          eventKey: `conflict:${existing.command_id}:${contentDigest.slice(0, 12)}:${params.now}`,
-          eventType: "chat_command_conflict",
-          occurredAt: params.now,
-          details: {
-            principalId: params.principalId,
-            runtimeEpoch: params.runtimeEpoch,
-            conversationId: params.conversationId,
-            chatKey: params.chatKey,
-            existingDigest: existing.content_digest,
-            incomingDigest: contentDigest,
-          },
-        });
-        return { action: "conflict", command: existing };
-      }
-      if (existing.status === "ADMITTED") {
-        return { action: "already_admitted", command: existing };
-      }
-      if (existing.status === "PENDING_RECONCILE") {
-        return { action: "pending_reconcile", command: existing };
-      }
-      return { action: "proceed_admit", created: false, command: existing };
-    }
+    const prior = lookupChatCommand(db, params);
+    if (prior) return prior;
 
     const commandId = mintId("cmd");
     db.prepare(

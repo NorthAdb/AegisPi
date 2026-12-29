@@ -3,7 +3,7 @@
 // Spawns as a child process so the ten-minute demo can force kill a real host
 // PID and restart on the same port + epoch. Wires the real AegisHostRuntime, the real
 // web server (web/dist + the official API surface), the real Docker sandbox templates,
-// and the test-only stageThreeSandboxFixture network seam that every accepted stage-three
+// and the test-only sandboxFixture network seam that every accepted stage-three
 // suite uses: the formal CLI acquisition path is fail-closed against synthetic origins by
 // design (PR2 removed gateway exceptions; ADR-0004), so the fixture network is the
 // sanctioned seam for local acceptance runs.
@@ -64,11 +64,12 @@ if (config.imap) {
 }
 
 const importer = config.workspaceDir ? new ManagedWorkspaceImporter(config.workspaceDir) : undefined;
-mkdirSync(path.join(config.dataDir, "demo-empty-mount"), { recursive: true });
+const emptyMount = path.join(path.dirname(configPath), "demo-empty-mount");
+if (importer) mkdirSync(emptyMount, { recursive: true });
 const hostConfig: AegisHostConfig = {
   dataDir: config.dataDir,
   vault,
-  egressPolicy: { stage: 3 },
+
   ...(importer && config.workspaceDir ? {
     workspaceReadRoot: config.workspaceDir,
     managedWorkspaceImporter: importer,
@@ -77,7 +78,7 @@ const hostConfig: AegisHostConfig = {
       assert.ok(target.ok);
       const job = await runTaskInDockerSandboxAsync({
         approvedImageId: config.approvedImageId!,
-        inputSnapshotDir: path.join(config.dataDir, "demo-empty-mount"),
+        inputSnapshotDir: emptyMount,
         nodeScript: 'require("node:fs").writeFileSync(' +
           JSON.stringify("/out/" + target.normalizedRelPath) + "," + JSON.stringify(request.content) + ");",
       });
@@ -116,11 +117,11 @@ const hostConfig: AegisHostConfig = {
   skillsEnabled: true,
   ...(config.dreamingQuietHours ? { dreamingQuietHours: config.dreamingQuietHours } : {}),
   ...(config.sandbox ? {
-    stageThreeSandbox: {
+    sandbox: {
       managedAcquisition: config.sandbox.managedAcquisition,
       templates: config.sandbox.templates,
     },
-    stageThreeSandboxFixture: { network: config.sandbox.fixtureNetwork },
+    sandboxFixture: { network: config.sandbox.fixtureNetwork },
   } : {}),
   modelSlots: [
     {
@@ -146,24 +147,6 @@ const hostConfig: AegisHostConfig = {
       slotName: "worker",
       provider: "fake-local",
       modelId: config.model.workerModelId,
-      baseUrl: config.model.baseUrl,
-      credentialSlotId: "slot:demo-model",
-      contextWindow: 128_000,
-      maxTokens: 1024,
-      outboundAuthorized: true,
-      priceSchedule: {
-        priceVersion: config.model.priceVersion,
-        inputPerMTokMu: 0,
-        outputPerMTokMu: 0,
-        syntheticFixedUpperMu: 100,
-        syntheticFixedActualMu: 60,
-      },
-    },
-    {
-      pool: "shadow",
-      slotName: "router",
-      provider: "fake-local",
-      modelId: config.model.routerModelId,
       baseUrl: config.model.baseUrl,
       credentialSlotId: "slot:demo-model",
       contextWindow: 128_000,
@@ -204,7 +187,6 @@ try {
   host = await AegisHostRuntime.start(hostConfig);
   web = await startWebServer({
     host,
-    uiMode: "stage2",
     port: config.port,
     consoleTokens: config.consoleTokens,
   });

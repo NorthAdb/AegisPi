@@ -95,15 +95,3 @@ export function compare(rows: Row[], dev: boolean) {
   });
   return { metrics, changes, rows };
 }
-
-export function verifyReplay(rows: Row[]) {
-  for (const row of rows) {
-    const b = frozen.perQuery.find(x => x.id === row.id)!;
-    assert.deepEqual(row.paths, b.returnedPaths, row.id);
-    assert.deepEqual(row.negatives, b.negativeIntrusions, row.id);
-    assert.equal(row.rank || null, b.firstRelevantRank, row.id);
-    assert.equal(row.title, Boolean(b.titleHit), row.id);
-    assert.equal(row.covered, Boolean(b.answerableWindowCovered), row.id);
-    assert.equal(row.first, Boolean(b.top1DirectlySupports), row.id);
-  }
-}

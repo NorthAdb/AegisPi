@@ -87,7 +87,13 @@ try {
         assert.equal((await post("save",ignore)).revision,4);
         await post("save",ignore);
         assert.equal((await detail()).impacts.length,0);
+        // No wake-up is delivered after the fixture closes. Recovery must drain more
+        // than a single four-event polling batch from the durable queue.
+        for (let n=0;n<9;n++) archive("backlog"+n,"Unrelated release note "+n);
+        assert.ok(Number(db.prepare("SELECT count(*) n FROM project_pending").get()?.n)>4);
       } else {
+        await eventually(async () => db.prepare("SELECT count(*) n FROM project_pending").get()?.n===0, 9000);
+        assert.equal((await detail()).impacts.length,0);
         archive("repost","转载\n停止支持 Ruby 3.1。");
         drain();
         assert.equal((await detail()).impacts.length,0);

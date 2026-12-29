@@ -1,8 +1,10 @@
+import { projectTools } from "./tool-access.ts";
 import type { Api, AssistantMessage, AssistantMessageEventStream, Context, Model, Models, ModelsSimpleStreamOptions, UserMessage } from "@earendil-works/pi-ai";
 import { mintId } from "../governance/canonical.ts";
 import { withImmediateTx, writeAuditEvent } from "../governance/db.ts";
-import { hasProjectConfirmations, liveProject, projectRecord } from "../governance/project-disclosure.ts";
-import { checkConversationModelDisclosure } from "../governance/policy.ts";
+import { retireOtherDestinations } from "../governance/continuity.ts";
+import { hasProjectConfirmations, projectRecord } from "../governance/project-disclosure.ts";
+import { liveProject, checkConversationModelDisclosure } from "../governance/policy.ts";
 import { createHostModelsEgress, type HostModelsConfig } from "./models.ts";
 import { projectPublication } from "./pi-sdk/project-publication.ts";
 import type { BoundRequestHandle, RequestAuthorityGuard } from "./pi-sdk/request-guard.ts";
@@ -38,6 +40,9 @@ function withBackground(context:Context, payload:string, timestamp:number):Conte
 // still owns admission, actual destination, dispatch, redaction and billing.
 export function createProjectAwareEgress(config: HostModelsConfig & { requestGuard?: RequestAuthorityGuard }) {
   const db = config.govDb;
+  const reconcile = (slots: HostModelsConfig["slots"]) => retireOtherDestinations(db,
+    slots.find(s => s.slotName==="router" && (s.pool ?? "prod")==="prod" && s.outboundAuthorized),
+    config.now?.() ?? Date.now());
   const record = (id:string) => projectRecord(db,config.getRuntimeEpoch(),id);
   let lastBound: BoundRequestHandle | null = null;
   const { requestGuard, onRequestAuthorityBound: userOnBound, ...baseConfig } = config;
@@ -49,18 +54,19 @@ export function createProjectAwareEgress(config: HostModelsConfig & { requestGua
       userOnBound?.(info);
     },
   });
+  if (requestGuard) reconcile(config.slots);
   function prepare(model:Model<Api>, context:Context, options?:ModelsSimpleStreamOptions) {
-    // Without an active confirmation the original egress still checks all
-    // historical sources and denies revoked transcripts.
-    if (!hasProjectConfirmations(db)) return;
     const attr = config.telemetry.resolve(options?.telemetry);
     const owner = attr && config.resolveBudgetOwner(attr,model);
     if (!owner) return;
     const conversationId = owner.conversationId;
     const source = record(conversationId);
-    if (!source) return;
+    if (!source || (!source.version_ref.startsWith("v26:") && !hasProjectConfirmations(db))) return;
+    if (!requestGuard && source.version_ref.startsWith("v26:")) throw Error("disclosure_denied");
     const auth = config.resolveConversationAuth?.(conversationId);
-    const project = auth && liveProject(db,source,auth);
+    const project = auth && liveProject(db,source,auth,{
+      provider:model.provider, modelId:model.id, baseUrl:model.baseUrl, slotName:owner.purpose,
+    },config.now?.() ?? Date.now());
     // This preflight runs before the frozen egress controller owns the request.
     const deny = (): never => {
       const requestId = mintId("mreq");
@@ -82,9 +88,16 @@ export function createProjectAwareEgress(config: HostModelsConfig & { requestGua
     const input = withBackground(context,payload,source.created_at);
     return {input,allowed};
   }
+  function filterTools(model:Model<Api>, ctx:Context, options?:ModelsSimpleStreamOptions) {
+    const attr = config.telemetry.resolve(options?.telemetry);
+    const owner = attr && config.resolveBudgetOwner(attr,model);
+    return requestGuard?.toolAllowed && owner && ["router","worker","compaction"].includes(owner.purpose)
+      ? projectTools(ctx,owner.conversationId,requestGuard.toolAllowed) : ctx;
+  }
   const models:Models = {
     ...inner.models,
     streamSimple(model,ctx,options) {
+      ctx = filterTools(model,ctx,options);
       const p = prepare(model,ctx,options);
       lastBound = null;
       let stream: AssistantMessageEventStream;
@@ -124,6 +137,7 @@ export function createProjectAwareEgress(config: HostModelsConfig & { requestGua
       return guarded;
     },
     async completeSimple(model,ctx,options) {
+      ctx = filterTools(model,ctx,options);
       const p = prepare(model,ctx,options);
       lastBound = null;
       let pending: Promise<AssistantMessage>;
@@ -151,7 +165,11 @@ export function createProjectAwareEgress(config: HostModelsConfig & { requestGua
   return {
     ...inner,
     swapModelSlots: (...args: Parameters<typeof inner.swapModelSlots>) => {
-      inner.swapModelSlots(...args);
+      inner.swapModelSlots(args[0], () => {
+        // Invalidate before persisted settings can point at another endpoint.
+        if (requestGuard) reconcile(args[0]);
+        args[1]?.();
+      });
       requestGuard?.recheckActiveRequests();
     },
     models: Object.freeze(models),

@@ -54,14 +54,14 @@ function barrier(at: Cut): never {
 async function boot(dir: string, baseUrl: string, clock: { now: number }, cut?: Cut) {
   const dataDir = data(dir), root = vaultRoot(dir);
   const vault = new HostCredentialVault();
-  const egressPolicy = { stage: 3 as const };
+  const egressPolicy = {};
   const workspace = createVaultWorkspace({ dataDir, owner, legacyRoot: () => undefined,
-    preferences: () => ({ trustProfile: "standard", vaultRoot: root }) });
+    preferences: () => ({ vaultRoot: root }) });
   vault.registerSlot({ slotId: "fixture", provider: "fake-local", allowedBaseUrls: [baseUrl],
     allowedModelIds: [router, worker], priceVersion: "fixture" }, "SYNTHETIC_M3_MODEL", egressPolicy);
   const operatorSettings = openOperatorSettings(dataDir, {
     defaults: { routerModelId: router, workerModelId: worker, routerMaxTokens: 4096, workerMaxTokens: 4096,
-      gmailMailbox: null, githubWritesEnabled: false, trustProfile: "standard", vaultRoot: root },
+      gmailMailbox: null, githubWritesEnabled: false, vaultRoot: root },
     modelChoices: [router, worker], outputLimits: { router: 4096, worker: 4096 },
     gmailMailboxes: [], githubWritesAvailable: false,
   });
@@ -114,7 +114,7 @@ async function open(dir: string, baseUrl: string, clock: { now: number }, cut?: 
     assert.equal(host.startupReport.pairedCheck.ok, true);
     assert.equal(host.health, "READY");
     pipeline.kick();
-    web = await startWebServer({ host, cognitive: pipeline, operatorSettings, uiMode: "stage2", port: 0,
+    web = await startWebServer({ host, cognitive: pipeline, operatorSettings, port: 0,
       consoleToken: tokens.owner, consoleTokens: { observer: tokens.observer } });
     const origin = web.baseUrl;
     const login = await fetch(origin + "/api/auth/login", { method: "POST", headers: { origin, "content-type": "application/json" },
@@ -364,13 +364,15 @@ async function exerciseControl(dir: string, fake: FakeModelHandle, mode: Control
     for (const suffix of ["", "-shm", "-wal"]) {
       if (existsSync(trace + suffix)) renameSync(trace + suffix, join(dir, "retained.sqlite" + suffix));
     }
-    const { host } = await boot(dir, fake.baseUrl, { now: base + 1_000 });
-    try {
-      assert.equal(host.startupReport.pairedCheck.ok, false);
-      assert.equal(host.health, "NEEDS_ATTENTION");
-      assert.equal(host.isAcceptingCommands, false);
-      assert.deepEqual(ledger(host.govDb).record, prior.record);
-    } finally { await host.close(); }
+    // The generation check now rejects an incomplete pair before opening Pi.
+    await assert.rejects(async () => {
+      const { host } = await boot(dir, fake.baseUrl, { now: base + 1_000 });
+      await host.close();
+      assert.fail("Incomplete pair accepted");
+    }, /Database generation mismatch or incomplete pair/);
+    for (const suffix of ["", "-shm", "-wal"]) assert(!existsSync(trace + suffix));
+    assert.deepEqual(persisted(dir), prior);
+    assert.equal((await totals(fake)) - arrived, 1);
   } else {
     if (mode === "binding") {
       renameSync(vaultRoot(dir), join(dir, "prior-vault"));

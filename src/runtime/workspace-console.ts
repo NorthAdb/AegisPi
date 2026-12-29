@@ -19,7 +19,7 @@ export function workspaceFileConsole(host: AegisHostRuntime, principalId: string
   const db = host.govDb;
   const scopeId = host.config.defaultScopeId ?? "scope:default";
   const root = host.config.workspaceReadRoot;
-  const enabled = host.config.egressPolicy?.stage === 3 && principalId === (host.config.defaultPrincipalId ?? "owner") &&
+  const enabled = principalId === (host.config.defaultPrincipalId ?? "owner") &&
     workspace !== null && root && (!workspace || path.relative(workspace.root, root) === "") && hasActiveScopeAccess(db, scopeId, principalId);
   const readPaths = enabled ? workspace?.readPaths ?? fallbackReadPaths : [];
   const writePaths = enabled ? workspace?.writePaths ?? [] : [];

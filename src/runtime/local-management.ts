@@ -26,13 +26,14 @@ export async function checkListenPort(host: string, port: number): Promise<void>
   await new Promise<void>((resolve, reject) => probe.close((error) => error ? reject(error) : resolve()));
 }
 
-type ManagementAction = "status" | "stop";
+type ManagementAction = "status" | "stop" | readonly ["open", string, string];
 
 export function unixManagementProof(token: string, socketPath: string, action: ManagementAction): string {
   return createHmac("sha256", token).update(JSON.stringify([socketPath, action])).digest("hex") + "\n";
 }
 
-export async function openUnixManagement(socketPath: string, token: string, shutdown: () => Promise<void>) {
+export async function openUnixManagement(socketPath: string, token: string, shutdown: () => Promise<void>,
+  consoleTarget: () => readonly [string, string] | undefined) {
   const statusProof = Buffer.from(unixManagementProof(token, socketPath, "status"));
   const stopProof = Buffer.from(unixManagementProof(token, socketPath, "stop"));
   const server = createServer((socket) => {
@@ -45,7 +46,13 @@ export async function openUnixManagement(socketPath: string, token: string, shut
       if (received.length !== stopProof.length) return;
       socket.off("data", read);
       if (timingSafeEqual(received, statusProof)) return socket.end("running\n");
-      if (!timingSafeEqual(received, stopProof)) return socket.destroy();
+      if (!timingSafeEqual(received, stopProof)) {
+        const target = consoleTarget();
+        if (target && timingSafeEqual(received, Buffer.from(unixManagementProof(token, socketPath, ["open", ...target])))) {
+          return socket.end("ready\n");
+        }
+        return socket.destroy();
+      }
       socket.setTimeout(0);
       void shutdown().then(() => {
         socket.end("stopped\n", () => process.exit(0));

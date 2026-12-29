@@ -1,5 +1,7 @@
+import { selectProjectForRevocation } from "../support/project-revocation.ts";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { DatabaseSync } from "node:sqlite";
 import { once } from "node:events";
 import http from "node:http";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -8,25 +10,19 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import {
-  createRegistry,
   defineExtension,
-  Harness,
   hook,
   ToolTask,
   type ConversationId,
 } from "@earendil-works/pi-durable";
-import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { AegisHostRuntime } from "../../src/runtime/harness.ts";
-import { createHostModelsEgress, resolveOperatorModel } from "../../src/runtime/models.ts";
-import { HostPhaseTelemetry } from "../../src/runtime/telemetry.ts";
-import { createAegisPolicyExtension } from "../../src/runtime/extensions/aegis-policy.ts";
+import { resolveOperatorModel } from "../../src/runtime/models.ts";
 import { HostCredentialVault } from "../../src/governance/credentials.ts";
 import { sha256Hex } from "../../src/governance/canonical.ts";
 import {
   chargeBoundExpiredReservations,
   correctChargedBoundReservation,
 } from "../../src/governance/budget.ts";
-import { openGovernanceDb } from "../../src/governance/db.ts";
 import {
   checkConversationModelDisclosure,
   grantModelDisclosure,
@@ -195,7 +191,7 @@ async function runChild(mode: string, caseDir: string, baseUrl: string) {
 
     const host = await AegisHostRuntime.start({
       dataDir,
-      egressPolicy: { stage: 3 },
+
       vault,
       workspaceReadRoot: wsDir,
       workspaceReadPaths: ["doc1.md"],
@@ -221,6 +217,7 @@ async function runChild(mode: string, caseDir: string, baseUrl: string) {
     const conv = await host.createManagedConversation({ principalId: "owner", scopeId: "scope:default", slotName: "router" });
     convIdStr = String(conv.id);
     const { digest, sourceId, readGrant, discGrant } = seedWorkspaceSource(host, convIdStr, wsDir, baseUrl);
+    if (path.basename(caseDir)==="project") selectProjectForRevocation(host,convIdStr,baseUrl);
     meta = {
       conversationId: convIdStr,
       runtimeEpoch: host.runtimeEpoch,
@@ -258,120 +255,6 @@ async function runChild(mode: string, caseDir: string, baseUrl: string) {
     process.exit(2);
   }
 
-  if (mode === "cut-legacy-c6") {
-    // Construct a genuine pre-v4.1.1 (v4.1.0-equivalent) in-flight ToolTask:
-    // First bootstrap a valid paired dataDir via AegisHostRuntime, close it, then reopen with
-    // public Harness.open WITHOUT requestGuard.extension (so NO aegis.req.v1 memo) and WITHOUT
-    // resolveConversationAuth (so NO internal_request_authority rows), while conversation_sources
-    // HAS a controlled workspace_read source and valid grants!
-    const initHost = await AegisHostRuntime.start({
-      dataDir,
-      egressPolicy: { stage: 3 },
-      vault: makeVault(baseUrl),
-      workspaceReadRoot: wsDir,
-      workspaceReadPaths: ["doc1.md"],
-      modelSlots: slotConfig(baseUrl),
-      smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "agent@example.test", tlsMode: "none" },
-    });
-    const runtimeEpoch = initHost.runtimeEpoch;
-    const initConv = await initHost.createManagedConversation({ principalId: "owner", scopeId: "scope:default", slotName: "router" });
-    const convIdStr = String(initConv.id);
-    const digest = sha256Hex("DOC1_SECRET_CONTENT");
-    const sourceId = workspaceModelSourceId("workspace:doc1.md", digest, wsDir);
-    const readGrant = grantSourceRead(initHost.govDb, {
-      principalId: "owner", scopeId: "scope:default", sourceType: "workspace", resourceId: "workspace",
-      operations: ["read"], constraints: { allowedRelPaths: ["doc1.md"], operatorWorkspaceRoot: wsDir }, now: Date.now(),
-    });
-    const discGrant = grantModelDisclosure(initHost.govDb, {
-      principalId: "owner", scopeId: "scope:default", sourceType: "workspace_read",
-      sourceId, provider: "fake-local", modelId: "m1", baseUrl, slotName: "*", now: Date.now(),
-    });
-    await initHost.close();
-
-    const govPath = path.join(dataDir, "aegis-gov.sqlite");
-    const tracePath = path.join(dataDir, "pi-durable.sqlite");
-    const { db: govDb } = openGovernanceDb(govPath);
-    const meta = {
-      conversationId: convIdStr,
-      runtimeEpoch,
-      digest,
-      sourceId,
-      readGrantId: readGrant.grant_id,
-      discGrantId: discGrant.grant_id,
-    };
-
-    let beforeToolSeen = false;
-    const vault = makeVault(baseUrl, () => {
-      if (beforeToolSeen) {
-        // Record the pre-v4.1.1 controlled workspace source right before crash so the restarted
-        // v4.1.1 host sees a genuine pre-v4.1.1 protected conversation with 0 authority bindings & 0 memo!
-        recordConversationSource(govDb, {
-          runtimeEpoch, conversationId: convIdStr, principalId: "owner", sourceType: "workspace_read",
-          sourceId: "workspace:doc1.md", versionRef: digest, title: "doc1.md", contentDigest: digest,
-          metadata: { operatorWorkspaceRoot: wsDir }, now: Date.now(),
-        });
-        writeFileSync(path.join(caseDir, "cut.json"), JSON.stringify({ ...meta, phase: "legacy_after_commit_intent" }));
-        process.exit(86);
-      }
-    });
-    const telemetry = new HostPhaseTelemetry();
-    const modelsCtrl = createHostModelsEgress({
-      govDb,
-      getRuntimeEpoch: () => runtimeEpoch,
-      vault,
-      telemetry,
-      egressPolicy: { stage: 2 },
-      slots: slotConfig(baseUrl),
-      resolveBudgetOwner: () => ({ conversationId: convIdStr, ownerTaskId: `host-task:${runtimeEpoch}:conv:${convIdStr}`, purpose: "router" }),
-      // Omit resolveConversationAuth so v4.1.0-style request emits NO internal_request_authority binding!
-    });
-    const policyExt = createAegisPolicyExtension({
-      govDb,
-      getRuntimeEpoch: () => runtimeEpoch,
-      vault,
-      egressPolicy: { stage: 3 },
-      workspaceReadRoot: wsDir,
-      workspaceReadPaths: ["doc1.md"],
-      resolveScopeId: () => "scope:default",
-      resolveConversationAuth: () => ({ principalId: "owner", scopeId: "scope:default" }),
-      smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "agent@example.test", tlsMode: "none" },
-    });
-    const seamExt = defineExtension({
-      name: "legacy-seam",
-      hooks: [
-        hook(ToolTask, {
-          beforeTool: (call) => {
-            if (call.name === "memory_save") beforeToolSeen = true;
-            return undefined;
-          },
-        }),
-      ],
-    });
-    const registry = createRegistry();
-    registry.install(policyExt);
-    registry.install(seamExt);
-    const storage = await openNodeSqliteStorage(tracePath);
-    const harness = await Harness.open(
-      storage,
-      {
-        models: modelsCtrl.models,
-        registry,
-        telemetry,
-        settings: {
-          stream: { maxRetries: 0 },
-          retry: { enabled: false, maxRetries: 0, baseDelayMs: 15 },
-        },
-      },
-      BACKGROUND_CONTEXT,
-    );
-    const conv = (await harness.conversation(Number(convIdStr) as ConversationId, BACKGROUND_CONTEXT))!;
-    await conv.submit({ type: "input", content: "Legacy C6 save", requestId: "legacy-c6-1" }, BACKGROUND_CONTEXT);
-    await pause(15_000);
-    await harness.close(BACKGROUND_CONTEXT);
-    govDb.close();
-    process.exit(2);
-  }
-
   if (mode.startsWith("resume-")) {
     const scenario = mode.slice("resume-".length); // c1, c2, c3, c4, c5, c6, retry, c1-second, tamper-round
     const cut = JSON.parse(readFileSync(path.join(caseDir, "cut.json"), "utf8")) as {
@@ -384,7 +267,7 @@ async function runChild(mode: string, caseDir: string, baseUrl: string) {
 
     const host = await AegisHostRuntime.start({
       dataDir,
-      egressPolicy: { stage: 3 },
+
       vault,
       workspaceReadRoot: wsDir,
       workspaceReadPaths: ["doc1.md"],
@@ -415,9 +298,11 @@ async function runChild(mode: string, caseDir: string, baseUrl: string) {
       ],
       beforeResume: (h) => {
         const now = Date.now();
-        if (scenario === "retry-legacy") {
-          // Preserve the Pi retry checkpoint but remove all host v4.1.1 proofs.
-          h.govDb.prepare("DELETE FROM audit_events WHERE entity_type = 'internal_request_authority'").run();
+        if (scenario === "project") selectProjectForRevocation(h,cut.conversationId,baseUrl,true)();
+        if (scenario === "retry-legacy" || scenario === "c6") {
+          // Current-build checkpoint with the original host proof missing.
+          const lost = h.govDb.prepare("DELETE FROM audit_events WHERE entity_type = 'internal_request_authority'").run();
+          assert.ok(lost.changes > 0);
         }
         if (scenario === "c2" || scenario === "c5" || scenario.startsWith("retry")) {
           revokeModelDisclosureGrant(h.govDb, { grantId: cut.discGrantId, reason: `resume_${scenario}_revoke`, now });
@@ -500,7 +385,8 @@ async function runChild(mode: string, caseDir: string, baseUrl: string) {
 }
 
 async function spawnChild(mode: string, caseDir: string, baseUrl: string): Promise<{ code: number | null; signal: NodeJS.Signals | null }> {
-  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), "--child", mode, caseDir, baseUrl], {
+  const entry = fileURLToPath(import.meta.url);
+  const child = spawn(process.execPath, [entry, "--child", mode, caseDir, baseUrl], {
     stdio: "inherit",
     windowsHide: true,
   });
@@ -510,6 +396,20 @@ async function spawnChild(mode: string, caseDir: string, baseUrl: string): Promi
     return { code: code as number | null, signal: signal as NodeJS.Signals | null };
   } finally {
     clearTimeout(timer);
+  }
+}
+
+// The child has exited. Compare persisted facts independently of UI filtering and replay.
+function persisted(caseDir: string) {
+  const db = new DatabaseSync(path.join(caseDir, "data", "aegis-gov.sqlite"), { readOnly: true });
+  try {
+    return {
+      drafts: db.prepare(`SELECT seq, entity_id, details_json FROM audit_events
+        WHERE entity_type = 'memory_save_draft' AND event_key = 'pending' ORDER BY seq`).all(),
+      reservations: db.prepare("SELECT request_id, upper_mu, state FROM budget_reservations ORDER BY request_id").all(),
+    };
+  } finally {
+    db.close();
   }
 }
 
@@ -524,6 +424,7 @@ async function runController() {
       ["c2", 0, 0],
       ["c3", 0, 0],
       ["c4", 0, 0],
+      ["project", 0, 0],
     ] as const) {
       const caseDir = path.join(workDir, scenario);
       mkdirSync(caseDir, { recursive: true });
@@ -558,7 +459,7 @@ async function runController() {
       } else {
         assert.equal(res.afterToolResults[0].isError, true);
         assert.equal(res.afterToolResults[0].text, "disclosure_denied");
-        if (scenario === "c2") {
+        if (scenario === "c2" || scenario === "project") {
           assert.equal(res.currentDiscOk, true, "C2 current disclosure check IS allowed after re-grant, yet old task MUST stay blocked!");
         }
       }
@@ -580,8 +481,11 @@ async function runController() {
       assert.equal(srv.received.length - beforeCut, 1);
 
       const beforeResume = srv.received.length;
+      const original = persisted(caseDir).drafts;
+      assert.equal(original.length, 1);
       const resumeExit = await spawnChild("resume-c5", caseDir, srv.baseUrl);
       assert.equal(resumeExit.code, 0);
+      assert.deepEqual(persisted(caseDir).drafts, original);
       const res = JSON.parse(readFileSync(path.join(caseDir, "resume-c5.json"), "utf8"));
       assert.equal(res.draftCount, 1, "C5 must preserve the 1 already-committed draft and create 0 new drafts");
       assert.equal(srv.received.length - beforeResume, 0, "C5 must send 0 new model requests after revoke+regrant");
@@ -589,18 +493,18 @@ async function runController() {
       console.log("PASS C5", { drafts: res.draftCount, newReqs: srv.received.length - beforeResume });
     }
 
-    // ---- C6: Genuine legacy pre-v4.1.1 in-flight ToolTask (0 internal_request_authority, 0 memo, controlled source) -> 0 drafts, 0 reqs, explicit stop ----
+    // ---- C6: Current in-flight ToolTask with missing host proof -> 0 drafts, 0 reqs, explicit stop ----
     {
       const caseDir = path.join(workDir, "c6");
       mkdirSync(caseDir, { recursive: true });
       srv.clear();
       const beforeCut = srv.received.length;
       srv.enqueue(
-        { firstText: "Legacy Round 1 C6", toolCalls: [{ id: "call_0", name: "memory_save", arguments: { title: "LEGACY_C6_FORBIDDEN", body: "Should never write", tier: "L1" } }] },
+        { firstText: "Missing proof C6", toolCalls: [{ id: "call_0", name: "memory_save", arguments: { title: "LEGACY_C6_FORBIDDEN", body: "Should never write", tier: "L1" } }] },
         { firstText: "SHOULD_NEVER_SEND_C6_ROUND_2" },
       );
-      const cutExit = await spawnChild("cut-legacy-c6", caseDir, srv.baseUrl);
-      assert.equal(cutExit.code, 86, "C6 legacy child must exit after Pi commitIntent");
+      const cutExit = await spawnChild("cut-tool", caseDir, srv.baseUrl);
+      assert.equal(cutExit.code, 86, "C6 child must exit after Pi commitIntent");
       assert.equal(srv.received.length - beforeCut, 1);
 
       const beforeResume = srv.received.length;
@@ -608,8 +512,8 @@ async function runController() {
       assert.equal(resumeExit.code, 0);
       const res = JSON.parse(readFileSync(path.join(caseDir, "resume-c6.json"), "utf8"));
       assert.equal(res.beforeToolCount, 0, "C6 must prove direct execute re-entry without beforeTool");
-      assert.equal(res.draftCount, 0, "C6 legacy task without proof must create 0 drafts");
-      assert.equal(srv.received.length - beforeResume, 0, "C6 legacy task must send 0 new model requests");
+      assert.equal(res.draftCount, 0, "C6 task without proof must create 0 drafts");
+      assert.equal(srv.received.length - beforeResume, 0, "C6 task must send 0 new model requests");
       assert.equal(res.afterToolResults[0]?.text, "disclosure_denied");
       assert.ok(res.denialCodes.includes("disclosure_denied"), "C6 must record explicit disclosure_denied stop reason");
       console.log("PASS C6", { drafts: res.draftCount, newReqs: srv.received.length - beforeResume, denials: res.denialCodes });
@@ -627,12 +531,17 @@ async function runController() {
       assert.equal(srv.received.length - beforeCut, 1);
 
       const beforeResume = srv.received.length;
+      const original = persisted(caseDir);
+      assert.equal(original.drafts.length, 0);
+      assert.deepEqual(original.reservations.map(row => row.state), ["HELD"]);
       const resumeExit = await spawnChild("resume-" + scenario, caseDir, srv.baseUrl);
       assert.equal(resumeExit.code, 0);
       assert.equal(srv.received.length - beforeResume, 0, "crash before retry + revoke+regrant must send 0 new requests");
       const evidence = JSON.parse(readFileSync(path.join(caseDir, "resume-" + scenario + ".json"), "utf8"));
       assert.ok(evidence.currentDiscOk && evidence.denialCodes.includes("disclosure_denied"));
-      console.log("PASS A11-RETRY-CRASH", scenario);
+      assert.equal(evidence.draftCount, 0);
+      assert.deepEqual(persisted(caseDir), original);
+      console.log("PASS A11-RETRY-CRASH", scenario, "original reservation HELD, no drafts");
     }
 
     // ---- Extra A11: Corrupted ToolRoundAuthorityRecord conflict on restart -> 0 new requests! ----
@@ -647,8 +556,11 @@ async function runController() {
       const cutExit = await spawnChild("cut-tamper-round", caseDir, srv.baseUrl);
       assert.equal(cutExit.code, 86);
       const beforeResume = srv.received.length;
+      const original = persisted(caseDir).drafts;
+      assert.equal(original.length, 1);
       const resumeExit = await spawnChild("resume-tamper-round", caseDir, srv.baseUrl);
       assert.equal(resumeExit.code, 0);
+      assert.deepEqual(persisted(caseDir).drafts, original);
       assert.equal(srv.received.length - beforeResume, 0, "corrupted ToolRoundAuthorityRecord conflict must block round 2");
       console.log("PASS A11-ROUND-CONFLICT");
     }
@@ -656,9 +568,9 @@ async function runController() {
     // ---- A12 & A13: Budget RELEASED/HELD/CHARGED_BOUND/late trusted usage + Visibility Leak Audit + Standard/Strict check ----
     {
       // Standard vs Strict contract check
-      assert.ok(resolveOperatorModel("deepseek", "deepseek-flash", "https://api.deepseek.com", "strict"));
-      assert.ok(resolveOperatorModel("custom-openai", "local-m1", srv.baseUrl, "standard", { apiMode: "custom-openai", allowLoopback: true }));
-      assert.equal(resolveOperatorModel("custom-openai", "local-m1", srv.baseUrl, "strict", { apiMode: "custom-openai", allowLoopback: true }), null);
+      assert.ok(resolveOperatorModel("deepseek", "deepseek-flash", "https://api.deepseek.com"));
+      assert.ok(resolveOperatorModel("custom-openai", "local-m1", srv.baseUrl, { apiMode: "custom-openai", allowLoopback: true }));
+      assert.equal(resolveOperatorModel("custom-openai", "local-m1", srv.baseUrl, { apiMode: "custom-openai", allowLoopback: false }), null);
 
       const dir = path.join(workDir, "a12-a13");
       const dataDir = path.join(dir, "data");
@@ -669,7 +581,7 @@ async function runController() {
 
       const host = await AegisHostRuntime.start({
         dataDir,
-        egressPolicy: { stage: 3 },
+
         vault: makeVault(srv.baseUrl),
         workspaceReadRoot: wsDir,
         workspaceReadPaths: ["doc1.md"],
@@ -678,7 +590,7 @@ async function runController() {
         smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "agent@example.test", tlsMode: "none" },
       });
       const token = "a13-visibility-audit-token-001";
-      const web = await startWebServer({ host, uiMode: "stage2", port: 0, consoleToken: token });
+      const web = await startWebServer({ host, port: 0, consoleToken: token });
       try {
         const conv = await host.createManagedConversation({ principalId: "owner", scopeId: "scope:default", slotName: "router" });
         const convId = String(conv.id);

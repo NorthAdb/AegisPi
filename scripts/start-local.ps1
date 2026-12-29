@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string] $NodeExe = 'D:\AegisPi\tools\node-v22.23.5\node.exe',
+    [string] $NodeExe = $env:AEGISPI_NODE_EXE,
     [string] $DataDir = (Join-Path $env:LOCALAPPDATA 'AegisPi'),
     [ValidateRange(1, 65535)] [int] $Port = 4310,
     [switch] $OpenBrowser,
@@ -15,10 +15,11 @@ if ($listeners.Port -contains $Port) {
         Select-Object -ExpandProperty OwningProcess -Unique)
     if ($owners.Count -gt 0) { throw "Port $Port is already listening (PID $($owners -join ', '))." }
 }
-if (-not (Test-Path -LiteralPath $NodeExe -PathType Leaf)) { throw "Node executable not found: $NodeExe" }
+$NodeExe = & (Join-Path $PSScriptRoot 'resolve-node.ps1') $NodeExe
 
 $directory = [IO.Path]::GetFullPath($DataDir)
-[void] [IO.Directory]::CreateDirectory($directory)
+& $NodeExe (Join-Path $PSScriptRoot '../src/index.ts') --data-dir $directory --initialize-only | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'Cannot initialize or verify the installation.' }
 $tokenFile = Join-Path $directory 'console-token.dpapi'
 if ($PSVersionTable.PSEdition -eq 'Desktop') { Add-Type -AssemblyName System.Security }
 $scope = [Security.Cryptography.DataProtectionScope]::CurrentUser
@@ -50,7 +51,7 @@ try {
     $uri = "http://127.0.0.1:$Port/"
     Write-Host "AegisPi console: $uri"
     $repo = Split-Path -Parent $PSScriptRoot
-    $nodeArgs = @((Join-Path $repo 'src/index.ts'), '--stage', '3', '--data-dir', $directory, '--port', [string]$Port)
+    $nodeArgs = @((Join-Path $repo 'src/index.ts'), '--data-dir', $directory, '--port', [string]$Port)
     if ($OpenBrowser) { $nodeArgs += '--open-browser' }
     if ($BackgroundManagementId) {
         $nodeArgs += @('--windows-management-id', $BackgroundManagementId)

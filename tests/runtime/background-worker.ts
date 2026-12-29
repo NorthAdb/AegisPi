@@ -13,7 +13,7 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { createRoutineWithGovernance, recordRoutineTriggerCompletion, RoutinePoller } from "../../src/capabilities/timers/routines.ts";
 import { sandboxInstallationId, type SandboxTemplate } from "../../src/capabilities/sandbox/index.ts";
-import { docker, dockerIdentity, stageThreeResources } from "../../src/capabilities/sandbox/resources.ts";
+import { docker, dockerIdentity, sandboxResources } from "../../src/capabilities/sandbox/resources.ts";
 import { cleanupTaskVolumeAsync, runTaskInDockerSandboxAsync, stopAndRemoveContainerAsync } from "../../src/capabilities/workspace/docker-sandbox.ts";
 import { ManagedWorkspaceImporter } from "../../src/capabilities/workspace/importer.ts";
 import { setBudgetAccountLimit, taskAccountIdFor } from "../../src/governance/budget.ts";
@@ -61,7 +61,7 @@ let beforeDispatch: (() => void) | undefined;
 let beforeInstall: (() => void) | undefined;
 const config: AegisHostConfig = {
   onBackgroundWorkerCheckpoint(phase) { if (phase === "before_dispatch") beforeDispatch?.(); },
-  dataDir: path.join(root, "host"), vault, egressPolicy: { stage: 3 }, workspaceReadRoot: workspace,
+  dataDir: path.join(root, "host"), vault, workspaceReadRoot: workspace,
   followActiveModelSlots: true,
   managedWorkspaceImporter: importer,
   async workspaceWriteHandler(request) {
@@ -144,7 +144,7 @@ try {
   const readUi = async (id: string) => {
     const response = await fetch(web!.baseUrl + `/api/conversations/${id}/snapshot`, { headers: { cookie } });
     assert.equal(response.status, 200);
-    return await response.json() as { foreground?: { running: boolean; canContinue: boolean };
+    return await response.json() as { foreground?: { running: boolean; canContinue: boolean; continueKey?: string };
       livePartial: { text: string } | null; backgroundWorkers?: Array<{ taskId: string; status: string }> };
   };
   const conversation = await host.createManagedConversation({ principalId });
@@ -225,9 +225,9 @@ try {
     { kind: "http_error", modelId: routerId, httpStatus: 503 }, scripts.text("SYNTHETIC_CONTINUED"),
   ] });
   await chat(failedId, "fail", "Recover a synthetic failure.");
-  await until(async () => (await readUi(failedId)).foreground?.canContinue ? true : undefined, "continue action");
-  assert.equal((await post(`/api/conversations/${failedId}/continue`, { runtimeEpoch, requestKey: "continue-fixture" })).status, 200);
-  assert.equal((await post(`/api/conversations/${failedId}/continue`, { runtimeEpoch, requestKey: "continue-fixture" })).status, 200);
+  const requestKey = await until(async () => (await readUi(failedId)).foreground?.continueKey, "continue action");
+  assert.equal((await post(`/api/conversations/${failedId}/continue`, { runtimeEpoch, requestKey })).status, 200);
+  assert.equal((await post(`/api/conversations/${failedId}/continue`, { runtimeEpoch, requestKey })).status, 200);
   await until(async () => (await active.readConversationMessages(failedId)).some((entry) =>
     JSON.stringify(entry.content).includes("SYNTHETIC_CONTINUED")) ? true : undefined, "continued model answer");
 
@@ -245,7 +245,8 @@ try {
   await until(async () => (await active.readConversationMessages(discoverId)).some((entry) =>
     JSON.stringify(entry.content).includes("SYNTHETIC_DISCOVERY_DONE")) ? true : undefined, "tool discovery answer");
   const afterTools = (await discover.agent(context)).tools.map((tool) => tool.name);
-  assert.ok(afterTools.includes("worker_run_sandbox_job"));
+  assert.ok(!afterTools.includes("worker_run_sandbox_job"));
+  assert.deepEqual((await discover.agent(context)).callable.map(t => t.name), []);
   assert.ok(beforeTools.every((tool) => afterTools.includes(tool)));
   assert.equal(active.govDb.prepare("SELECT count(*) AS n FROM sandbox_jobs").get()?.["n"], 0);
   await model.queue({ clear: true, scripts: [scripts.text("Synthetic compacted history.")] });
@@ -271,7 +272,7 @@ try {
     await chat(discoverId, "deny-loaded", "Check the loaded tool after its permission changed.");
     await until(async () => (await active.readConversationMessages(discoverId)).some((entry) =>
       JSON.stringify(entry.content).includes("SYNTHETIC_REVOKED_TOOL_DONE")) ? true : undefined, "blocked loaded tool");
-    assert.ok((await discover.agent(context)).tools.some((tool) => tool.name === "worker_run_sandbox_job"));
+    assert.ok(!(await discover.agent(context)).tools.some((tool) => tool.name === "worker_run_sandbox_job"));
     assert.equal(active.govDb.prepare("SELECT count(*) AS n FROM sandbox_jobs").get()?.["n"], 0);
   } finally {
     active.govDb.prepare("UPDATE scopes SET allowed_tools_json = ? WHERE scope_id = ?")
@@ -461,7 +462,7 @@ try {
     row.status === "RUNNING"), "sandbox report candidate");
   const installationId = sandboxInstallationId(config.dataDir);
   const jobId = "job_uncertain_fixture";
-  const planned = stageThreeResources({ installationId, runtimeEpoch, jobId, phase: "execution", attempt: 1 });
+  const planned = sandboxResources({ installationId, runtimeEpoch, jobId, phase: "execution", attempt: 1 });
   const digest = sha256Hex("synthetic sandbox uncertainty");
   active.govDb.prepare(`
     INSERT INTO sandbox_jobs(job_id, phase, attempt, logical_key, runtime_epoch, worker_task_id, call_id,
@@ -559,8 +560,8 @@ async function runDockerWorker(config: AegisHostConfig, previousEpoch: string) {
         }).listen(80);
       `]);
     host = await AegisHostRuntime.start({ ...config,
-      stageThreeSandbox: { managedAcquisition: true, templates: [sandbox, longRunning] },
-      stageThreeSandboxFixture: { network },
+      sandbox: { managedAcquisition: true, templates: [sandbox, longRunning] },
+      sandboxFixture: { network },
     });
     assert.equal(host.runtimeEpoch, previousEpoch);
     web = await startWeb(host);
@@ -638,7 +639,7 @@ function makeCrashHostConfig(fixture: CrashFixture): AegisHostConfig {
     allowedModelIds: [fixture.routerId, fixture.workerId], priceVersion: "worker-crash-fixture",
   }, "SYNTHETIC_STAGE3_CRASH_MODEL");
   return {
-    dataDir: fixture.dataDir, vault, egressPolicy: { stage: 3 },
+    dataDir: fixture.dataDir, vault,
     smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "synthetic@local.test" },
     modelSlots: (["router", "worker"] as const).map((slotName) => ({
       slotName, modelId: slotName === "router" ? fixture.routerId : fixture.workerId, provider: "fake-local", baseUrl: fixture.baseUrl,
@@ -683,6 +684,7 @@ async function probeNativeWorkerCrashRecovery() {
     };
     const configFile = path.join(root, "fixture-" + phase + ".json");
     const marker = "SYNTHETIC_WORKER_RECOVERY_" + phase;
+    const start = (await model.stats()).totalPhysicalRequests;
     writeFileSync(configFile, JSON.stringify(fixture));
     await model.queue({ clear: true, scripts: [
       scripts.tool("run_worker", { prompt: "Complete the isolated fixture." }, "crash-work-" + phase),
@@ -706,6 +708,8 @@ async function probeNativeWorkerCrashRecovery() {
     } finally {
       if (child.exitCode === null && child.signalCode === null) child.kill();
     }
+    const dispatched = (await model.stats()).records.slice(start).filter(r=>r.model===workerId).length;
+    assert.equal(dispatched, phase === "before_dispatch" ? 0 : 1);
     if (phase === "after_report_commit") {
       const gov = new DatabaseSync(path.join(fixture.dataDir, "aegis-gov.sqlite"), { readOnly: true });
       try {
@@ -730,13 +734,24 @@ async function probeNativeWorkerCrashRecovery() {
       assert.ok(admitted);
       await until(async () => (await model.stats()).records.find((record) => record.lastUserPreview.includes(marker)),
         "physical report arrival", 20_000);
+      await conv.waitForIdle(context);
       const entries = await conv.entries({ order: "ascending" }, 100, undefined, context);
       const reportCount = entries.items.filter((entry) => entry.model?.some((message) =>
         message.role === "user" && JSON.stringify(message.content).includes(marker))).length;
       assert.equal(reportCount, 1);
-      const arrivals = (await model.stats()).records.filter((record) => record.lastUserPreview.includes(marker)).length;
+      const physical = (await model.stats()).records.slice(start);
+      const arrivals = physical.filter((record) => record.lastUserPreview.includes(marker)).length;
+      const workers = physical.filter(r=>r.model===workerId);
+      console.log(JSON.stringify({phase, dispatched, reportCount, arrivals, workerRequests:workers.length}));
+      assert.equal(workers.length,1);
+      const charges = reopened.govDb.prepare(`
+        SELECT b.task_id FROM background_worker_bindings b JOIN budget_reservations r
+          ON r.runtime_epoch=b.runtime_epoch AND r.conversation_id=b.child_conversation_id
+        WHERE b.runtime_epoch=? AND b.task_id=? AND r.purpose='worker'
+      `).all(ready.epoch,taskId);
+      assert.equal(charges.length,1);
       assert.equal(arrivals, 1);
-      results.push({ phase, reportCount, arrivals });
+      results.push({ phase, dispatched, reportCount, arrivals, workerRequests: workers.length });
     } finally { await reopened.close(); }
   }
   return results;

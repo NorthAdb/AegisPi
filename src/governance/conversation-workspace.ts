@@ -18,3 +18,16 @@ export function setWorkspacePaused(db: DatabaseSync, owner: Owner, paused: boole
     eventType: paused ? "workspace_paused" : "workspace_resumed", occurredAt: Date.now(),
   });
 }
+
+export function analysisOnly(db: DatabaseSync, owner: Owner) {
+  return !!db.prepare("SELECT 1 FROM audit_events WHERE entity_type='conversation_analysis' AND entity_id=?")
+    .get(key(owner));
+}
+
+// Narrow for the lifetime of this conversation, including restored tool rounds.
+export function restrictToAnalysis(db: DatabaseSync, owner: Owner) {
+  if (!analysisOnly(db, owner)) writeAuditEvent(db, {
+    entityType: "conversation_analysis", entityId: key(owner), eventKey: randomUUID(),
+    eventType: "analysis_only", occurredAt: Date.now(),
+  });
+}

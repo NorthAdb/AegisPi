@@ -1,6 +1,8 @@
 import type { Context } from "@earendil-works/chord/context";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import {
+  AgentDoc,
+  configure,
   AssistantEntry,
   CompactionTask,
   defineExtension,
@@ -11,7 +13,6 @@ import {
   type Conversation,
   type SubmissionDraft,
   type SubmissionId,
-  type ConversationId,
   type EntryId,
   type EntryRecord,
   type Extension,
@@ -23,9 +24,12 @@ import {
 } from "@earendil-works/pi-durable";
 import type { DatabaseSync } from "node:sqlite";
 import type { BudgetPurpose } from "../../governance/budget.ts";
+import { projectRecord } from "../../governance/project-disclosure.ts";
+import { canContinueLocalTurn } from "../foreground/lease.ts";
 import { isShadowConversation } from "../../governance/conversation-authority.ts";
 import { getWorkerExecutionRoot, listConversationSources } from "../../governance/policy.ts";
 import {
+  projectPurpose,
   persistQueuedInputAnchor,
   derivedRequests,
   persistToolRoundAuthority,
@@ -58,6 +62,7 @@ export type ToolAuthorityVerification =
       ok: true;
       legacyAllowed?: true;
       requestId?: string;
+      priorCalls?: string[];
       binding?: RequestAuthorityBinding;
       stillAuthorized: () => boolean;
     }
@@ -69,6 +74,8 @@ type ToolLike = {
 };
 
 export interface RequestAuthorityGuardOptions {
+  foregroundMaxTurns?: number;
+  toolAllowed?: import("../tool-access.ts").ToolCheck;
   govDb: DatabaseSync;
   getRuntimeEpoch: () => string;
   getHarness: () => Harness | null;
@@ -77,6 +84,7 @@ export interface RequestAuthorityGuardOptions {
 }
 
 export interface RequestAuthorityGuard {
+  toolAllowed?: import("../tool-access.ts").ToolCheck;
   readonly extension: Extension;
   onRequestBound(handle: BoundRequestHandle): () => void;
   recordResponseMessage(message: AssistantMessage, handle: BoundRequestHandle): void;
@@ -98,11 +106,12 @@ export interface RequestAuthorityGuard {
     },
     context: Context,
   ): Promise<ToolAuthorityVerification>;
+  priorToolCalls(toolTaskId:string): readonly string[] | undefined;
   toolRequestId(toolTaskId: string): string | undefined;
   isToolTaskStillAuthorizedSync(toolTaskId: string): boolean;
   guardTool<T extends ToolLike>(tool: T): T;
   guardTools<T extends ToolLike>(tools: readonly T[]): T[];
-  admitInput(conv: Conversation, draft: SubmissionDraft, context: Context): Promise<SubmissionId>;
+  admitInput(conv: Conversation, draft: SubmissionDraft, context: Context, onPlaced?: (id: SubmissionId) => void): Promise<SubmissionId>;
 }
 
 export function createRequestAuthorityGuard(options: RequestAuthorityGuardOptions): RequestAuthorityGuard {
@@ -113,7 +122,7 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
     { requestId: string; runtimeEpoch: string; conversationId: string; piTaskId: string }
   >();
   const preparedLineageByTask = new Map<number, RequestLineageDecision>();
-  const toolRequests = new Map<string, string>();
+  const toolRequests = new Map<string,{request:string;priorCalls?:string[]}>();
   const activeToolVerifiers = new Map<string, () => boolean>();
 
   function verifyPersistedRequest(
@@ -141,7 +150,7 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
 
   // Pi defaults busy inputs to followUp. Capture the actual active run
   // inside admission and bind by submission id before the scheduler can run.
-  async function admitInput(conv: Conversation, draft: SubmissionDraft, context: Context) {
+  async function admitInput(conv: Conversation, draft: SubmissionDraft, context: Context, onPlaced?: (id: SubmissionId) => void) {
     const runtimeEpoch = options.getRuntimeEpoch();
     const conversationId = String(conv.id);
     return conv.commit(async tx => {
@@ -150,7 +159,16 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
       if (existing) return existing.id;
       const run = (await tx.doc(LiveDoc, conv.id)).run;
       const first = run?.first;
+      // Apply to new user inputs, including old conversations and forks. Keep tighter caps.
+      if (options.foregroundMaxTurns && !run && draft.type === "input") {
+        const agent = await tx.doc(AgentDoc, conv.id);
+        if ((agent.maxTurns ?? Infinity) > options.foregroundMaxTurns) {
+          await configure(tx, conv.id, { maxTurns: options.foregroundMaxTurns });
+        }
+      }
       const id = await conv.admit(tx, draft);
+      // Pi has rejected busy input by this point. Bind before the scheduler can run.
+      onPlaced?.(id);
       if (first !== undefined) {
         const stored = persistQueuedInputAnchor(options.govDb, {
           runtimeEpoch, conversationId, piRequestId: String(id), activeRunFirstEntryId: Number(first), now: nowFn(),
@@ -244,14 +262,17 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
     const denied = { ok: false, code: "disclosure_denied", reason: "Missing or invalid derived request authority." } as const;
     const { runtimeEpoch: epoch, conversationId: conv } = info;
     const db = options.govDb;
+    if (info.piTaskName === GenerationTask.definition.name && !canContinueLocalTurn(db,epoch,conv)) return denied;
     const worker = getWorkerExecutionRoot(db, epoch, conv);
+    if (projectRecord(db,epoch,conv)?.version_ref.startsWith("v26:") &&
+        (worker || isShadowConversation(db,conv) || !projectPurpose(info.purpose,info.piTaskName))) return denied;
     if (worker) {
       const parent = worker.parent_conversation_id;
       const ids = derivedRequests(db, "worker", epoch, conv, parent);
       if (!ids?.length && listConversationSources(db, epoch, parent).length) return denied;
       for (const id of ids ?? []) {
         const origin = readRequestAuthority(db, id);
-        if (!origin || origin.conversationId !== parent || origin.runtimeEpoch !== epoch ||
+        if (!origin || origin.sources.some(s => s.choiceId) || origin.conversationId !== parent || origin.runtimeEpoch !== epoch ||
             !verifyRequestAuthorityBinding(db, origin, { now: nowFn(), currentRuntimeEpoch: epoch }).ok) return denied;
         inherited.add(id);
       }
@@ -284,9 +305,9 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
       inherited.add(priorTaskReqId);
     }
 
-    // 2. For Pi GenerationTask (except isolated shadow-replay forks which pin their own single extension),
+    // 2. For Pi GenerationTask,
     // beforeRequest MUST have completed cleanly and verified lineage.
-    if (info.piTaskName === GenerationTask.definition.name && !isShadowConversation(options.govDb, info.conversationId)) {
+    if (info.piTaskName === GenerationTask.definition.name) {
       const prepared = preparedLineageByTask.get(info.piTaskId);
       preparedLineageByTask.delete(info.piTaskId);
       if (!prepared) {
@@ -485,8 +506,10 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
       }
 
       const binding = verified.binding;
+      const calls=assistantMsg.content.filter(block=>block.type==="toolCall").map(block=>block.id);
       return {
         ok: true,
+        priorCalls:new Set(calls).size===calls.length ? calls.slice(0,calls.indexOf(modelInput.callId)) : undefined,
         requestId: memoReqId,
         binding,
         stillAuthorized: () =>
@@ -515,10 +538,11 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
   function guardTool<T extends ToolLike>(tool: T): T {
     const originalExecute = tool.execute.bind(tool);
     return {
+      callers: ["model"] as const,
       ...tool,
       async execute(args: unknown, api: ToolExecutionApi, context: Context): Promise<ToolExecutionResult> {
         const auth = await verifyToolTaskAuthority(api, context);
-        if (!auth.ok) {
+        if (!auth.ok || options.toolAllowed?.(String(api.conversationId), tool.name) === false) {
           return {
             isError: true,
             output: [{ type: "text", text: "disclosure_denied" }],
@@ -527,7 +551,7 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
         }
         const taskKey = String(api.taskId);
         activeToolVerifiers.set(taskKey, auth.stillAuthorized);
-        if (auth.requestId) toolRequests.set(taskKey, auth.requestId);
+        if (auth.requestId) toolRequests.set(taskKey,{request:auth.requestId,priorCalls:auth.priorCalls});
         try {
           return await originalExecute(args, api, context);
         } finally {
@@ -559,6 +583,10 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
           const live = await runtime.snapshot(LiveDoc, runtime.conversationId, context);
           const runFirst = live?.run?.first !== undefined ? Number(live.run.first) : undefined;
           const runTurns = live?.run?.turns ?? 0;
+          if (!canContinueLocalTurn(options.govDb,epoch,convId,live?.run?.inputs ?? [])) {
+            preparedLineageByTask.set(taskId,{ok:false,code:"disclosure_denied",reason:"Missing local submission."});
+            return {messages:[]};
+          }
 
           // 1. Check same-task retry anchor (if this GenerationTask already attempted an earlier request)
           const priorTaskReq = readTaskFirstRequestId(options.govDb, epoch, convId, String(runtime.taskId));
@@ -711,9 +739,9 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
         },
 
         afterResponse: async (message, runtime, context) => {
-          if (message.stopReason !== "toolUse") return undefined;
-          const calls = message.content.filter((block) => block.type === "toolCall");
-          if (calls.length === 0) return undefined;
+          const tooLarge = message.stopReason === "error" && message.errorMessage === "model_provider_http_413";
+          if (!tooLarge && (message.stopReason !== "toolUse" ||
+              !message.content.some((block) => block.type === "toolCall"))) return undefined;
 
           const epoch = options.getRuntimeEpoch();
           const convId = String(runtime.conversationId);
@@ -734,6 +762,12 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
           });
           if (!verified.ok) return undefined;
 
+          if (tooLarge) {
+            // Durable classifies a leading HTTP 413 before scheduling its single overflow compaction.
+            // Only translate the host's reduced status. Never inspect provider text or infer from 400.
+            if (verified.binding.purpose === "router") message.errorMessage = "413 model_provider_http_413";
+            return;
+          }
           const winner = await runtime.memo(AEGIS_REQUEST_MEMO_KEY, linked.requestId, context);
           if (winner !== linked.requestId) {
             throw new Error("generation_request_memo_conflict");
@@ -845,13 +879,15 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
 
   return {
     extension,
+    toolAllowed: options.toolAllowed,
     onRequestBound,
     recordResponseMessage,
     resolveRequestLineage,
     recheckActiveRequests,
     isRequestStillAuthorized,
     verifyToolTaskAuthority,
-    toolRequestId: id => toolRequests.get(id),
+    priorToolCalls: id=>toolRequests.get(id)?.priorCalls,
+    toolRequestId: id => toolRequests.get(id)?.request,
     isToolTaskStillAuthorizedSync,
     guardTool,
     guardTools,

@@ -114,7 +114,8 @@ await withScratch(async root => {
     assert.equal(related().coverage.indexLag, true);
     assert.equal(related().hits.some(h => h.title === "Public 0"), false);
     assert.equal(wiki.locate(before.hits[0]!), "version_changed");
-    db.exec("CREATE TRIGGER fail_block BEFORE INSERT ON wiki_index_blocks WHEN new.start_byte>0 BEGIN SELECT RAISE(ABORT,'interrupted'); END");
+    // Inject the fault on this connection only. Reopening requires the exact installed schema.
+    db.exec("CREATE TEMP TRIGGER fail_block BEFORE INSERT ON main.wiki_index_blocks WHEN new.start_byte>0 BEGIN SELECT RAISE(ABORT,'interrupted'); END");
     assert.throws(() => wiki.reconcile(), /interrupted/);
     db.close();
     db = openGovernanceDb(dbPath).db;
@@ -122,7 +123,7 @@ await withScratch(async root => {
     assert.deepEqual(versions(), old);
     assert.deepEqual(wiki.search("freshword").hits, []);
     assert.equal(related().hits.some(h => h.title === "Public 0"), false);
-    db.exec("DROP TRIGGER fail_block");
+    assert.equal(db.prepare("SELECT 1 FROM sqlite_temp_schema WHERE name='fail_block'").get(), undefined);
     assert.equal(wiki.reconcile().replaced, 1);
     assert.equal(wiki.search("freshword").hits.length, 1);
     assert.ok(related().hits.some(h => h.title === "Public 0" && h.text.includes("freshword")));
@@ -143,7 +144,7 @@ await withScratch(async root => {
     assert.equal(wiki.search("sealed0").hits.length, 1);
     console.log(JSON.stringify({ status:"PASS", ftsQueryWrites:0, restricted:headers.length,
       blockedScan:1, blockedSize:1, repeated:3, restartAfterAbort:true, refresh }));
-  } finally { db.close(); }
+  } finally { if (db.isOpen) db.close(); }
 });
 
 // Use the HTTP path on a corpus large enough for multiple reader batches.

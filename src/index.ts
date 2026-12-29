@@ -1,8 +1,9 @@
+import { checkInstalledPair } from "./runtime/pi-sdk/trace-boundary.ts";
 import { parseHostOptions } from "./cli/host-options.ts";
 import { reloadOperatorModel } from "./runtime/operator-model-reload.ts";
 import { checkListenPort, openUnixManagement } from "./runtime/local-management.ts";
 import { spawn, spawnSync } from "node:child_process";
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { createServer } from "node:net";
@@ -22,24 +23,20 @@ import { pathWithin, validateAndResolveWorkspacePath, validateVaultRoot } from "
 import { ManagedWorkspaceImporter } from "./capabilities/workspace/importer.ts";
 import { openWebSearch } from "./capabilities/web/search.ts";
 import {
-  assertModelUrlForStage,
-  assertSmtpHostForStage,
+  assertModelUrl,
+  assertSmtpHost,
   getVerifiedModelBoundContract,
   LOCAL_MODEL_CREDENTIAL,
   HostCredentialVault,
   isLoopbackHost,
   validateModelPriceScheduleForEndpoint,
   type ModelPriceSchedule,
-  type StageEgressPolicy,
+  type EgressPolicy,
   resolveConsoleCredentials,
 } from "./governance/credentials.ts";
 import { applyProductionLimits } from "./governance/budget.ts";
 import { writeAuditEvent } from "./governance/db.ts";
-import {
-  createSaltedMarkerCommitments,
-  scanBufferInMemory,
-} from "./governance/leak-scanner.ts";
-import { openOperatorSettings, readOperatorTrustProfile, type OperatorPreferences, type OperatorWorkspace } from "./governance/operator-settings.ts";
+import { openOperatorSettings, savedOutputLimit, type OperatorPreferences, type OperatorWorkspace } from "./governance/operator-settings.ts";
 import { pinMcpServerBinary, sha256File } from "./governance/mcp-pin.ts";
 import { checkSourceReadAuthorized, grantSourceRead } from "./governance/policy.ts";
 import { validateEmailRecipientsAllowlist, type GithubWriteAllowlistEntry } from "./governance/rules.ts";
@@ -47,9 +44,9 @@ import { createPairedBackupSnapshot, restorePairedBackupSnapshot, verifyPairedBa
 import { AegisHostRuntime, type AegisHostConfig } from "./runtime/harness.ts";
 import { checkpointPairedBackupTrace, inspectPairedBackupTraceIdentity } from "./runtime/pi-sdk/index.ts";
 import { GitHubMcpBridge } from "./runtime/mcp-bridge.ts";
-import { estimateModelSlotMaximumMu, listOperatorModelCatalog, normalizeOperatorThinking, operatorThinkingLevels, resolveOperatorModel } from "./runtime/models.ts";
+import { estimateModelSlotMaximumMu, listOperatorModelCatalog, normalizeOperatorThinking, operatorThinkingLevels } from "./runtime/models.ts";
 import type { ModelSlotConfig } from "./runtime/models.ts";
-import { openOperatorConnections, synchronizeOperatorReadGrants } from "./runtime/operator-connections.ts";
+import { admitOperatorModel, openOperatorConnections, synchronizeOperatorReadGrants } from "./runtime/operator-connections.ts";
 import { operatorGithubArtifact } from "./runtime/operator-github.ts";
 import { createVaultWorkspace, synchronizeWorkspaceGrants } from "./runtime/vault-workspace.ts";
 import { createCognitivePipeline } from "./runtime/cognitive-pipeline.ts";
@@ -57,7 +54,22 @@ import { ensureVaultStructure } from "./capabilities/cognitive/vault-writer.ts";
 import type { SmtpEndpointConfig } from "./runtime/submitter.ts";
 import { startWebServer } from "./web/server.ts";
 
-const { args, stage, stageTwo, uiMode, webDistDir, mobileHttpsOrigin, dataDir } = parseHostOptions(process.argv.slice(2), process.env);
+type ImportOptions = Parameters<ManagedWorkspaceImporter["importFileFromTaskVolume"]>[0];
+type LaunchProbes = {
+  host?: Pick<AegisHostConfig, "pauseOutboxDelivery" | "onAfterSignalBeforeAck" | "onAfterClaimBeforeTransport" |
+    "onAfterChatGovRegister" | "onAfterPiAdmitBeforeGovReceipt" | "onAfterChatGovReceiptBeforeHttp" | "injectChatReconcileReadFailure">;
+  beforeCommit?: () => void;
+  installed?: (info: {importId:string; targetAbsPath:string; artifactSha256:string; logicalKey:string; conversationId:string; targetRelPath:string}) => void;
+  ready?: (markers: () => {slotId:string; marker:string}[]) => void;
+  imap?: ImapEndpointConfig["onObserveChildEnv"];
+  docker?: (info: import("./capabilities/workspace/docker-sandbox.ts").DockerInspectObservedInfo, mounted:string[], excluded:string[]) => void;
+  exported?: ImportOptions["onExportedFilesObserved"];
+};
+
+if (import.meta.main) await main();
+
+export async function main(probes: LaunchProbes = {}) {
+const { args, webDistDir, mobileHttpsOrigin, dataDir } = parseHostOptions(process.argv.slice(2), process.env);
 if (args["restore-paired-backup"]) {
   if (!args["data-dir"] || args["data-dir"] === "true") throw new Error("Restore requires an explicit --data-dir.");
   console.log(JSON.stringify(await restorePairedBackupSnapshot(dataDir, path.resolve(args["restore-paired-backup"]), inspectPairedBackupTraceIdentity)));
@@ -71,7 +83,13 @@ if (args["verify-paired-backup"]) {
   console.log(JSON.stringify(await verifyPairedBackupManifest(path.resolve(args["verify-paired-backup"]), inspectPairedBackupTraceIdentity)));
   process.exit(0);
 }
-const port = Number(args["port"] ?? process.env["AEGISPI_PORT"] ?? "4310");
+const generation = checkInstalledPair(dataDir, args["check-installation"] === undefined);
+const initializeOnly = args["initialize-only"] !== undefined;
+if (args["check-installation"] !== undefined || (initializeOnly && generation === "current")) {
+  console.log(generation);
+  process.exit(0);
+}
+const port = initializeOnly ? 0 : Number(args["port"] ?? process.env["AEGISPI_PORT"] ?? "4310");
 if (process.platform === "win32" && Number.isInteger(port) && port > 0 && port <= 65535) {
   const systemRoot = process.env.SystemRoot ?? "C:\\Windows";
   const netstat = spawnSync(path.join(systemRoot, "System32", "netstat.exe"), ["-ano", "-p", "TCP"],
@@ -84,12 +102,12 @@ if (process.platform === "win32" && Number.isInteger(port) && port > 0 && port <
   }
 }
 const bindHost = args["bind-host"] ?? "127.0.0.1";
-if (process.platform !== "win32") await checkListenPort(bindHost, port);
+if (!initializeOnly && process.platform !== "win32") await checkListenPort(bindHost, port);
 const modelBaseUrl = args["model-base-url"] ?? process.env["AEGISPI_MODEL_BASE_URL"] ?? "http://127.0.0.1:4391";
 const smtpHost = args["smtp-host"] ?? process.env["AEGISPI_SMTP_HOST"] ?? "127.0.0.1";
 const smtpPort = Number(args["smtp-port"] ?? process.env["AEGISPI_SMTP_PORT"] ?? "4392");
 const defaultPrincipalId = args["default-principal"] ?? process.env["AEGISPI_DEFAULT_PRINCIPAL"] ?? "owner";
-const consoleToken = args["console-token"] ?? process.env["AEGISPI_CONSOLE_TOKEN"];
+const consoleToken = initializeOnly ? crypto.randomUUID() : args["console-token"] ?? process.env["AEGISPI_CONSOLE_TOKEN"];
 const managementId = args["windows-management-id"];
 if (managementId !== undefined && (process.platform !== "win32" || !/^[a-f0-9]{32}$/.test(managementId) || !consoleToken)) {
   throw new Error("Invalid Windows management configuration.");
@@ -136,32 +154,13 @@ const syntheticUpperMu = args["synthetic-upper-mu"] ? Number(args["synthetic-upp
 const syntheticActualMu = args["synthetic-actual-mu"] ? Number(args["synthetic-actual-mu"]) : 60;
 const smtpTimeoutMs = args["smtp-timeout-ms"] ? Number(args["smtp-timeout-ms"]) : 60_000;
 const approvalTtlMs = args["approval-ttl-ms"] ? Number(args["approval-ttl-ms"]) : undefined;
-const pauseOutbox = args["pause-outbox"] === "true";
 const connectorsConfigPath = args["connectors-config"] ?? process.env["AEGISPI_CONNECTORS_CONFIG"];
-
-// Explicit test-only fault barriers for R5/V04/V03 real Windows Stop-Process -Force window verification
-const faultBeforeT2CommitFile = args["fault-before-t2-commit"];
-const faultAfterSignalBeforeAckFile = args["fault-after-signal-before-ack"];
-const faultAfterClaimBeforeSmtpFile = args["fault-after-claim-before-smtp"];
-const faultAfterChatGovRegisterFile = args["fault-after-chat-gov-register"];
-const faultAfterPiAdmitBeforeGovReceiptFile = args["fault-after-pi-admit-before-gov-receipt"];
-const faultAfterChatGovReceiptBeforeHttpFile = args["fault-after-chat-gov-receipt-before-http"];
-const faultChatReconcileReadFailure = args["fault-chat-reconcile-read-failure"];
-const faultAfterImportInstallBeforeReceiptFile = args["fault-after-import-install-before-receipt"];
-const s6ObserveDir = args["s6-observe-dir"] ? path.resolve(args["s6-observe-dir"]) : undefined;
-if (s6ObserveDir) {
-  mkdirSync(s6ObserveDir, { recursive: true });
-}
 
 interface TrustedConnectorsConfig {
   defaultMemoryDomain?: string;
-  /** S2-P0-2: Test-only explicit opt-in allowing loopback fake-local synthetic pricing in Stage 2. */
+  /** S2-P0-2: Test-only explicit opt-in allowing loopback fake-local synthetic pricing. */
   allowSyntheticFakeModel?: boolean;
   skillsEnabled?: boolean;
-  /** S2-P0-3d: L3 skill script execution MUST be explicitly enabled (never inferred solely from workspace config). */
-  skills?: {
-    allowScriptExecution?: boolean;
-  };
   routinesEnabled?: boolean;
   routinePollIntervalMs?: number;
   strictPlainTextEmail?: boolean;
@@ -216,15 +215,12 @@ interface TrustedConnectorsConfig {
     credentialSlotId?: string;
     secretEnvVar?: string;
   };
-  stageThreeSandbox?: AegisHostConfig["stageThreeSandbox"];
+  sandbox?: AegisHostConfig["sandbox"];
   dreamingQuietHours?: AegisHostConfig["dreamingQuietHours"];
-  watchdogClassifier?: boolean;
   codeModeEnabled?: boolean;
   dreamingSummary?: AegisHostConfig["dreamingSummary"];
   dreamingStaleDays?: number;
   summaryModelSlot?: "router" | "worker";
-  shadowModelSlot?: "router" | "worker";
-  skillDrafting?: boolean;
   workspace?: {
     allowedReadRelPaths?: string[];
     workspaceDir: string;
@@ -238,6 +234,20 @@ let trustedConfig: TrustedConnectorsConfig | null = null;
 if (connectorsConfigPath) {
   try {
     trustedConfig = JSON.parse(readFileSync(path.resolve(connectorsConfigPath), "utf8")) as TrustedConnectorsConfig;
+    if (trustedConfig.githubMcp?.writeAllowlist?.some(entry =>
+      ["tier", "confirmedNonProtectedRefs", "protectedRefs"].some(key => Object.hasOwn(entry, key)))) {
+      throw new Error("Remove obsolete GitHub approval fields. Every allowed write requires approval.");
+    }
+    if ("shadowModelSlot" in trustedConfig || "skillDrafting" in trustedConfig || "watchdogClassifier" in trustedConfig) {
+      throw new Error("Remove shadowModelSlot, skillDrafting and watchdogClassifier from connectors-config.");
+    }
+    if (Object.hasOwn(trustedConfig, "trustProfile")) throw new Error("Remove trustProfile and configure permissions explicitly.");
+    if (Object.hasOwn(trustedConfig, "stage") || Object.hasOwn(trustedConfig, "stageThreeSandbox")) {
+      throw new Error("Remove stage and use sandbox for explicit templates.");
+    }
+    if (Object.hasOwn(trustedConfig, "skills")) {
+      throw new Error("Remove skills from connectors-config. Only static skill bodies are supported.");
+    }
   } catch (err) {
     process.stderr.write(
       `Refusing startup: invalid connectors-config (${err instanceof Error ? err.message : String(err)})\n`,
@@ -262,12 +272,12 @@ const syntheticOptIn = args["allow-synthetic-fake-model"] === "true" ||
   trustedConfig?.allowSyntheticFakeModel === true;
 const fixtureGithub = syntheticOptIn ? trustedConfig?.githubMcp : undefined;
 const githubArtifact = () => operatorGithubArtifact(dataDir);
-const operatorConnections = stageTwo ? openOperatorConnections(dataDir, async () => {
+const operatorConnections = openOperatorConnections(dataDir, async () => {
   if (!fixtureGithub) return githubArtifact().prepare();
   if (sha256File(fixtureGithub.pinnedArtifactPath) !== fixtureGithub.pinnedArtifactSha256.toLowerCase()) {
     throw new Error("github_executable_hash_mismatch");
   }
-}) : undefined;
+});
 const { model: savedBrowserModel, gmail: browserGmail, github: browserGithub } = operatorConnections?.active ?? {};
 function loadBrowserCredential(ref: string): string | undefined {
   try {
@@ -277,16 +287,19 @@ function loadBrowserCredential(ref: string): string | undefined {
     return undefined;
   }
 }
-const startupTrustProfile = stage === 3 ? readOperatorTrustProfile(dataDir, syntheticOptIn ? "strict" : "standard") : "strict";
-const browserModelProfile = savedBrowserModel && resolveOperatorModel(savedBrowserModel.provider, savedBrowserModel.modelId,
-  savedBrowserModel.baseUrl, startupTrustProfile, savedBrowserModel);
+const admission = savedBrowserModel && (typeof savedBrowserModel.baseUrl !== "string" || !savedBrowserModel.baseUrl.trim()
+  ? { reason: "model_endpoint_changed", profile: undefined }
+  : admitOperatorModel(savedBrowserModel.provider, savedBrowserModel.modelId,
+    savedBrowserModel.baseUrl, savedBrowserModel, savedOutputLimit(dataDir, savedBrowserModel.modelId)));
+const browserModelProfile = admission?.profile;
 const browserModel = browserModelProfile ? savedBrowserModel : undefined;
 if (savedBrowserModel && !browserModelProfile) {
-  process.stderr.write("Saved model is unavailable under the current trust profile. Choose an eligible model in Settings.\n");
+  operatorConnections?.suspendModel(admission?.reason ?? "unverified_model_profile");
+  process.stderr.write("Saved model unavailable (" + admission?.reason + "). Choose an eligible model in Settings.\n");
 }
 const connectorsCfg: TrustedConnectorsConfig | null = trustedConfig || browserModel || browserGmail || browserGithub ? {
   ...trustedConfig,
-  ...(browserModelProfile ? { modelProfile: browserModelProfile } : {}),
+  ...(savedBrowserModel ? { modelProfile: browserModelProfile } : {}),
   ...(browserGmail ? {
     imap: {
       ...(syntheticOptIn && trustedConfig?.imap && isLoopbackHost(trustedConfig.imap.host)
@@ -308,28 +321,27 @@ const connectorsCfg: TrustedConnectorsConfig | null = trustedConfig || browserMo
     },
   } : {}),
 } : null;
-const stageTwoModelProfile = stageTwo ? connectorsCfg?.modelProfile : undefined;
-const modelProvider = stageTwoModelProfile ? stageTwoModelProfile.provider : "fake-local";
+const modelProfile = connectorsCfg?.modelProfile;
+const modelProvider = modelProfile ? modelProfile.provider : "fake-local";
 if (typeof modelProvider !== "string" || !modelProvider.trim()) {
-  process.stderr.write("Refusing startup: stage2_model_provider_required\n");
+  process.stderr.write("Refusing startup: model_provider_required\n");
   process.exit(1);
 }
 const fakeModelProvider = modelProvider.trim().toLowerCase() === "fake-local";
-const configuredModelBaseUrl = stageTwoModelProfile?.baseUrl;
+const configuredModelBaseUrl = modelProfile?.baseUrl;
 const explicitModelBaseUrl = typeof configuredModelBaseUrl === "string" ? configuredModelBaseUrl.trim() : "";
 if (!fakeModelProvider && !explicitModelBaseUrl) {
-  process.stderr.write("Refusing startup: stage2_real_model_base_url_required\n");
+  process.stderr.write("Refusing startup: real_model_base_url_required\n");
   process.exit(1);
 }
 const effectiveModelBaseUrl = explicitModelBaseUrl || modelBaseUrl;
-const egressPolicy: StageEgressPolicy = {
-  stage,
-  allowedRemoteModelHosts: stageTwoModelProfile?.allowedRemoteHosts ?? [],
-  allowedRemoteSmtpHosts: stageTwo ? (connectorsCfg?.smtp?.allowedRemoteHosts ?? []) : [],
+const egressPolicy: EgressPolicy = {
+  allowedRemoteModelHosts: modelProfile?.allowedRemoteHosts ?? [],
+  allowedRemoteSmtpHosts: connectorsCfg?.smtp?.allowedRemoteHosts ?? [],
 };
-const effectiveSmtpHost = stageTwo && connectorsCfg?.smtp?.host ? connectorsCfg.smtp.host : smtpHost;
-const effectiveSmtpPort = stageTwo && connectorsCfg?.smtp?.port ? connectorsCfg.smtp.port : smtpPort;
-const effectiveSmtpTlsMode = stageTwo ? (connectorsCfg?.smtp?.tlsMode ?? "none") : "none";
+const effectiveSmtpHost = connectorsCfg?.smtp?.host ? connectorsCfg.smtp.host : smtpHost;
+const effectiveSmtpPort = connectorsCfg?.smtp?.port ? connectorsCfg.smtp.port : smtpPort;
+const effectiveSmtpTlsMode = connectorsCfg?.smtp?.tlsMode ?? "none";
 
 const cliAllowedEmailTargets = (args["allowed-email-targets"] ?? process.env["AEGISPI_ALLOWED_EMAIL_TARGETS"] ?? "")
   .split(",")
@@ -344,8 +356,8 @@ const configuredAllowedEmailRecipients: string[] | undefined =
 
 // G2 & S2-P0-1: Hard egress + recipient allowlist boundary — refuse disallowed endpoints BEFORE opening DB or Web!
 try {
-  assertModelUrlForStage(effectiveModelBaseUrl, egressPolicy);
-  assertSmtpHostForStage(effectiveSmtpHost, effectiveSmtpPort, egressPolicy, {
+  assertModelUrl(effectiveModelBaseUrl, egressPolicy);
+  assertSmtpHost(effectiveSmtpHost, effectiveSmtpPort, egressPolicy, {
     tlsEnabled: effectiveSmtpTlsMode === "direct_tls" || effectiveSmtpTlsMode === "starttls",
   });
   const recipStartupCheck = validateEmailRecipientsAllowlist({
@@ -361,46 +373,45 @@ try {
   process.exit(1);
 }
 
-const allowSyntheticFakeModel = syntheticOptIn;
-const setupOnly = stageTwo && !stageTwoModelProfile && !allowSyntheticFakeModel &&
-  !args["model-base-url"] && !process.env["AEGISPI_MODEL_BASE_URL"];
+const allowSyntheticFakeModel = syntheticOptIn && !(savedBrowserModel && !browserModelProfile);
+const setupOnly = !modelProfile && !allowSyntheticFakeModel &&
+  (Boolean(savedBrowserModel) || !args["model-base-url"] && !process.env["AEGISPI_MODEL_BASE_URL"]);
 const modelIsLoopback = isLoopbackHost(new URL(effectiveModelBaseUrl).hostname);
 
-// S2-P0-2: Stage 2 MUST NOT silently fall back to fake-local / synthetic pricing on loopback when modelProfile is missing!
-// Synthetic fake-local pricing in Stage 2 requires explicit test-profile opt-in (`--allow-synthetic-fake-model` or config flag).
-if (stageTwo && !stageTwoModelProfile && !allowSyntheticFakeModel && !setupOnly) {
+// S2-P0-2: AegisPi MUST NOT silently fall back to fake-local / synthetic pricing on loopback when modelProfile is missing!
+// Synthetic fake-local pricing requires explicit test-profile opt-in (`--allow-synthetic-fake-model` or config flag).
+if (!modelProfile && !allowSyntheticFakeModel && !setupOnly) {
   process.stderr.write(
-    "Refusing startup: stage2_model_profile_required (Stage 2 requires explicit modelProfile with verified billing contract; loopback fake-local pricing requires explicit --allow-synthetic-fake-model test flag)\n",
+    "Refusing startup: model_profile_required (AegisPi requires explicit modelProfile with verified billing contract; loopback fake-local pricing requires explicit --allow-synthetic-fake-model test flag)\n",
   );
   process.exit(1);
 }
 
-const configuredRouterModelId = setupOnly ? "" : stageTwoModelProfile?.routerModelId ?? "fake-router-1";
-const configuredWorkerModelId = setupOnly ? "" : stageTwoModelProfile?.workerModelId ?? "fake-worker-1";
+const configuredRouterModelId = setupOnly ? "" : modelProfile?.routerModelId ?? "fake-router-1";
+const configuredWorkerModelId = setupOnly ? "" : modelProfile?.workerModelId ?? "fake-worker-1";
 
-if (stageTwo && fakeModelProvider && !allowSyntheticFakeModel && !setupOnly) {
+if (fakeModelProvider && !allowSyntheticFakeModel && !setupOnly) {
   process.stderr.write(
-    "Refusing startup: stage2_synthetic_fake_not_enabled (fake-local provider in Stage 2 requires explicit --allow-synthetic-fake-model test flag)\n",
+    "Refusing startup: synthetic_fake_not_enabled (fake-local provider requires explicit --allow-synthetic-fake-model test flag)\n",
   );
   process.exit(1);
 }
 
-// S2-P0-1: Stage 2 cannot disable strictPlainTextEmail (approved snapshot must match transmitted SMTP fields).
-if (stageTwo && connectorsCfg?.strictPlainTextEmail === false) {
+if (connectorsCfg?.strictPlainTextEmail === false) {
   process.stderr.write(
-    "Refusing startup: strictPlainTextEmail cannot be disabled in Stage 2 (approved snapshot must match transmitted SMTP fields)\n",
+    "Refusing startup: strictPlainTextEmail cannot be disabled (approved snapshot must match transmitted SMTP fields)\n",
   );
   process.exit(1);
 }
 
 // S2-P0-2: Synthetic fixed price schedules are STRICTLY limited to explicit fake-local loopback tests
-// (and in Stage 2 ONLY when allowSyntheticFakeModel is explicitly enabled)!
+// (and ONLY when allowSyntheticFakeModel is explicitly enabled)!
 // Real providers require an official HTTPS endpoint and a provider/model-bound price schedule.
 const isExplicitSyntheticFake =
-  modelIsLoopback && fakeModelProvider && (stage === 1 || allowSyntheticFakeModel);
+  modelIsLoopback && fakeModelProvider && allowSyntheticFakeModel;
 const effectivePriceSchedule: ModelPriceSchedule | null =
-  stageTwoModelProfile?.priceSchedule
-    ? stageTwoModelProfile.priceSchedule
+  modelProfile?.priceSchedule
+    ? modelProfile.priceSchedule
     : isExplicitSyntheticFake
       ? {
           priceVersion: "synthetic-v1",
@@ -434,7 +445,7 @@ const outputLimit = setupOnly ? 128_000 : Math.min(...modelChoices.map((id) =>
 ));
 const defaultModelMaxTokens = connectorsCfg?.modelProfile?.maxTokens ??
   Math.min(fakeModelProvider && !setupOnly ? 1024 : 4096, outputLimit);
-const trustedGithub = stageTwo ? trustedConfig?.githubMcp : undefined;
+const trustedGithub = trustedConfig?.githubMcp;
 const configuredGithubWrites = trustedGithub?.writeAllowlist ?? [];
 const githubWritesAvailable = trustedGithub?.readOnlyMode === false && configuredGithubWrites.length > 0;
 const dedicatedGithubWrite = browserGithub && githubWritesAvailable && trustedGithub?.serverId !== connectorsCfg?.githubMcp?.serverId
@@ -488,10 +499,9 @@ const minimumOperatorBudget = (next: OperatorPreferences): number => Math.max(1,
     contextWindow: activeOperatorEndpoint?.contextWindow ?? getVerifiedModelBoundContract(modelProvider, modelId)?.publishedContextWindowTokens ?? 128_000,
   }) ?? 1;
 }));
-const operatorSettings = stageTwo ? openOperatorSettings(dataDir, {
+const operatorSettings = openOperatorSettings(dataDir, {
   defaults: {
-    ...(stage === 3 ? { workspace: undefined, taskLimitMu, dayLimitMu,
-      trustProfile: allowSyntheticFakeModel ? "strict" as const : "standard" as const } : {}),
+    workspace: undefined, taskLimitMu, dayLimitMu,
     routerModelId: configuredRouterModelId,
     workerModelId: configuredWorkerModelId,
     routerMaxTokens: defaultModelMaxTokens,
@@ -500,19 +510,17 @@ const operatorSettings = stageTwo ? openOperatorSettings(dataDir, {
     githubWritesEnabled: githubWritesAvailable,
   },
   modelChoices,
-  ...(stage === 3 ? {
-    validateWorkspace: validateOperatorWorkspace,
-    validateVaultRoot: validateOperatorVault,
-    isInvalidWorkspaceRoot: (error: unknown) => error instanceof WorkspaceReadError && error.code === "invalid_workspace_root",
-    minimumBudgetMu: minimumOperatorBudget,
-    thinkingLevels: (id: string) => operatorThinkingLevels(activeOperatorEndpoint?.provider ?? modelProvider, id, activeOperatorEndpoint?.standardCatalog),
-    normalizeThinking: (id: string, level: Parameters<typeof normalizeOperatorThinking>[2]) =>
-      normalizeOperatorThinking(activeOperatorEndpoint?.provider ?? modelProvider, id, level, activeOperatorEndpoint?.standardCatalog),
-  } : {}),
+  validateWorkspace: validateOperatorWorkspace,
+  validateVaultRoot: validateOperatorVault,
+  isInvalidWorkspaceRoot: (error: unknown) => error instanceof WorkspaceReadError && error.code === "invalid_workspace_root",
+  minimumBudgetMu: minimumOperatorBudget,
+  thinkingLevels: (id: string) => operatorThinkingLevels(activeOperatorEndpoint?.provider ?? modelProvider, id, activeOperatorEndpoint?.standardCatalog),
+  normalizeThinking: (id: string, level: Parameters<typeof normalizeOperatorThinking>[2]) =>
+    normalizeOperatorThinking(activeOperatorEndpoint?.provider ?? modelProvider, id, level, activeOperatorEndpoint?.standardCatalog),
   outputLimits: { router: outputLimit, worker: outputLimit },
   gmailMailboxes: connectorsCfg?.imap ? (connectorsCfg.imap.allowedMailboxes ?? [connectorsCfg.imap.mailbox]) : [],
   githubWritesAvailable,
-}) : undefined;
+});
 const activePreferences = operatorSettings?.get().active;
 const workspaceWarning = operatorSettings?.get().workspaceWarning;
 const routerModelId = activePreferences?.routerModelId ?? configuredRouterModelId;
@@ -520,7 +528,7 @@ const workerModelId = activePreferences?.workerModelId ?? configuredWorkerModelI
 const routerContract = getVerifiedModelBoundContract(modelProvider, routerModelId);
 const workerContract = getVerifiedModelBoundContract(modelProvider, workerModelId);
 
-const customModelApiKeyVar = stageTwoModelProfile?.apiKeyEnvVar;
+const customModelApiKeyVar = modelProfile?.apiKeyEnvVar;
 const configuredModelKey = browserModel
   ? browserModel.credentialRef ? loadBrowserCredential(browserModel.credentialRef) :
     browserModelProfile?.allowLoopback ? LOCAL_MODEL_CREDENTIAL : undefined
@@ -568,12 +576,6 @@ const collectInMemorySlotMarkers = (): Array<{ slotId: string; marker: string }>
   return markers;
 };
 
-const scanBufferStrictlyInMemory = (
-  buf: Buffer,
-  excludeSlots: string[] = [],
-): { scannedBytes: number; forbiddenHitsBySlot: Record<string, number>; totalForbiddenHits: number } =>
-  scanBufferInMemory(buf, collectInMemorySlotMarkers(), { excludeSlots });
-
 // W2-G1 / W2-S1: Register trusted connector slots strictly bound to verified target descriptors in host memory!
 let configuredImapEndpoint: ImapEndpointConfig | null = null;
 const browserGmailSecret = browserGmail ? loadBrowserCredential(browserGmail.credentialRef) : undefined;
@@ -609,50 +611,20 @@ if (connectorsCfg?.imap) {
       credentialSlotId: slotId,
       mailbox,
       operatorConnectionId: browserGmail?.connectionId,
-      ...(s6ObserveDir
-        ? {
-            onObserveChildEnv: (info) => {
-              // W2-S6: Scan raw env entries strictly IN MEMORY; NEVER write raw env values to disk!
-              const entries = info.entries ?? [];
-              const scan = scanBufferStrictlyInMemory(Buffer.from(JSON.stringify(entries), "utf8"));
-              const outFile = path.join(
-                s6ObserveDir,
-                `imap-child-${Date.now()}-${Math.random().toString(16).slice(2, 8)}.json`,
-              );
-              writeFileSync(
-                outFile,
-                JSON.stringify(
-                  {
-                    observedInMemoryOnly: true,
-                    rawValuesWrittenToDisk: false,
-                    envKeys: info.keys,
-                    envEntriesCount: entries.length,
-                    valueDigests: info.valueDigests,
-                    scannedBytes: scan.scannedBytes,
-                    passwordPresentInEnv: info.passwordPresentInEnv,
-                    forbiddenHitsBySlot: scan.forbiddenHitsBySlot,
-                    totalForbiddenHits: scan.totalForbiddenHits,
-                    at: new Date().toISOString(),
-                  },
-                  null,
-                  2,
-                ),
-                "utf8",
-              );
-            },
-          }
-        : {}),
+      onObserveChildEnv: probes.imap,
     };
   }
 }
 
+function canUseGithubWritePin(mc: NonNullable<TrustedConnectorsConfig["githubMcp"]>): boolean {
+  return mc.readOnlyMode === false && githubWritesAvailable && activePreferences?.githubWritesEnabled === true;
+}
 let githubCredentialConfigured = false;
 function registerGithubCredential(
   mc: NonNullable<TrustedConnectorsConfig["githubMcp"]>,
   slotId: string,
   mcpPat: string | undefined,
 ): boolean {
-  const allowWritePin = stageTwo && mc.readOnlyMode === false;
   if (!mcpPat) return false;
   vault.registerConnectorSlot({
     slotId,
@@ -665,7 +637,7 @@ function registerGithubCredential(
       args: mc.args,
       executablePath: mc.pinnedArtifactPath,
       executableSha256: mc.pinnedArtifactSha256,
-      readOnlyRequired: !allowWritePin,
+      readOnlyRequired: !canUseGithubWritePin(mc),
     },
   });
   return true;
@@ -687,20 +659,20 @@ if (dedicatedGithubWrite && activePreferences?.githubWritesEnabled) {
 const configuredSmtpConfig: SmtpEndpointConfig = {
   host: effectiveSmtpHost,
   port: effectiveSmtpPort,
-  fromAddress: stageTwo && connectorsCfg?.smtp?.fromAddress ? connectorsCfg.smtp.fromAddress : "aegis-synthetic@local.test",
+  fromAddress: connectorsCfg?.smtp?.fromAddress ? connectorsCfg.smtp.fromAddress : "aegis-synthetic@local.test",
   timeoutMs: smtpTimeoutMs,
   tlsMode: effectiveSmtpTlsMode,
-  ...(stageTwo && connectorsCfg?.smtp?.servername ? { servername: connectorsCfg.smtp.servername } : {}),
-  ...(stageTwo && connectorsCfg?.smtp?.caCertPath && existsSync(connectorsCfg.smtp.caCertPath)
+  ...(connectorsCfg?.smtp?.servername ? { servername: connectorsCfg.smtp.servername } : {}),
+  ...(connectorsCfg?.smtp?.caCertPath && existsSync(connectorsCfg.smtp.caCertPath)
     ? { caPem: readFileSync(connectorsCfg.smtp.caCertPath, "utf8") }
     : {}),
-  ...(stageTwo && connectorsCfg?.smtp?.proxy ? { proxy: connectorsCfg.smtp.proxy } : {}),
-  ...(stageTwo && connectorsCfg?.smtp?.username ? { username: connectorsCfg.smtp.username } : {}),
-  credentialRequired: stageTwo && connectorsCfg?.smtp?.useOperatorGmailCredential === true,
+  ...(connectorsCfg?.smtp?.proxy ? { proxy: connectorsCfg.smtp.proxy } : {}),
+  ...(connectorsCfg?.smtp?.username ? { username: connectorsCfg.smtp.username } : {}),
+  credentialRequired: connectorsCfg?.smtp?.useOperatorGmailCredential === true,
 };
 
 const sc = connectorsCfg?.smtp;
-if (stageTwo && sc && (sc.secretEnvVar || sc.useOperatorGmailCredential)) {
+if (sc && (sc.secretEnvVar || sc.useOperatorGmailCredential)) {
   const slotId = sc.credentialSlotId ?? "slot:smtp-auth";
   const gmailSmtpTarget = sc.host === "smtp.gmail.com" && (sc.servername ?? sc.host) === sc.host &&
     (sc.tlsMode === "direct_tls" && sc.port === 465 || sc.tlsMode === "starttls" && sc.port === 587);
@@ -727,12 +699,7 @@ if (stageTwo && sc && (sc.secretEnvVar || sc.useOperatorGmailCredential)) {
   }
 }
 
-// W2-S6: Publish cryptographic salted SHA-256 commitments (ZERO raw secrets) before MCP subprocess launch
-// so fake/test MCP child can substring-scan its live `process.env` in RAM across all slots!
-if (s6ObserveDir) {
-  const commitments = createSaltedMarkerCommitments(collectInMemorySlotMarkers());
-  writeFileSync(path.join(s6ObserveDir, "mcp-commitments.json"), JSON.stringify(commitments, null, 2), "utf8");
-}
+probes.ready?.(collectInMemorySlotMarkers);
 
 // W2-S6: Immediately scrub startup secret environment variables from host process.env
 // AFTER loading them into host memory / HostCredentialVault so no child process can inherit them!
@@ -831,20 +798,12 @@ if (browserModel && syntheticOptIn) {
   }
 }
 
-if (stage === 3) {
+{
   const summaryRole = trustedConfig?.summaryModelSlot;
   if (summaryRole === "router" || summaryRole === "worker") {
     const selected = modelSlots.find((slot) => slot.slotName === summaryRole && (slot.pool ?? "prod") === "prod");
     if (selected?.outboundAuthorized) modelSlots.push({ ...selected, slotName: "summary", pool: "summary", thinkingLevel: "off" });
   }
-  const shadowRole = trustedConfig?.shadowModelSlot;
-  if (shadowRole === "router" || shadowRole === "worker") {
-    const selected = modelSlots.find((slot) => slot.slotName === shadowRole && (slot.pool ?? "prod") === "prod");
-    if (selected?.outboundAuthorized) modelSlots.push({ ...selected, slotName: "router", pool: "shadow", thinkingLevel: "off" });
-  }
-  const replaySlot = modelSlots.find((slot) => slot.slotName === "router" && slot.provider === "fake-local" &&
-    isLoopbackHost(new URL(slot.baseUrl).hostname));
-  if (replaySlot) modelSlots.push({ ...replaySlot, pool: "shadow" });
 }
 
 // W2-S1 / W2-S3: Host-managed workspace importer with isolated per-task frozen input snapshots & baselines
@@ -858,32 +817,33 @@ const taskSnapshotsRootDir = path.join(dataDir, "sandbox-task-snapshots");
 if (connectorsCfg?.workspace && !workspaceWarning) {
   const wc = connectorsCfg.workspace;
   managedImporter = new ManagedWorkspaceImporter(path.resolve(wc.workspaceDir));
-  mkdirSync(taskSnapshotsRootDir, { recursive: true });
+
 }
 
 const operatorWorkspace = () => operatorSettings?.get().active.workspace;
 const workspaceReadRoot = () => {
-  if (stage !== 3 || operatorSettings?.get().workspaceWarning) return undefined;
+  if (operatorSettings?.get().workspaceWarning) return undefined;
   const current = operatorWorkspace();
   const root = current === undefined ? connectorsCfg?.workspace?.workspaceDir : current?.root;
   return root ? path.resolve(root) : undefined;
 };
 const workspaceOwner = { principalId: defaultPrincipalId, scopeId: "scope:default" };
-const vaultWorkspace = stage === 3 && operatorSettings ? createVaultWorkspace({
+const vaultWorkspace = operatorSettings ? createVaultWorkspace({
   preferences: () => operatorSettings.get().active, legacyRoot: workspaceReadRoot, owner: workspaceOwner, dataDir, markers: collectInMemorySlotMarkers,
 }) : undefined;
 const cognitive = vaultWorkspace && createCognitivePipeline({ host: () => hostRef!, vault: vaultWorkspace, ...workspaceOwner });
 const host = await AegisHostRuntime.start({
+  initializeOnly,
   dataDir,
   vault,
   modelSlots,
-  ...(stageTwo && !allowSyntheticFakeModel ? {
+  ...(!allowSyntheticFakeModel ? {
     compactionReserveTokens: 4096,
     compactionKeepRecentTokens: 2048,
   } : {}),
   reuseForkProviderSession: process.env["AEGISPI_REUSE_FORK_PROVIDER_SESSION"] !== "0",
-  followActiveModelSlots: stage === 3,
-  webSearch: stage === 3 ? openWebSearch(dataDir) : undefined,
+  followActiveModelSlots: true,
+  webSearch: openWebSearch(dataDir),
   smtpConfig: configuredSmtpConfig,
   egressPolicy,
   consoleCredentials: resolveConsoleCredentials(defaultPrincipalId, consoleToken, consoleTokens),
@@ -891,74 +851,35 @@ const host = await AegisHostRuntime.start({
   get workspaceReadPaths() { return operatorWorkspace()?.readPaths; },
   vaultWorkspace,
   durableExtensions: cognitive ? [cognitive.extension] : undefined,
-  ...(stage === 3 && trustedConfig?.stageThreeSandbox ? {
-    stageThreeSandbox: {
-      managedAcquisition: trustedConfig.stageThreeSandbox.managedAcquisition === true,
-      templates: trustedConfig.stageThreeSandbox.templates,
+  ...(trustedConfig?.sandbox ? {
+    sandbox: {
+      managedAcquisition: trustedConfig.sandbox.managedAcquisition === true,
+      templates: trustedConfig.sandbox.templates,
     },
   } : {}),
-  strictPlainTextEmail: stageTwo,
   ...(configuredAllowedEmailRecipients ? { allowedEmailRecipients: configuredAllowedEmailRecipients } : {}),
   githubWriteAllowlist: activePreferences?.githubWritesEnabled ? configuredGithubWrites : [],
-  skillsEnabled: stageTwo ? (connectorsCfg?.skillsEnabled ?? true) : false,
-  routinesEnabled: stageTwo ? (connectorsCfg?.routinesEnabled ?? true) : false,
+  skillsEnabled: connectorsCfg?.skillsEnabled ?? true,
+  routinesEnabled: connectorsCfg?.routinesEnabled ?? true,
   routinePollIntervalMs: connectorsCfg?.routinePollIntervalMs ?? 30_000,
-  // S2-P0-3d: L3 skill script execution requires explicit skills.allowScriptExecution=true AND live execute_script grant!
-  ...(stageTwo && !workspaceWarning && connectorsCfg?.workspace && connectorsCfg?.skills?.allowScriptExecution === true
-    ? {
-        skillScriptRunner: async (sp) => {
-          const currentHost = hostRef!;
-          const execPerm = checkSourceReadAuthorized(currentHost.govDb, {
-            principalId: sp.principalId,
-            scopeId: sp.scopeId,
-            sourceType: "skill",
-            resourceId: `skill:${sp.skillId}`,
-            operation: "execute_script",
-            scriptId: sp.scriptId,
-            scriptSha256: sp.scriptSha256,
-          });
-          if (!execPerm.ok) {
-            return { ok: false, code: "skill_script_execution_denied", output: "", error: execPerm.reason };
-          }
-          const wc = connectorsCfg!.workspace!;
-          const sb = await runTaskInDockerSandboxAsync({
-            approvedImageId: wc.approvedImageId,
-            imageName: wc.imageName ?? DEFAULT_SANDBOX_IMAGE,
-            nodeScript: `process.env.AEGIS_SKILL_INPUT_JSON = ${JSON.stringify(sp.inputJson)};\n${sp.sourceCode}`,
-          });
-          try {
-            if (!sb.ok) {
-              return { ok: false, code: sb.code ?? "skill_sandbox_failed", output: sb.stdout, error: sb.error ?? sb.stderr };
-            }
-            return { ok: true, code: "ok", output: sb.stdout.trim() || "skill_script_ok" };
-          } finally {
-            if (sb.containerName) await stopAndRemoveContainerAsync(sb.containerName);
-            if (sb.volumeName) await cleanupTaskVolumeAsync(sb.volumeName);
-          }
-        },
-      }
-    : {}),
   defaultPrincipalId,
   defaultMemoryDomain: connectorsCfg?.defaultMemoryDomain ?? "default",
-  ...(stage === 3 && trustedConfig?.dreamingQuietHours ? { dreamingQuietHours: trustedConfig.dreamingQuietHours } : {}),
-  ...(stage === 3 && trustedConfig?.watchdogClassifier === true ? { watchdogClassifier: true } : {}),
-  codeModeEnabled: stage === 3 && trustedConfig?.codeModeEnabled === true,
-  ...(stage === 3 && trustedConfig?.skillDrafting === true ? { skillDrafting: true } : {}),
-  ...(stage === 3 && Number.isSafeInteger(trustedConfig?.dreamingSummary?.nightlyLimitMu) &&
+  ...(trustedConfig?.dreamingQuietHours ? { dreamingQuietHours: trustedConfig.dreamingQuietHours } : {}),
+  codeModeEnabled: trustedConfig?.codeModeEnabled,
+  ...(Number.isSafeInteger(trustedConfig?.dreamingSummary?.nightlyLimitMu) &&
     trustedConfig!.dreamingSummary!.nightlyLimitMu > 0 ? { dreamingSummary: trustedConfig!.dreamingSummary } : {}),
-  ...(stage === 3 && Number.isSafeInteger(trustedConfig?.dreamingStaleDays) &&
+  ...(Number.isSafeInteger(trustedConfig?.dreamingStaleDays) &&
     trustedConfig!.dreamingStaleDays! > 0 ? { dreamingStaleDays: trustedConfig!.dreamingStaleDays } : {}),
-  l0RequiresDisclosure: stageTwo,
   get defaultTaskLimitMu() { return operatorSettings?.get().active.taskLimitMu ?? taskLimitMu; },
   get defaultDayLimitMu() { return operatorSettings?.get().active.dayLimitMu ?? dayLimitMu; },
   approvalTtlMs,
-  pauseOutboxDelivery: pauseOutbox,
   managedWorkspaceImporter: managedImporter,
   // W2-S1: Bind hostRef AND connect pinned GitHub MCP bridge STRICTLY BEFORE harness.resume() releases scheduling!
   beforeResume: async (readyHost) => {
     hostRef = readyHost;
+    if (managedImporter) mkdirSync(taskSnapshotsRootDir, { recursive: true });
     vaultWorkspace?.attach(readyHost.govDb);
-    const readPaths = stage === 3 ? connectorsCfg?.workspace?.allowedReadRelPaths : undefined;
+    const readPaths = connectorsCfg?.workspace?.allowedReadRelPaths;
     if (workspaceWarning) {
       writeAuditEvent(readyHost.govDb, {
         entityType: "operator_settings", entityId: defaultPrincipalId, eventKey: crypto.randomUUID(),
@@ -966,7 +887,7 @@ const host = await AegisHostRuntime.start({
         details: { reason: workspaceWarning, hint: "rebind_workspace_in_settings" },
       });
     }
-    if (stage === 3 && (operatorWorkspace() !== undefined || workspaceWarning)) {
+    if ((operatorWorkspace() !== undefined || workspaceWarning)) {
       synchronizeWorkspaceGrants(readyHost.govDb, workspaceOwner, operatorWorkspace());
     } else if (Array.isArray(readPaths) && readPaths.length > 0 && !readyHost.govDb.prepare(`
       SELECT 1 FROM source_read_grants WHERE principal_id = ? AND scope_id = 'scope:default'
@@ -977,7 +898,7 @@ const host = await AegisHostRuntime.start({
         operations: ["read"], constraints: { allowedRelPaths: readPaths }, now: Date.now(),
       });
     }
-    if (stage === 3 && activePreferences && operatorSettings) {
+    if (activePreferences && operatorSettings) {
       applyProductionLimits(readyHost.govDb, readyHost.runtimeEpoch, defaultPrincipalId, {
         dayLimitMu: operatorSettings.hasBudgetOverride("dayLimitMu") ? activePreferences.dayLimitMu : undefined,
         taskLimitMu: operatorSettings.hasBudgetOverride("taskLimitMu") ? activePreferences.taskLimitMu : undefined,
@@ -1013,7 +934,7 @@ const host = await AegisHostRuntime.start({
         args: mc.args,
         pinnedArtifactPath: mc.pinnedArtifactPath,
         credentialSlotId: mc.credentialSlotId ?? "slot:github-mcp-pat",
-        stage,
+        allowWrites: canUseGithubWritePin(mc),
         govDb: readyHost.govDb,
         vault,
         operatorConnectionId: browserGithub?.connectionId,
@@ -1031,7 +952,7 @@ const host = await AegisHostRuntime.start({
       const bridge = new GitHubMcpBridge({
         serverId: mc.serverId, command: mc.command, args: mc.args,
         pinnedArtifactPath: mc.pinnedArtifactPath, credentialSlotId: githubWriteSlotId,
-        stage, govDb: readyHost.govDb, vault,
+        allowWrites: canUseGithubWritePin(mc), govDb: readyHost.govDb, vault,
       });
       const result = await bridge.connect();
       if (result.ok) githubWriteBridge = bridge;
@@ -1255,64 +1176,7 @@ const host = await AegisHostRuntime.start({
               fs.mkdirSync(path.dirname(full), { recursive: true });
               fs.writeFileSync(full, ${JSON.stringify(wp.content)}, "utf8");
             `,
-            ...(s6ObserveDir
-              ? {
-                  onInspectObserved: (info) => {
-                    // W2-S6: Scan raw container env & CLI env strictly IN MEMORY; NEVER write raw values to disk!
-                    const containerScan = scanBufferStrictlyInMemory(
-                      Buffer.from(JSON.stringify(info.rawEnvInContainer), "utf8"),
-                    );
-                    const cliScan = scanBufferStrictlyInMemory(
-                      Buffer.from(JSON.stringify(info.cliEnvEntries), "utf8"),
-                    );
-                    const containerEnvValueDigests: Record<string, string> = {};
-                    const envKeysInContainer: string[] = [];
-                    for (const entry of info.rawEnvInContainer) {
-                      const eqIdx = entry.indexOf("=");
-                      const k = eqIdx >= 0 ? entry.slice(0, eqIdx) : entry;
-                      const v = eqIdx >= 0 ? entry.slice(eqIdx + 1) : "";
-                      if (k) {
-                        envKeysInContainer.push(k);
-                        containerEnvValueDigests[k] = createHash("sha256").update(v, "utf8").digest("hex").slice(0, 16);
-                      }
-                    }
-                    const outFile = path.join(
-                      s6ObserveDir,
-                      `docker-sandbox-${Date.now()}-${Math.random().toString(16).slice(2, 8)}.json`,
-                    );
-                    writeFileSync(
-                      outFile,
-                      JSON.stringify(
-                        {
-                          observedInMemoryOnly: true,
-                          rawValuesWrittenToDisk: false,
-                          containerId: info.containerId,
-                          containerName: info.containerName,
-                          volumeName: info.volumeName,
-                          networkMode: info.networkMode,
-                          mounts: info.mounts.map((m) => ({ destination: m.destination, rw: m.rw })),
-                          envKeysInContainer,
-                          rawEnvEntriesCount: info.rawEnvInContainer.length,
-                          rawEnvScannedBytes: containerScan.scannedBytes,
-                          containerEnvValueDigests,
-                          containerEnvForbiddenHitsBySlot: containerScan.forbiddenHitsBySlot,
-                          cliEnvKeys: info.cliEnvEntries.map(([k]) => k),
-                          cliEnvEntriesCount: info.cliEnvEntries.length,
-                          cliEnvScannedBytes: cliScan.scannedBytes,
-                          cliEnvForbiddenHitsBySlot: cliScan.forbiddenHitsBySlot,
-                          mountedRelPaths: latestMountedRelPaths,
-                          excludedRelPaths: latestExcludedRelPaths,
-                          totalForbiddenHits: containerScan.totalForbiddenHits + cliScan.totalForbiddenHits,
-                          at: new Date().toISOString(),
-                        },
-                        null,
-                        2,
-                      ),
-                      "utf8",
-                    );
-                  },
-                }
-              : {}),
+            onInspectObserved: probes.docker && (info => probes.docker!(info, latestMountedRelPaths, latestExcludedRelPaths)),
           });
           if (!sb.ok) {
             if (sb.containerName) await stopAndRemoveContainerAsync(sb.containerName);
@@ -1339,7 +1203,7 @@ const host = await AegisHostRuntime.start({
 
             if (!managedWriteAllowed()) return { ok: false, code: "workspace_write_denied", message: "The managed write binding changed." };
             const impRes = await importer.importFileFromTaskVolume({
-              requireProductionAuthority: stage === 3,
+              requireProductionAuthority: true,
               govDb: currentHost.govDb,
               runtimeEpoch: wp.runtimeEpoch,
               conversationId: wp.conversationId,
@@ -1353,62 +1217,10 @@ const host = await AegisHostRuntime.start({
               targetRelPath: cap.normalizedRelPath,
               baseSha256: hostBaseSha256,
               managedWriteAllowed,
-              ...(s6ObserveDir
-                ? {
-                    onExportedFilesObserved: (expInfo) => {
-                      // W2-S6: Scan pre-install exported volume bytes strictly IN MEMORY; NEVER write raw .bin bytes to disk!
-                      const rawConcat = Buffer.concat(expInfo.files.map((f) => f.bytes));
-                      const volScan = scanBufferStrictlyInMemory(rawConcat);
-                      const stamp = `${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
-                      writeFileSync(
-                        path.join(s6ObserveDir, `volume-export-${stamp}.json`),
-                        JSON.stringify(
-                          {
-                            observedInMemoryOnly: true,
-                            rawBytesWrittenToDisk: false,
-                            volumeName: expInfo.volumeName,
-                            exporterImageId: expInfo.exporterImageId,
-                            readOnlyMountVerified: expInfo.readOnlyMountVerified,
-                            exportedFilesCount: expInfo.files.length,
-                            exportedTotalBytes: volScan.scannedBytes,
-                            files: expInfo.files.map((f) => ({
-                              relPath: f.relPath,
-                              sha256: f.sha256,
-                              sizeBytes: f.sizeBytes,
-                            })),
-                            forbiddenHitsBySlot: volScan.forbiddenHitsBySlot,
-                            totalForbiddenHits: volScan.totalForbiddenHits,
-                            at: new Date().toISOString(),
-                          },
-                          null,
-                          2,
-                        ),
-                        "utf8",
-                      );
-                    },
-                  }
-                : {}),
-              ...(faultAfterImportInstallBeforeReceiptFile
-                ? {
-                    onAfterAtomicInstallBeforeReceipt: (info) => {
-                      writeFileSync(
-                        faultAfterImportInstallBeforeReceiptFile,
-                        JSON.stringify({
-                          pid: process.pid,
-                          window: "after_import_install_before_receipt",
-                          logicalKey: wp.logicalKey,
-                          conversationId: wp.conversationId,
-                          targetRelPath: cap.normalizedRelPath,
-                          ...info,
-                          at: new Date().toISOString(),
-                        }) + "\n",
-                        "utf8",
-                      );
-                      const shared = new Int32Array(new SharedArrayBuffer(4));
-                      Atomics.wait(shared, 0, 0, 60_000);
-                    },
-                  }
-                : {}),
+              onExportedFilesObserved: probes.exported,
+              onAfterAtomicInstallBeforeReceipt: probes.installed && (info => probes.installed!({
+                ...info, logicalKey:wp.logicalKey, conversationId:wp.conversationId, targetRelPath:cap.normalizedRelPath,
+              })),
             });
             writeAuditEvent(currentHost.govDb, {
               entityType: "sandbox_run",
@@ -1454,97 +1266,19 @@ const host = await AegisHostRuntime.start({
         },
       }
     : {}),
-  ...(faultAfterSignalBeforeAckFile
-    ? {
-        onAfterSignalBeforeAck: (info) => {
-          writeFileSync(
-            faultAfterSignalBeforeAckFile,
-            JSON.stringify({ pid: process.pid, ...info, at: new Date().toISOString() }) + "\n",
-            "utf8",
-          );
-          // Freeze synchronously right after SDK signal commit and before outbox ACK / event-loop continuation
-          const shared = new Int32Array(new SharedArrayBuffer(4));
-          Atomics.wait(shared, 0, 0, 60_000);
-        },
-      }
-    : {}),
-  ...(faultAfterClaimBeforeSmtpFile
-    ? {
-        onAfterClaimBeforeTransport: (effectId) => {
-          writeFileSync(
-            faultAfterClaimBeforeSmtpFile,
-            JSON.stringify({ pid: process.pid, effectId, at: new Date().toISOString() }) + "\n",
-            "utf8",
-          );
-          const shared = new Int32Array(new SharedArrayBuffer(4));
-          Atomics.wait(shared, 0, 0, 60_000);
-        },
-      }
-    : {}),
-  ...(faultAfterChatGovRegisterFile
-    ? {
-        onAfterChatGovRegister: (cmd) => {
-          writeFileSync(
-            faultAfterChatGovRegisterFile,
-            JSON.stringify({
-              pid: process.pid,
-              window: "after_chat_gov_register",
-              commandId: cmd.command_id,
-              piRequestId: cmd.pi_request_id,
-              chatKey: cmd.chat_key,
-              at: new Date().toISOString(),
-            }) + "\n",
-            "utf8",
-          );
-          const shared = new Int32Array(new SharedArrayBuffer(4));
-          Atomics.wait(shared, 0, 0, 60_000);
-        },
-      }
-    : {}),
-  ...(faultAfterPiAdmitBeforeGovReceiptFile
-    ? {
-        onAfterPiAdmitBeforeGovReceipt: (info) => {
-          writeFileSync(
-            faultAfterPiAdmitBeforeGovReceiptFile,
-            JSON.stringify({
-              pid: process.pid,
-              window: "after_pi_admit_before_gov_receipt",
-              ...info,
-              at: new Date().toISOString(),
-            }) + "\n",
-            "utf8",
-          );
-          const shared = new Int32Array(new SharedArrayBuffer(4));
-          Atomics.wait(shared, 0, 0, 60_000);
-        },
-      }
-    : {}),
-  ...(faultAfterChatGovReceiptBeforeHttpFile
-    ? {
-        onAfterChatGovReceiptBeforeHttp: (info) => {
-          writeFileSync(
-            faultAfterChatGovReceiptBeforeHttpFile,
-            JSON.stringify({
-              pid: process.pid,
-              window: "after_chat_gov_receipt_before_http",
-              ...info,
-              at: new Date().toISOString(),
-            }) + "\n",
-            "utf8",
-          );
-          const shared = new Int32Array(new SharedArrayBuffer(4));
-          Atomics.wait(shared, 0, 0, 60_000);
-        },
-      }
-    : {}),
-  ...(faultChatReconcileReadFailure
-    ? {
-        injectChatReconcileReadFailure: () => faultChatReconcileReadFailure,
-      }
-    : {}),
+  ...probes.host,
 });
 
-if (stage === 3 && operatorSettings) {
+if (host.startupReport.selfCheckErrors.includes("snapshot_restricted")) {
+  await host.close();
+  throw new Error("NEEDS_ATTENTION: snapshot_restricted.");
+}
+if (initializeOnly) {
+  await host.close();
+  process.exit(0);
+}
+
+if (operatorSettings) {
   const reload = reloadOperatorModel(host, operatorSettings, egressPolicy);
   operatorConnections?.onApplyModel((profile, secret, persist) => {
     const previous = activeOperatorEndpoint;
@@ -1560,7 +1294,6 @@ const web = await startWebServer({
   cognitive,
   bindHost,
   port: listenPort,
-  uiMode,
   webDistDir,
   ...(mobileHttpsOrigin ? { mobileHttps: { enabled: true, publicOrigin: mobileHttpsOrigin } } : {}),
   consoleToken,
@@ -1568,9 +1301,9 @@ const web = await startWebServer({
   defaultPrincipalId,
   ...(operatorSettings ? {
     operatorSettings,
-    ...(stage === 3 ? { hotApplyBudget: (next: OperatorPreferences, persist: () => void) =>
-      applyProductionLimits(host.govDb, host.runtimeEpoch, defaultPrincipalId, next, persist) } : {}),
-    ...(stage === 3 ? { hotApplyWorkspace: (next: OperatorWorkspace | null, persist: () => void) => {
+    hotApplyBudget: (next: OperatorPreferences, persist: () => void) =>
+      applyProductionLimits(host.govDb, host.runtimeEpoch, defaultPrincipalId, next, persist),
+    hotApplyWorkspace: (next: OperatorWorkspace | null, persist: () => void) => {
       const previous = operatorWorkspace();
       try {
         synchronizeWorkspaceGrants(host.govDb, workspaceOwner, next);
@@ -1579,9 +1312,9 @@ const web = await startWebServer({
         synchronizeWorkspaceGrants(host.govDb, workspaceOwner, previous, workspaceWarning ? [] : connectorsCfg?.workspace?.allowedReadRelPaths);
         throw error;
       }
-    } } : {}),
-    configuredWorkspaceReadPaths: stage === 3 ? connectorsCfg?.workspace?.allowedReadRelPaths : undefined,
-    ...(stage === 3 ? { hotApplyModelSettings: (next: OperatorPreferences, persist: () => void) => {
+    },
+    configuredWorkspaceReadPaths: connectorsCfg?.workspace?.allowedReadRelPaths,
+    hotApplyModelSettings: (next: OperatorPreferences, persist: () => void) => {
       const live = host.config.modelSlots;
       const selected = (["router", "worker"] as const).map((role) => {
         const slot = live.find((entry) => entry.slotName === role && entry.credentialSlotId === `slot:model-${role}` && entry.modelId === next[`${role}ModelId`]);
@@ -1598,7 +1331,7 @@ const web = await startWebServer({
         eventType: "model_slots_hot_swapped", occurredAt: Date.now(),
         details: { slots: selected.map(({ slotName, modelId, thinkingLevel, maxTokens }) => ({ slotName, modelId, thinkingLevel, maxTokens })) },
       });
-    } } : {}),
+    },
     operatorCredentialStatus: {
       get router() { return Boolean(vault.resolveSecretInMemory("slot:model-router")) && !fakeModelProvider ||
         Boolean(operatorConnections?.active.model) || routerModelCredentialConfigured; },
@@ -1663,21 +1396,7 @@ const web = await startWebServer({
       smtp: smtpRes,
     };
   },
-  ...(faultBeforeT2CommitFile
-    ? {
-        injectBeforeT2Commit: () => {
-          writeFileSync(
-            faultBeforeT2CommitFile,
-            JSON.stringify({ pid: process.pid, window: "before_t2_commit", at: new Date().toISOString() }) + "\n",
-            "utf8",
-          );
-          // Synchronously stall inside SQLite BEGIN IMMEDIATE transaction until external Stop-Process -Force kills this PID
-          const shared = new Int32Array(new SharedArrayBuffer(4));
-          Atomics.wait(shared, 0, 0, 60_000);
-          throw new Error("fault_before_t2_commit_timeout");
-        },
-      }
-    : {}),
+  injectBeforeT2Commit: probes.beforeCommit,
 });
 
 let closeTask: Promise<void> | undefined;
@@ -1719,7 +1438,7 @@ process.stdout.write(
     },
   }) + "\n",
 );
-return { close, port: web.port, baseUrl: web.baseUrl };
+return { close, port: web.port, baseUrl: web.baseUrl, ready: () => host.health === "READY" };
 }
 
 let closing = false;
@@ -1737,7 +1456,7 @@ try {
   }
   throw error;
 }
-if (args["open-browser"] === "true" && process.platform === "win32" && isLoopbackHost(new URL(running.baseUrl).hostname)) {
+if (running.ready() && !args["windows-management-id"] && args["open-browser"] === "true" && process.platform === "win32" && isLoopbackHost(new URL(running.baseUrl).hostname)) {
   const systemRoot = process.env.SystemRoot ?? "C:\\Windows";
   const browser = spawn(path.join(systemRoot, "explorer.exe"), [running.baseUrl], {
     detached: true, stdio: "ignore", env: { SystemRoot: systemRoot },
@@ -1817,10 +1536,12 @@ if (managementId && consoleToken) {
 
 if (unixSocketPath && consoleToken) {
   try {
-    unixManagement = await openUnixManagement(unixSocketPath, consoleToken, shutdown);
+    unixManagement = await openUnixManagement(unixSocketPath, consoleToken, shutdown, () =>
+      !closing && !restartTask && running.ready() ? [dataDir, running.baseUrl] : undefined);
   } catch {
     process.stderr.write("Could not open the Unix management socket.\n");
     await shutdown();
     process.exitCode = 1;
   }
+}
 }

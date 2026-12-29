@@ -60,19 +60,18 @@ export function registerBudget(app: WebApp, services: Pick<RouteServices,
     const zone = config.host.config.zone ?? DEFAULT_TIME_ZONE;
     const today = formatChargeDay(nowFn(), zone);
     const activeEpoch = config.host.runtimeEpoch;
-    const stageThree = config.host.config.egressPolicy?.stage === 3;
     const principalId = c.get("authSession").principalId;
     const accounts = config.host.govDb
       .prepare("SELECT * FROM budget_accounts ORDER BY kind ASC, account_id ASC")
       .all() as unknown as BudgetAccountRow[];
     const dayAccountId = dayAccountIdFor(today, zone);
-    const dayIds = stageThree ? BUDGET_POOLS.map((pool) => dayAccountIdFor(today, zone, pool, principalId)) : [dayAccountId];
-    const reservationOwner = stageThree ? `
+    const dayIds = BUDGET_POOLS.map((pool) => dayAccountIdFor(today, zone, pool, principalId));
+    const reservationOwner = `
       LEFT JOIN budget_pool_bindings b ON b.runtime_epoch = r.runtime_epoch AND b.owner_task_id = r.owner_task_id
       LEFT JOIN conversation_scopes cs ON cs.runtime_epoch = r.runtime_epoch AND cs.conversation_id = r.conversation_id
-    ` : "";
-    const ownReservation = stageThree ? " AND coalesce(b.principal_id, cs.principal_id) = ?" : "";
-    const ownerArgs = stageThree ? [principalId] : [];
+    `;
+    const ownReservation = " AND coalesce(b.principal_id, cs.principal_id) = ?";
+    const ownerArgs = [principalId];
     const todayReservations = config.host.govDb
       .prepare(`SELECT r.*, CASE WHEN r.state='CHARGED_BOUND' THEN ${correctedBillSql("r")}
           ELSE 0 END corrected FROM budget_reservations r ${reservationOwner}
@@ -86,7 +85,7 @@ export function registerBudget(app: WebApp, services: Pick<RouteServices,
 
     // Normalize only the reporting projection. Original ledger state is immutable.
     for (const row of todayReservations) if (row.corrected) row.state = "SETTLED";
-    const canViewSharedAccount = !stageThree || principalId === defaultPrincipalId;
+    const canViewSharedAccount = principalId === defaultPrincipalId;
     const dayAccount = canViewSharedAccount ? accounts.find((a) => a.account_id === dayAccountId) ?? null : null;
     const ownTaskAccounts = new Map(reservations.map(r => [r.task_account, r]));
     function taskLabel(account: string) {
@@ -99,7 +98,7 @@ export function registerBudget(app: WebApp, services: Pick<RouteServices,
         row.purpose === "compaction" ? "上下文压缩" : "对话";
       return kind + (/^\d+$/u.test(row.conversation_id) ? " #" + row.conversation_id : "") + " · " + row.charge_day;
     }
-    const taskAccounts = accounts.filter((a) => a.kind === "TASK" && (!stageThree || ownTaskAccounts.has(a.account_id)));
+    const taskAccounts = accounts.filter((a) => a.kind === "TASK" && (ownTaskAccounts.has(a.account_id)));
 
     let settledCount = 0;
     let correctedCount = 0;
@@ -131,7 +130,7 @@ export function registerBudget(app: WebApp, services: Pick<RouteServices,
       byPurpose[r.purpose] = bucket;
     }
 
-    const poolTotals = stageThree ? BUDGET_POOLS.map((pool) => {
+    const poolTotals = BUDGET_POOLS.map((pool) => {
       const accountId = dayAccountIdFor(today, zone, pool, principalId);
       const account = accounts.find((candidate) => candidate.account_id === accountId);
       const rows = todayReservations.filter((row) => row.day_account === accountId);
@@ -149,7 +148,7 @@ export function registerBudget(app: WebApp, services: Pick<RouteServices,
         availableMu: pool === "prod" && !canViewSharedAccount ? null :
           account ? availableMu(account) : config.host.config.defaultDayLimitMu ?? 5_000_000,
       };
-    }) : undefined;
+    });
     return c.json({
       ok: true,
       zone,

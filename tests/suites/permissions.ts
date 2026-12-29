@@ -45,8 +45,8 @@ await withSuiteDirectories("permissions", async (dataDir, evidenceDir, retainEvi
         status: recovery.report.status,
         effectId: recovery.report.identifiers.effectId,
         smtpTotalReceived: recovery.report.finalFakeSmtp.totalReceived,
-        finalEffectState: recovery.report.finalView1Evidence.effectState,
-        view1Label: recovery.report.finalView1Evidence.uiStatusLabel,
+        finalEffectState: recovery.report.finalConsoleEvidence.effectState,
+        consoleLabel: recovery.report.finalConsoleEvidence.uiStatusLabel,
       },
       matrix: {
         status: matrix.report.status,

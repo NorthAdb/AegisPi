@@ -17,7 +17,8 @@ export function createCustomMcpExtension(tools: CustomMcpSelection[], options: P
       return defineTool({
         name, description: "Custom MCP tool " + tool.name + (description ? ". " + description : ""),
         deferred: true,
-        ...(codeModeEnabled && tool.readOnly ? { callers: ["tools"] as const } : {}),
+        ...(codeModeEnabled && tool.readOnly ? { callers: ["tools"] as const,
+          namespace: { name: "mcp__" + declaration.server.serverId, description: "Pinned read-only MCP tools." } } : {}),
         replay: tool.readOnly ? "safe" : "unsafe",
         parameters: tool.inputSchema,
         async execute(args, api, context): Promise<ToolExecutionResult> {

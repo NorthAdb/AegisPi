@@ -1,16 +1,9 @@
 #!/usr/bin/env node
 import type { TestHost } from "../support/test-host.ts";
-// S3-PR7 performance comparison (TASKBOOK-3-STAGE3 §九, lines 227-239).
-// Same machine, same images, same fake model, same cache state, candidate HEAD versus
-// the perf baseline d159900 (checked out at --baseline-dir with this script copied to
-// tests/performance/compare.ts there). Measures what both sides can run (governance
-// DB open, bare fork over 50 history entries, stage-2 browser e2e core metric), what only
-// the candidate has (background-load first token, sandbox warm two-phase, shadow
-// orchestration/watchdog/dreaming/demo are harvested from this round's suite evidence),
-// then writes the §九 comparison matrix with verdicts.
+// Current build only. Compare idle and loaded requests on the same host.
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -18,42 +11,21 @@ import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { createModels } from "@earendil-works/pi-ai";
 import { createRegistry, Harness } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-// Stage-three-only modules are imported lazily: the baseline worker mode (--bench-only)
-// runs this same file inside the d159900 checkout where those modules do not exist.
 import type { SandboxTemplate } from "../../src/capabilities/sandbox/index.ts";
 import { sha256Hex } from "../../src/governance/canonical.ts";
 import { openGovernanceDb } from "../../src/governance/db.ts";
 import { ensureScope } from "../../src/governance/approvals.ts";
 import { ensureActiveEpochAndManifest } from "../../src/governance/recovery.ts";
-import { LOCKED_NODE_EXE, startFakeModelServer } from "../fakes/client.ts";
+import { startFakeModelServer } from "../fakes/client.ts";
 import type { ScriptedResponse } from "../fakes/fake-model-server.ts";
 
 
-const PERF_BASELINE_SHA = "d1599008b153e0f9e271463c43413eea989256cf";
 const baseImage = "sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee";
 const routerId = "fake-router-1";
 const workerId = "fake-worker-1";
 const perfToken = "SYNTHETIC_PERF_FIRST_TOKEN";
 const fixtureHost = "perf-fixture.aegis.example.com";
 const fixtureText = "synthetic perf acquisition bytes";
-
-function parseExtraArgs(argv: string[]): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
-    if (arg && arg.startsWith("--")) {
-      const key = arg.slice(2);
-      const value = argv[i + 1];
-      if (value !== undefined && !value.startsWith("--")) {
-        out[key] = value;
-        i++;
-      } else {
-        out[key] = "true";
-      }
-    }
-  }
-  return out;
-}
 
 function percentile(values: number[], p: number): number {
   const sorted = [...values].sort((a, b) => a - b);
@@ -69,7 +41,7 @@ function statsOf(values: number[]): { samples: number; p50Ms: number; p95Ms: num
   };
 }
 
-// ---------- Shared benches (run identically on candidate and baseline) ----------
+// ---------- Current SQLite and fork samples ----------
 
 function benchGovOpen(root: string): { coldMs: number[]; warmMs: number[] } {
   const coldMs: number[] = [];
@@ -244,48 +216,18 @@ async function firstTokenSamples(opts: {
 }
 
 async function main(): Promise<void> {
-  const extra = parseExtraArgs(process.argv.slice(2));
-  const benchOnlyPath = extra["bench-only"];
-
-  if (benchOnlyPath && benchOnlyPath !== "true") {
-    // Baseline worker mode: only the shared benches, using THIS checkout's own modules.
-    const root = mkdtempSync(path.join(tmpdir(), "aegis-perf-bench-"));
-    try {
-      const gov = benchGovOpen(path.join(root, "gov"));
-      const fork = await benchFork(path.join(root, "fork"));
-      writeFileSync(benchOnlyPath, JSON.stringify({
-        mode: "bench-only",
-        executedAt: new Date().toISOString(),
-        nodeVersion: process.version,
-        sqliteVersion: process.versions.sqlite,
-        govOpen: { cold: statsOf(gov.coldMs), warm: statsOf(gov.warmMs), coldRawMs: gov.coldMs.map(Math.round), warmRawMs: gov.warmMs.map(Math.round) },
-        fork: { ...statsOf(fork.forkMs), historyEntries: fork.historyEntries, rawMs: fork.forkMs.map(Math.round) },
-      }, null, 2) + "\n", "utf8");
-      console.log(JSON.stringify({ status: "BENCH_DONE", out: benchOnlyPath }));
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-    return;
-  }
-
   const { findFreeLoopbackPort, parseTestArgs, rmDirWithRetry } = await import("../support/cli-helpers.ts");
   const cli = parseTestArgs(process.argv.slice(2));
-  const { performanceVerdict, performanceExitCode, firstTokenMs, warmLimitMs, warmTargetMet, watchdogMedianLimitMs, watchdogLimitMs } = await import("./verdict.ts");
+  const { performanceVerdict, performanceExitCode, warmLimitMs, warmTargetMet } = await import("./verdict.ts");
   const root = cli.dataDir ? path.resolve(cli.dataDir) : mkdtempSync(path.join(tmpdir(), "aegis-test-perf-"));
   const evidenceDir = path.resolve(cli.evidenceDir ?? path.join(root, "evidence"));
   mkdirSync(root, { recursive: true });
   mkdirSync(evidenceDir, { recursive: true });
-  const baselineDir = extra["baseline-dir"] ? path.resolve(extra["baseline-dir"]) : undefined;
-  const skipBrowser = extra["skip-browser"] === "true";
-  const skipLoad = extra["skip-load"] === "true";
-  const harvestDir = extra["harvest-dir"] ? path.resolve(extra["harvest-dir"]) : undefined;
-
   const report: Record<string, unknown> = {
     suite: "performance-comparison",
     executedAt: new Date().toISOString(),
     nodeVersion: process.version,
     sqliteVersion: process.versions.sqlite,
-    perfBaselineSha: PERF_BASELINE_SHA,
     candidateSha: spawnSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim(),
     machineNote: "single local machine, same Docker images, same fake model, warm caches",
   };
@@ -296,38 +238,9 @@ async function main(): Promise<void> {
   report["candidateGovOpen"] = { cold: statsOf(candidateGov.coldMs), warm: statsOf(candidateGov.warmMs) };
   report["candidateFork"] = { ...statsOf(candidateFork.forkMs), historyEntries: candidateFork.historyEntries };
 
-  // 2. Baseline benches via the copied script (must exist; blocked otherwise).
-  let baselineBenches: Record<string, unknown> | undefined;
-  if (baselineDir) {
-    const git = (...args: string[]) => execFileSync("git", args, { cwd: baselineDir, encoding: "utf8" }).trim();
-    assert.equal(git("rev-parse", "HEAD"), PERF_BASELINE_SHA, "Unexpected performance reference");
-    git("diff", "--exit-code", "--quiet", "HEAD");
-    const baselineScript = path.join(baselineDir, "tests", "stage3", "run-perf-compare.ts");
-    if (existsSync(baselineScript)) {
-      assert.equal(readFileSync(baselineScript, "utf8").replaceAll("\r\n", "\n"),
-        readFileSync(import.meta.filename, "utf8").replaceAll("\r\n", "\n"), "Different benchmark script");
-      const baselineOut = path.join(root, "baseline-bench.json");
-      const run = spawnSync(LOCKED_NODE_EXE, [baselineScript, "--bench-only", baselineOut], {
-        encoding: "utf8", cwd: baselineDir, timeout: 300_000, maxBuffer: 32 * 1024 * 1024,
-      });
-      assert.equal(run.status, 0, `baseline bench child failed: ${run.stderr?.slice(-2000)}`);
-      baselineBenches = JSON.parse(readFileSync(baselineOut, "utf8")) as Record<string, unknown>;
-      report["baselineGovOpen"] = baselineBenches["govOpen"];
-      report["baselineFork"] = baselineBenches["fork"];
-    } else {
-      report["baselineBlocked"] =
-        `baseline script missing at ${baselineScript}; copy tests/performance/compare.ts into the baseline worktree to compare`;
-    }
-  }
-
-  // 3. First token: idle, then under a real Docker sandbox worker load, same host.
-  // Stage-three sandbox modules load lazily so the baseline worker (--bench-only) stays
-  // loadable inside the d159900 checkout where those modules do not exist yet.
   let firstToken: Record<string, unknown> | undefined;
   let sandboxWarm: Record<string, unknown> | undefined;
-  if (skipLoad) {
-    firstToken = { skipped: "load scenario requires Docker; rerun without --skip-load" };
-  } else {
+  {
     const { docker } = await import("../../src/capabilities/sandbox/resources.ts");
     const { sandboxInstallationId, SandboxJobService } = await import("../../src/capabilities/sandbox/index.ts");
     const { cleanupStage3Installations, fixtureLabel } = await import("../sandbox/cleanup.ts");
@@ -535,130 +448,11 @@ async function main(): Promise<void> {
   report["firstToken"] = firstToken;
   report["sandboxWarmTwoPhase"] = sandboxWarm;
 
-  // 5. Stage-2 browser e2e core metric on both sides.
-  if (!skipBrowser) {
-    const runBrowserE2e = (cwd: string, dataDir: string): { firstTokenUiMetric: string; evidencePath: string } => {
-      const evidenceDirSide = path.join(dataDir, "evidence");
-      mkdirSync(evidenceDirSide, { recursive: true });
-      const run = spawnSync(
-        LOCKED_NODE_EXE,
-        [path.resolve(cwd, cwd === baselineDir ? "tests/stage2/run-browser-e2e.ts" : "tests/browser/governance-console.ts"), "--data-dir", dataDir, "--evidence-dir", evidenceDirSide],
-        { encoding: "utf8", cwd, timeout: 600_000, maxBuffer: 32 * 1024 * 1024 },
-      );
-      assert.equal(run.status, 0, `stage2 browser e2e failed in ${cwd}: ${(run.stderr ?? "").slice(-1500)}`);
-      const evidencePath = path.join(evidenceDirSide, cwd === baselineDir ? "stage2-browser-e2e-evidence.json" : "governance-console-evidence.json");
-      const evidence = JSON.parse(readFileSync(evidencePath, "utf8")) as { firstTokenUiMetric: string };
-      return { firstTokenUiMetric: evidence.firstTokenUiMetric, evidencePath };
-    };
-    const candidateBrowser = runBrowserE2e(process.cwd(), path.join(root, "browser-candidate"));
-    report["candidateBrowserE2e"] = candidateBrowser;
-    if (baselineDir && existsSync(path.join(baselineDir, "tests", "stage2", "run-browser-e2e.ts"))) {
-      const baselineBrowser = runBrowserE2e(baselineDir, path.join(root, "browser-baseline"));
-      const candidateMs = firstTokenMs(candidateBrowser.firstTokenUiMetric);
-      const baselineMs = firstTokenMs(baselineBrowser.firstTokenUiMetric);
-      report["baselineBrowserE2e"] = baselineBrowser;
-      report["browserCoreRule"] = candidateMs === undefined || baselineMs === undefined || baselineMs <= 0
-        ? { blocked: "invalid first-token metric" } : {
-        rule: "candidate firstTokenUiMetric <= 2x baseline",
-        candidateMs, baselineMs,
-        ratio: Number((candidateMs / baselineMs).toFixed(2)),
-        passed: candidateMs <= baselineMs * 2,
-      };
-    } else {
-      report["browserCoreRule"] = { blocked: "baseline browser e2e unavailable" };
-    }
-  }
-
-  // 6. Harvest this round's suite evidence for the candidate-only rows.
-  const readJson = (name: string): Record<string, unknown> | undefined => {
-    if (!harvestDir) return undefined;
-    const file = path.join(harvestDir, name);
-    return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>) : undefined;
-  };
-  const watchdogEvidence = readJson("watchdog-result.json");
-  const shadowEvidence = readJson("shadow-replay-result.json");
-  const dreamingEvidence = readJson("dreaming-result.json");
-  const sandboxEvidence = readJson("download-and-execute-result.json");
-  const demoEvidence = readJson("workflow-demo-evidence.json");
-  const harvested: Record<string, unknown> = {};
-  if (watchdogEvidence) {
-    const reportInner = watchdogEvidence["report"] as Record<string, unknown> | undefined;
-    harvested["watchdog"] = {
-      p50AddedMs: reportInner?.["p50AddedMs"],
-      p95AddedMs: reportInner?.["p95AddedMs"],
-      extraModelRequests: reportInner?.["extraModelRequests"],
-      threshold: `p50 added <= ${watchdogMedianLimitMs}ms, p95 added <= ${watchdogLimitMs}ms, extra model requests 0`,
-    };
-  }
-  if (shadowEvidence) {
-    const reportInner = shadowEvidence["report"] as Record<string, unknown> | undefined;
-    const orchestrated = (reportInner?.["orchestratedMs"] as number[] | undefined) ?? [];
-    const bareFork = (reportInner?.["bareForkMs"] as number[] | undefined) ?? [];
-    if (orchestrated.length) {
-      harvested["shadowOrchestration"] = {
-        samples: orchestrated.length,
-        p95Ms: Math.round(percentile(orchestrated, 0.95)),
-        threshold: "p95 <= 150ms (stage-three capability: no baseline counterpart)",
-        bareForkP95Ms: bareFork.length ? Math.round(percentile(bareFork, 0.95)) : undefined,
-      };
-    }
-  }
-  if (dreamingEvidence) {
-    const jsonLines = (dreamingEvidence["jsonLines"] as Array<Record<string, unknown>> | undefined) ?? [];
-    const benchLine = jsonLines.find((line) => line["notes"] === 500);
-    if (benchLine) {
-      harvested["dreaming500Notes"] = {
-        coldMs: benchLine["coldMs"],
-        p50Ms: benchLine["p50Ms"],
-        p95Ms: benchLine["p95Ms"],
-        maxMs: benchLine["maxMs"],
-        samples: benchLine["samples"],
-        threshold: "cold and max <= 500ms (stage-three capability: no baseline counterpart)",
-      };
-    } else {
-      const tail = String(dreamingEvidence["stdoutTail"] ?? "");
-      harvested["dreaming500Notes"] = { unparsed: tail.slice(-400) };
-    }
-  }
-  if (sandboxEvidence) {
-    const reportInner = sandboxEvidence["report"] as Record<string, unknown> | undefined;
-    harvested["sandboxPipelineSuite"] = {
-      totalMs: reportInner?.["totalMs"],
-      cleanupCounts: reportInner?.["cleanupCounts"],
-      note: "full suite happy-path two-phase run this round",
-    };
-  }
-  if (demoEvidence) {
-    harvested["workflow-demo"] = {
-      totalMs: demoEvidence["totalMs"],
-      hardCapMs: demoEvidence["hardCapMs"],
-      firstRoundTargetMs: demoEvidence["firstRoundTargetMs"],
-      segmentElapsedMs: demoEvidence["segmentElapsedMs"],
-    };
-  }
-  report["harvestedFromSuiteEvidence"] = harvested;
-  report["harvestDir"] = harvestDir;
-
-  // 7. Verdicts against the §九 thresholds.
   const verdicts: Record<string, Record<string, unknown> & { passed?: boolean }> = {};
-  const candidateWarmP95 = statsOf(candidateGov.warmMs).p95Ms;
-  const baselineWarmP95 = baselineBenches
-    ? ((baselineBenches["govOpen"] as { warm: { p95Ms: number } }).warm.p95Ms)
-    : undefined;
-  verdicts["govOpenIncrement"] = {
-    rule: "candidate warm p95 - baseline warm p95 <= 15ms",
-    candidateWarmP95Ms: candidateWarmP95,
-    baselineWarmP95Ms: baselineWarmP95,
-    passed: baselineWarmP95 === undefined ? undefined : candidateWarmP95 - baselineWarmP95 <= 15,
-  };
   const candidateForkP95 = statsOf(candidateFork.forkMs).p95Ms;
-  const baselineForkP95 = baselineBenches
-    ? ((baselineBenches["fork"] as { p95Ms: number }).p95Ms)
-    : undefined;
   verdicts["bareFork50History"] = {
     rule: "p95 <= 50ms absolute",
     candidateP95Ms: candidateForkP95,
-    baselineP95Ms: baselineForkP95,
     passed: candidateForkP95 <= 50,
   };
   if (firstToken && firstToken["rulePassed"] !== undefined) {
@@ -670,9 +464,6 @@ async function main(): Promise<void> {
       passed: sandboxWarm["residualZeroAssert"] === true,
       target: `each repeat <= ${warmLimitMs / 1000}s (ADR-0017)`, targetMet: sandboxWarm["targetMet"] === true,
     };
-  }
-  if (typeof report["browserCoreRule"] === "object" && report["browserCoreRule"] !== null) {
-    verdicts["browserCore"] = report["browserCoreRule"] as Record<string, unknown>;
   }
   const result = performanceVerdict(verdicts);
   Object.assign(report, result, { verdicts });

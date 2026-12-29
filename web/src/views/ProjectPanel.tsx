@@ -4,6 +4,7 @@ import { projectPost as post, projectsChanged, useProjectRefresh, type Impact, t
 import { ProjectActivity, type SourceRestrictions } from "./ProjectActivity";
 import { ProjectHandoff } from "./ProjectHandoff";
 import { ProjectQuote } from "./ProjectQuote";
+import { OperationLabel,type Operation,projectionStatus, commandStatus } from "./ProjectFiles";
 import "./projects.css";
 
 const kinds = { progress: "进展", decision: "决定", constraint: "限制", pending: "待决", next: "下一步" };
@@ -15,15 +16,15 @@ type Entry = {
   origin: keyof typeof origins; body: string; reason: string | null; conditions: string | null;
   match: { subject: string; aliases: string[]; type: "locked" | "minimum" | "capability"; value: string; platform: string; channel: string } | null;
 };
-export type Project = Summary & { entries: Entry[]; history: Entry[]; alertsEnabled: number; sources: SourceLink[]; impacts: Impact[] };
+export type Project = Summary & { commands?:(Operation & {operation:string;projection?:string;reviewed?:boolean;elapsedMs?:number;at:number;status:string;cleanup?:string;code?:number})[]; hasBackground?:boolean; entries: Entry[]; history: Entry[]; alertsEnabled: number; sources: SourceLink[]; impacts: Impact[] };
 type Draft = Omit<Entry, "entryId" | "version"> & { selected: boolean; entryId?: string; expectedVersion?: number };
 function split(text: string): Draft[] {
   if (!text.trim()) return [];
-  const keys = { 进展: "progress", 新决定: "decision", 新限制: "constraint", 待决: "pending" } as const;
+  const keys = { 进展: "progress", 新决定: "decision", 新限制: "constraint", 待决: "pending", 下一步:"next" } as const;
   const lines = text.trim().split(/\r?\n/).filter(line => line.trim());
-  const parsed = lines.map(line => /^\s*(进展|新决定|新限制|待决)\s*[:：]\s*(.+)$/u.exec(line));
-  const draft = (kind: Draft["kind"], body: string): Draft => ({ kind, body, selected: kind === "progress" || kind === "pending",
-    status: kind === "pending" ? "proposed" : "confirmed", origin: "personal_judgment", reason: "", conditions: "", match: null });
+  const parsed = lines.map(line => /^\s*(进展|新决定|新限制|待决|下一步)\s*[:：]\s*(.+)$/u.exec(line));
+  const draft = (kind: Draft["kind"], body: string): Draft => ({ kind, body, selected: kind === "progress" || kind === "pending" || kind === "next",
+    status: kind === "pending" ? "proposed" : "confirmed", origin: kind==="next" ? "plan" : "personal_judgment", reason: "", conditions: "", match: null });
   return parsed.length <= 16 && parsed.every(m => m?.[2]?.trim())
     ? parsed.map(m => draft(keys[m![1] as keyof typeof keys], m![2]!.trim()))
     : [draft("progress", text.trim())];
@@ -192,7 +193,7 @@ export function ProjectPanel({ vault, initialId, onSelect, openSource, returnLin
     const hash = JSON.stringify(command);
     if (attempt.current?.hash !== hash) attempt.current = { hash, receipt: crypto.randomUUID() };
     try {
-      const saved = await post<{ projectId: string }>("save", { ...command, receipt: attempt.current.receipt });
+      const saved = await post<{ projectId: string }>(action==="withdraw"?"withdraw":"save", { ...command, receipt: attempt.current.receipt });
       projectsChanged(); reset(); setNotice("已保存"); await load(saved.projectId);
     } catch (err) {
       if (err === 409 && project) {
@@ -287,11 +288,25 @@ export function ProjectPanel({ vault, initialId, onSelect, openSource, returnLin
     </form> : project && <>
       <div className="project-actions"><h2>{project.name}</h2><span>第 {project.revision} 版</span>
         {active && <Button hierarchy="secondary" data-project-continue disabled={dirty}
-          onClick={()=>continueProject(project.projectId,project.revision)}>新对话继续</Button>}
+          onClick={()=>continueProject(project.projectId,project.revision)}>继续到新对话</Button>}
+        {active && project.hasBackground && <Button hierarchy="tertiary" disabled={dirty}
+          onClick={()=>void save("withdraw")}>撤销项目背景与压缩许可</Button>}
         {active && <Button hierarchy="tertiary" data-project-edit disabled={dirty} onClick={() => { setName(project.name); setGoal(project.goal); setMode("edit"); }}>编辑</Button>}
         <Button hierarchy="tertiary" disabled={dirty} onClick={() => setMode(active ? "archive" : "restore")}>{active ? "归档" : "恢复"}</Button>
       </div>
       <p>{project.goal || "尚未填写目标"}</p>
+      {!!project.commands?.length && <details>
+        <summary>本机操作回执 · 待核实优先，共 {project.commands.length} 条</summary>
+        <p>请回到原对话核对命令、差异和产物。未确认退出或清理时不要重跑。</p>
+        <ol>{project.commands.map(row=><li key={row.operation}>
+          {new Date(row.at).toLocaleString()} · <OperationLabel row={row}/> · {row.operation} · {commandStatus[row.status] ?? "待核对"}
+          {row.elapsedMs!=null && " · "+row.elapsedMs+" ms"}
+          {row.reviewed && " · 用户已核对"}
+          {row.projection && " · "+(projectionStatus[row.projection] ?? "诊断交付未确认")}
+          {row.code!==undefined && " · 退出码 "+row.code}
+          {row.cleanup==="verified" ? " · 后代已核实" : row.cleanup==="unknown" ? " · 清理未核实" : ""}
+        </li>)}</ol>
+      </details>}
       {active && !dirty && <>
         <label><input type="checkbox" checked={!!project.alertsEnabled} disabled={(!vault || project.vaultUnavailable) && !project.alertsEnabled}
           data-project-alerts onChange={e => save("alerts", { enabled: e.target.checked })} /> 主动提示</label>

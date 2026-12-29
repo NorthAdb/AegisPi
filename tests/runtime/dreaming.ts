@@ -43,13 +43,13 @@ function config(fixture: Fixture, now: () => number): AegisHostConfig {
   vault.registerSlot({ slotId: "fixture", provider: "fake-local", allowedBaseUrls: [fixture.baseUrl],
     allowedModelIds: [modelId], priceVersion: "fixture" }, marker);
   return {
-    now, dataDir: fixture.dataDir, vault, egressPolicy: { stage: 3 }, zone: "UTC", dreamingQuietHours: hours,
+    now, dataDir: fixture.dataDir, vault, zone: "UTC", dreamingQuietHours: hours,
     smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "synthetic@local.test" },
-    modelSlots: (["prod", "shadow"] as const).map((pool) => ({
-      pool, slotName: "router", provider: "fake-local", modelId, baseUrl: fixture.baseUrl,
+    modelSlots: [{
+      pool: "prod", slotName: "router", provider: "fake-local", modelId, baseUrl: fixture.baseUrl,
       credentialSlotId: "fixture", contextWindow: 128_000, maxTokens: 1024, outboundAuthorized: true,
       priceSchedule: { priceVersion: "fixture", inputPerMTokMu: 0, outputPerMTokMu: 0, syntheticFixedUpperMu: 100, syntheticFixedActualMu: 60 },
-    })),
+    }],
   };
 }
 
@@ -159,7 +159,7 @@ try {
   assert.equal(count(active, "SELECT count(*) AS n FROM budget_reservations WHERE purpose = 'summary' AND state = 'SETTLED' AND actual_mu = 0"), 10);
   assert.equal((await fake.stats()).totalPhysicalRequests - first, 0);
 
-  const server = web = await startWebServer({ host: active, uiMode: "stage2", port: 0,
+  const server = web = await startWebServer({ host: active, port: 0,
     consoleTokens: { owner: ownerToken, other: otherToken }, now: () => now });
   const post = (route: string, body: object, cookie?: string) => fetch(server.baseUrl + route, {
     method: "POST", headers: { "content-type": "application/json", origin: server.baseUrl, ...(cookie ? { cookie } : {}) },
@@ -252,18 +252,12 @@ try {
   assert.equal(count(active, "SELECT count(*) AS n FROM memory_notes WHERE title IN ('Requires confirmation', 'Remembered write')"), 2);
   assert.equal(count(active, "SELECT count(*) AS n FROM memory_notes WHERE title IN ('Forbidden L0', 'Rejected tool', 'Different tier')"), 0);
 
-  const parent = await active.createManagedConversation();
-  const fork = await parent.commit((tx) => tx.appendEntry(parent.id, { kind: "fixture", model: [
-    { role: "user", content: "Synthetic replay boundary.", timestamp: now },
-  ] }), context);
-  await fake.queue({ clear: true, scripts: [toolCall("L1", "Shadow denied"), answer] });
-  const shadow = await active.replayShadow({ principalId, scopeId, parentConversationId: String(parent.id),
-    forkEntryId: fork.id, candidateSha256: "a".repeat(64), recording: { steps: [{ tool: "workspace_list_files", request: {}, result: "empty" }] },
-    instructions: "Use the synthetic replay fixture." });
-  assert.equal(shadow.failed, 1);
-  assert.equal(shadow.success, 0);
-  assert.equal(count(active, "SELECT count(*) AS n FROM memory_notes WHERE title = 'Shadow denied'"), 0);
-  assert.equal((await get()).drafts.length, 1, "the shadow must not create a pending Tier 1 draft");
+  const beforeRetired = (await fake.stats()).totalPhysicalRequests;
+  assert.equal(beforeRetired - first, 10, "five memory tool turns and their answers");
+  assert.equal((await fetch(server.baseUrl + "/api/skill-candidates", { headers: { cookie } })).status, 404);
+  assert.equal((await post("/api/skill-candidates/replay", {}, cookie)).status, 404);
+  assert.equal((await get()).drafts.length, 1);
+  assert.equal((await fake.stats()).totalPhysicalRequests, beforeRetired);
 
   browser = await launchReliableHeadlessBrowser();
   const cdp = browser.cdp;
@@ -461,10 +455,10 @@ try {
     assert.equal((await fake.stats()).totalPhysicalRequests - requestsBeforeRecovery, 0);
   } finally { await recovered.close(); }
   const physicalFixtureRequests = (await fake.stats()).totalPhysicalRequests;
-  assert.equal(physicalFixtureRequests, 13, "12 stage-three calls and 1 explicitly enabled summary reach the provider");
+  assert.equal(physicalFixtureRequests, 11, "10 memory requests and 1 explicitly enabled summary reach the provider");
   console.log(JSON.stringify({ status: "PASS", node: process.version, sqlite: process.versions.sqlite, scannerClasses: 13,
     quietWindow: true, summaryModelRequestsDefault: 0, summaryModelRequestsOptIn: 1, physicalFixtureRequests,
-    hono: "closed", forceKillExit: 0, shadowMemoryWrites: 0, narrowBrowserPx: 390 }));
+    hono: "closed", forceKillExit: 0, retiredEndpointRequests: 0, narrowBrowserPx: 390 }));
 } finally {
   await browser?.close();
   await web?.close();

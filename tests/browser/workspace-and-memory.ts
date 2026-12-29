@@ -6,13 +6,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { HostCredentialVault } from "../../src/governance/credentials.ts";
+import { openOperatorSettings } from "../../src/governance/operator-settings.ts";
 import { grantModelDisclosure, grantSourceRead, revokeSourceReadGrant } from "../../src/governance/policy.ts";
 import { listAuthorizedAuditLog } from "../../src/governance/runs.ts";
 import { AegisHostRuntime } from "../../src/runtime/harness.ts";
 import { startWebServer } from "../../src/web/server.ts";
 import { startFakeModelServer } from "../fakes/client.ts";
 import { launchReliableHeadlessBrowser, parseTestArgs } from "../support/cli-helpers.ts";
-import { clickConsole, reviewConsoleThemes, watchConsole } from "../support/browser-evidence.ts";
+import { captureConsole, clickConsole, reviewConsoleThemes, watchConsole } from "../support/browser-evidence.ts";
 
 const root = mkdtempSync(path.join(tmpdir(), "aegispi-r14a-"));
 const workspace = path.join(root, "workspace");
@@ -40,7 +41,7 @@ try {
   vault.registerSlot({ slotId: "fixture", provider: destination.provider, allowedBaseUrls: [fake.baseUrl],
     allowedModelIds: [modelId], priceVersion: "fixture" }, "SYNTHETIC_R14A_MODEL_ONLY");
   const host = runtime = await AegisHostRuntime.start({
-    dataDir: path.join(root, "data"), vault, egressPolicy: { stage: 3 },
+    dataDir: path.join(root, "data"), vault,
     smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "fixture@local.test" },
     workspaceReadRoot: workspace, workspaceReadPaths: ["docs/"],
     modelSlots: [{ ...destination, contextWindow: 8192, maxTokens: 128, credentialSlotId: "fixture", outboundAuthorized: true,
@@ -91,7 +92,13 @@ try {
     assert.equal(listAuthorizedAuditLog(host.govDb, { ...query, activeRuntimeEpoch: "other-epoch" }).items.length, 0);
   }
 
-  web = await startWebServer({ host, uiMode: "stage2", port: 0, consoleToken: token });
+  const operatorSettings = openOperatorSettings(path.join(root, "data"), {
+    defaults: { routerModelId: modelId, workerModelId: modelId, routerMaxTokens: 128, workerMaxTokens: 128,
+      gmailMailbox: null, githubWritesEnabled: false },
+    modelChoices: [modelId], outputLimits: { router: 128, worker: 128 }, gmailMailboxes: [], githubWritesAvailable: false,
+  });
+  web = await startWebServer({ host, port: 0, consoleToken: token, operatorSettings,
+    configuredWorkspaceReadPaths: ["docs/"] });
   const origin = web.baseUrl;
   const login = await fetch(origin + "/api/auth/login", { method: "POST", headers: { origin, "content-type": "application/json" },
     body: JSON.stringify({ token }) });
@@ -117,7 +124,7 @@ try {
   revokeSourceReadGrant(host.govDb, { grantId: String(grant?.grant_id), now: Date.now(), reason: "fixture" });
   assert.equal(await matches("quartz"), false);
   assert.equal((await json("/api/memory/export")).noteCount, 0);
-  assert.equal(host.govDb.prepare("PRAGMA user_version").get()?.user_version, 25);
+  assert.equal(host.govDb.prepare("PRAGMA user_version").get()?.user_version, 5000);
 
   for (let i = 0; i < 18; i++) await host.createManagedConversation();
   edge = await launchReliableHeadlessBrowser();
@@ -193,7 +200,72 @@ try {
   assert.equal(await cdp.evalJs("document.querySelector('[data-memory-editor] textarea').value"), "Synthetic memory draft");
   assert.equal(await cdp.evalJs("window.vaultRequests"), 0, "unbound navigation must not probe Vault endpoints");
 
+  // The earlier tool was denied disclosure of local.txt. Grant only its current version from the composer.
+  await clickConsole(cdp, "[data-nav-view=chat]");
+  await clickConsole(cdp, "[data-action=new-conversation]");
+  await cdp.waitFor("!!document.querySelector('[data-chat-input]:enabled')");
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  await sendKeys(cdp, "[data-chat-input]", "Check the selected file");
+  const draft = "document.querySelector('[data-chat-input]')?.value === 'Check the selected file'";
+  await cdp.waitFor(draft);
+  const pick = '[data-workspace-ref-item="docs/local.txt"]';
+  const grantFile = '[data-workspace-disclosure="docs/local.txt"]';
+  await clickConsole(cdp, "[data-action=reference-workspace-file]");
+  await cdp.waitFor(`document.querySelector('${pick}')?.innerText.includes('需授权')`);
+  await captureConsole(cdp, out, "reference-local");
+  await clickConsole(cdp, pick);
+  await cdp.waitFor(`document.querySelector('${grantFile}')?.parentElement === document.activeElement`);
+  assert.equal(await cdp.evalJs("document.querySelectorAll('[data-workspace-disclosure]').length"), 1);
+  await captureConsole(cdp, out, "reference-permission");
+  await cdp.evalJs(`(() => {
+    const confirm = window.confirm;
+    window.confirm = message => { window.confirm = confirm; window.grantMessage = message; return true; };
+  })()`);
+  await clickConsole(cdp, grantFile);
+  await cdp.waitFor(`document.querySelector('${grantFile}')?.innerText.includes('撤销送模授权')`);
+  const message = await cdp.evalJs<string>("window.grantMessage");
+  for (const term of ["docs/local.txt", "当前版本", "对话与只读工具", "router", modelId, fake.baseUrl]) assert.ok(message.includes(term));
+  await clickConsole(cdp, '[aria-label="关闭设置"]');
+  await cdp.waitFor(draft);
+  await clickConsole(cdp, "[data-action=reference-workspace-file]");
+  await cdp.waitFor(`document.querySelector('${pick}')?.innerText.includes('已授权可发送')`);
+  await clickConsole(cdp, pick);
+  await clickConsole(cdp, '[aria-label="关闭文件引用"]');
+  const selectedFile = `!!document.querySelector('[aria-label="移除 docs/local.txt"]')`;
+  await cdp.waitFor(selectedFile);
+  await cdp.send("Network.enable");
+  const offline = (value: boolean) => cdp.send("Network.emulateNetworkConditions", {
+    offline: value, latency: 0, downloadThroughput: -1, uploadThroughput: -1,
+  });
+  await offline(true);
+  try {
+    await cdp.waitFor("!navigator.onLine");
+    await clickConsole(cdp, "[data-action=refresh-snapshot]");
+    await cdp.waitFor("document.querySelector('.composer-status')?.innerText.includes('无法连接本机')");
+  } finally { await offline(false); }
+  await cdp.waitFor("navigator.onLine && !!document.querySelector('[data-chat-input]:enabled') && !document.querySelector('[data-connection-issue]')");
+  assert.equal(await cdp.evalJs(`${draft} && ${selectedFile}`), true);
+  assert.equal((await fake.stats()).totalPhysicalRequests, 7);
+  await fake.queue({ watchMarkers: ["SYNTHETIC_LOCAL_ONLY_BODY", "SYNTHETIC_ENV_BODY", "SYNTHETIC_PUBLIC_FILE", "docs/local.txt"],
+    scripts: [tool("authorized", "workspace_read_file", { path: "docs/local.txt" }),
+      { modelId, kind: "text", text: "Verified current version." }] });
+  await clickConsole(cdp, "[data-action=send-chat]");
+  await cdp.waitFor("document.body.innerText.includes('Verified current version.')");
+  const after = await fake.stats();
+  assert.equal(after.totalPhysicalRequests, 9);
+  const sent = after.records.slice(7);
+  assert.ok(sent[0]?.markerHits?.["docs/local.txt"] && !sent[0].markerHits.SYNTHETIC_LOCAL_ONLY_BODY);
+  assert.equal(sent[1]?.markerHits?.SYNTHETIC_LOCAL_ONLY_BODY, 1);
+  assert.ok(sent.every(r => !r.markerHits?.SYNTHETIC_ENV_BODY && !r.markerHits?.SYNTHETIC_PUBLIC_FILE));
+  await captureConsole(cdp, out, "reference-result");
+
   if (process.platform === "win32") {
+    const clipboardDir = path.join(root, "clipboard-instance");
+    const init = spawnSync(process.execPath, ["src/index.ts", "--data-dir", clipboardDir, "--initialize-only"], {
+      env: Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^AEGISPI_/i.test(key))),
+      encoding: "utf8", windowsHide: true,
+    });
+    assert.equal(init.status, 0, init.stderr);
     const command = `
       $ErrorActionPreference = 'Stop'
       Add-Type -AssemblyName System.Security
@@ -208,14 +280,14 @@ try {
       if ($env:AEGIS_R14A_CLIPBOARD_MOCKED -ne "yes") { throw 'Clipboard function was not invoked.' }
     `;
     const copy = spawnSync(windowsPowerShellExe(), ["-NoProfile", "-Command", command], {
-      env: { ...process.env, AEGIS_R14A_FIXTURE: root }, encoding: "utf8", windowsHide: true,
+      env: { ...process.env, AEGIS_R14A_FIXTURE: clipboardDir }, encoding: "utf8", windowsHide: true,
     });
     assert.equal(copy.status, 0, copy.stderr);
     assert.equal(copy.stdout.trim(), "Console token copied to the clipboard.");
   }
 
-  console.log(JSON.stringify({ status: "PASS", sqliteVersion: process.versions.sqlite, userVersion: 25, auditCount,
-    physicalRequests: stats.totalPhysicalRequests, runs: runs.map((run) => ({ status: run.status, tools: run.tool_calls_count })),
+  console.log(JSON.stringify({ status: "PASS", sqliteVersion: process.versions.sqlite, userVersion: 5000, auditCount,
+    physicalRequests: after.totalPhysicalRequests, beforeGrant: stats.totalPhysicalRequests, runs: runs.map((run) => ({ status: run.status, tools: run.tool_calls_count })),
     screenshots: out, browserConfigurations: shots.length }));
 } finally {
   await edge?.close();

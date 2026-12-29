@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { checkLayerBoundary } from "../architecture/layer-boundary.ts";
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { TaskId } from "@earendil-works/pi-durable";
@@ -41,8 +42,8 @@ import {
   testG2Egress,
   testG3NonceSse,
   testR1Attribution,
+  simulateTraceLoss,
   testR3EpochAcl,
-  testR3LegacyUpgrade,
   waitForFile,
 } from "../governance/approval-audit.ts";
 
@@ -168,7 +169,7 @@ async function testF01(rootDir: string): Promise<MatrixCaseResult> {
       dataDir,
       "--port",
       "0",
-      "--model-base-url",
+      "--allow-synthetic-fake-model", "--model-base-url",
       fakeModel.baseUrl,
       "--smtp-host",
       fakeSmtp.host,
@@ -202,7 +203,7 @@ async function testF01(rootDir: string): Promise<MatrixCaseResult> {
         dataDir,
         "--port",
         "0",
-        "--model-base-url",
+        "--allow-synthetic-fake-model", "--model-base-url",
         fakeModel.baseUrl,
         "--smtp-host",
         fakeSmtp.host,
@@ -438,7 +439,7 @@ async function testF03(rootDir: string): Promise<MatrixCaseResult> {
     const sBefore = (await fakeSmtp.stats()).totalReceived;
 
     // Case A: Rollback trace DB to older snapshot (same epoch, same filename!)
-    copyFileSync(olderTraceBackup, path.join(dataDir, "pi-durable.sqlite"));
+    writeFileSync(path.join(dataDir, "pi-durable.sqlite"), readFileSync(olderTraceBackup));
     rmSync(path.join(dataDir, "pi-durable.sqlite-wal"), { force: true });
     rmSync(path.join(dataDir, "pi-durable.sqlite-shm"), { force: true });
 
@@ -453,10 +454,8 @@ async function testF03(rootDir: string): Promise<MatrixCaseResult> {
     const rollbackCode = hRollback.startupReport.pairedCheck.ok ? "" : hRollback.startupReport.pairedCheck.code;
     await hRollback.close();
 
-    // Case B: Replace trace DB with brand new empty file -> detect & rotate epoch!
-    rmSync(path.join(dataDir, "pi-durable.sqlite"), { force: true });
-    rmSync(path.join(dataDir, "pi-durable.sqlite-wal"), { force: true });
-    rmSync(path.join(dataDir, "pi-durable.sqlite-shm"), { force: true });
+    // Case B: Reject trace loss, then rotate only on an anchored same-installation rollback.
+    simulateTraceLoss(dataDir, readFileSync(olderTraceBackup));
 
     const hReplaced = await AegisHostRuntime.start({
       dataDir,
@@ -570,7 +569,7 @@ async function testF03(rootDir: string): Promise<MatrixCaseResult> {
     await hMp2.close();
 
     // Restore earlier 215-entry snapshot (exact same conversationId & taskIds, only page-2 entry count regressed!)
-    copyFileSync(mpSnapshot215, path.join(multiPageDir, "pi-durable.sqlite"));
+    writeFileSync(path.join(multiPageDir, "pi-durable.sqlite"), readFileSync(mpSnapshot215));
     rmSync(path.join(multiPageDir, "pi-durable.sqlite-wal"), { force: true });
     rmSync(path.join(multiPageDir, "pi-durable.sqlite-shm"), { force: true });
 
@@ -2706,26 +2705,7 @@ async function testE10(rootDir: string): Promise<MatrixCaseResult> {
 }
 
 function testArchitectureBoundary(): MatrixCaseResult {
-  const violations: string[] = [];
-  const walk = (dir: string): void => {
-    for (const entry of readdirSync(dir)) {
-      const full = path.join(dir, entry);
-      const st = statSync(full);
-      if (st.isDirectory()) {
-        walk(full);
-      } else if (entry.endsWith(".ts")) {
-        const rel = path.relative(path.resolve("src"), full).replace(/\\/g, "/");
-        const content = readFileSync(full, "utf8");
-        if (/@earendil-works\//.test(content) && !rel.startsWith("runtime/")) {
-          violations.push(rel);
-        }
-        if (rel.startsWith("governance/") && /\.\.\/(runtime|web|capabilities)\//.test(content)) {
-          violations.push(`upward-dep:${rel}`);
-        }
-      }
-    }
-  };
-  walk(path.resolve("src"));
+  const { violations } = checkLayerBoundary();
   assert.equal(violations.length, 0, `Architecture boundary violations: ${violations.join(", ")}`);
   return {
     id: "GUARD-BOUNDARY",
@@ -2749,7 +2729,6 @@ export async function runMatrix(opts?: { dataDir?: string; evidenceDir?: string 
     () => testG3NonceSse(rootDir),
     () => testR1Attribution(rootDir),
     () => testR3EpochAcl(rootDir),
-    () => testR3LegacyUpgrade(rootDir),
     () => testF01(rootDir),
     () => testF02(rootDir),
     () => testF03(rootDir),

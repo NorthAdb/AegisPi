@@ -34,10 +34,10 @@ writeAuditEvent(db, {
 });
 assert.equal(listAuthorizedAuditLog(db, { principalId: "other", activeRuntimeEpoch: runtimeEpoch }).items.length, 0);
 
-for (const stage of [1, 2] as const) {
-  const web = await startWebServer({ port: 0, uiMode: stage === 1 ? "stage1" : "stage2",
+{
+  const web = await startWebServer({ port: 0,
     defaultPrincipalId: "configured-owner", consoleTokens: { owner: "synthetic-test-token" }, now: () => now,
-    host: { govDb: db, runtimeEpoch, config: { egressPolicy: { stage } }, onConversationChange: () => () => {} } as unknown as AegisHostRuntime,
+    host: { govDb: db, runtimeEpoch, config: {}, onConversationChange: () => () => {} } as unknown as AegisHostRuntime,
   });
   try {
     const headers = { Origin: web.baseUrl, "Content-Type": "application/json", Connection: "close" };
@@ -47,10 +47,7 @@ for (const stage of [1, 2] as const) {
     assert.equal(login.status, 200);
     const cookie = login.headers.get("set-cookie")?.split(";")[0] ?? "";
     assert.ok(cookie);
-    if (stage === 1) {
-      const blocked = await fetch(web.baseUrl + "/api/decisions", { headers: { ...headers, Cookie: cookie } });
-      assert.equal(blocked.status, 404);
-    } else {
+    {
       const blocked = await fetch(web.baseUrl + "/api/persona", { method: "PUT", headers: { ...headers, Cookie: cookie },
         body: JSON.stringify({ contentText: "Unauthorized persona update" }),
       });
@@ -106,7 +103,7 @@ assert.deepEqual(receipts.map((r) => [r.runId, r.status, r.cost.attributed, r.co
   ["next", "RUNNING", false, 0], ["first", "DONE", true, 70],
 ]);
 
-upsertMemoryNote(db, { ...owner, noteId: "note", domain: "default", tier: "L1", title: "Synthetic title", body: "Synthetic text", now });
+upsertMemoryNote(db, { operator: true, ...owner, noteId: "note", domain: "default", tier: "L1", title: "Synthetic title", body: "Synthetic text", now });
 grantSourceRead(db, { ...owner, sourceType: "memory", resourceId: "memory:default", operations: ["read"], now });
 assert.equal(exportAuthorizedMemoryMarkdown(db, { ...owner, now }).noteCount, 1);
 assert.ok(revokeOrCancelScope(db, { scopeId: owner.scopeId, actorId: "owner", markCancelled: true, reason: "fixture", now: now + 1 }).ok);

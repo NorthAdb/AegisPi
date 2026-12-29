@@ -10,7 +10,6 @@ export interface OperatorWorkspace {
 }
 
 export interface OperatorPreferences {
-  trustProfile: "standard" | "strict";
   vaultRoot?: string | null;
   workspace?: OperatorWorkspace | null;
   taskLimitMu?: number;
@@ -26,7 +25,7 @@ export interface OperatorPreferences {
 }
 
 interface OperatorSettingsPolicy {
-  defaults: Omit<OperatorPreferences, "trustProfile"> & Pick<Partial<OperatorPreferences>, "trustProfile">;
+  defaults: OperatorPreferences;
   modelChoices: string[];
   outputLimits: { router: number; worker: number };
   gmailMailboxes: string[];
@@ -49,8 +48,10 @@ function readSettings(file: string): Partial<OperatorPreferences> {
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       throw new Error("invalid_operator_settings");
     }
+    if ("trustProfile" in parsed) throw new Error("obsolete_trust_profile");
     return parsed as Partial<OperatorPreferences>;
   } catch (error) {
+    if (error instanceof Error && error.message === "obsolete_trust_profile") throw new Error("Remove trustProfile from operator-settings.json and configure permissions explicitly.");
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
       throw new Error("Could not load operator-settings.json");
     }
@@ -59,9 +60,10 @@ function readSettings(file: string): Partial<OperatorPreferences> {
   return {};
 }
 
-export function readOperatorTrustProfile(dataDir: string, fallback: OperatorPreferences["trustProfile"] = "strict") {
+export function savedOutputLimit(dataDir: string, modelId: string) {
   const stored = readSettings(path.join(dataDir, "operator-settings.json"));
-  return stored.trustProfile === "standard" || !Object.keys(stored).length && fallback === "standard" ? "standard" : "strict";
+  return Math.max(...(["router", "worker"] as const).map(role =>
+    stored[`${role}ModelId`] === modelId ? stored[`${role}MaxTokens`] ?? 0 : 0));
 }
 
 export function openOperatorSettings(dataDir: string, policy: OperatorSettingsPolicy) {
@@ -69,8 +71,6 @@ export function openOperatorSettings(dataDir: string, policy: OperatorSettingsPo
   let stored = readSettings(file);
   const { defaults, modelChoices, outputLimits, gmailMailboxes, githubWritesAvailable } = policy;
   let active: OperatorPreferences = {
-    trustProfile: stored.trustProfile === "standard" && policy.validateVaultRoot ? "standard" :
-      stored.trustProfile === undefined && !Object.keys(stored).length ? defaults.trustProfile ?? "strict" : "strict",
     routerModelId: stored.routerModelId && modelChoices.includes(stored.routerModelId) ? stored.routerModelId : defaults.routerModelId,
     workerModelId: stored.workerModelId && modelChoices.includes(stored.workerModelId) ? stored.workerModelId : defaults.workerModelId,
     routerMaxTokens: validLimit(stored.routerMaxTokens, outputLimits.router) ? stored.routerMaxTokens : defaults.routerMaxTokens,
@@ -80,7 +80,7 @@ export function openOperatorSettings(dataDir: string, policy: OperatorSettingsPo
   };
   let vaultWarning: "invalid_vault_root" | undefined;
   if (policy.validateVaultRoot) {
-    try { active.vaultRoot = policy.validateVaultRoot(stored.vaultRoot ?? defaults.vaultRoot ?? null); }
+    try { active.vaultRoot = policy.validateVaultRoot(stored.vaultRoot === undefined ? defaults.vaultRoot ?? null : stored.vaultRoot); }
     catch { active.vaultRoot = null; vaultWarning = "invalid_vault_root"; }
   }
   if (policy.normalizeThinking) {
@@ -124,7 +124,6 @@ export function openOperatorSettings(dataDir: string, policy: OperatorSettingsPo
     const patch = input as Record<string, unknown>;
     const keys = Object.keys(patch);
     if (keys.length === 0 || keys.some((key) => !Object.hasOwn(active, key))) return false;
-    if ("trustProfile" in patch && (!policy.validateVaultRoot || (patch.trustProfile !== "standard" && patch.trustProfile !== "strict"))) return false;
     if ("routerModelId" in patch && (typeof patch.routerModelId !== "string" || !modelChoices.includes(patch.routerModelId))) return false;
     if ("workerModelId" in patch && (typeof patch.workerModelId !== "string" || !modelChoices.includes(patch.workerModelId))) return false;
     if ("routerMaxTokens" in patch && !validLimit(patch.routerMaxTokens, outputLimits.router)) return false;
@@ -157,7 +156,6 @@ export function openOperatorSettings(dataDir: string, policy: OperatorSettingsPo
     }
     const persist = () => {
       const persisted: Partial<OperatorPreferences> = { ...stored, ...next };
-      if (!policy.validateVaultRoot) persisted.trustProfile = stored.trustProfile;
       if (workspaceWarning && !("workspace" in patch) && next.workspace === undefined) persisted.workspace = stored.workspace;
       if (vaultWarning && !("vaultRoot" in patch)) persisted.vaultRoot = stored.vaultRoot;
       for (const key of budgetKeys) if (!hasBudgetOverride(key) && !Object.hasOwn(patch, key)) delete persisted[key];
@@ -165,7 +163,6 @@ export function openOperatorSettings(dataDir: string, policy: OperatorSettingsPo
       stored = persisted;
     };
     const running = { ...active };
-    if ("trustProfile" in patch) running.trustProfile = next.trustProfile;
     if ("vaultRoot" in patch) running.vaultRoot = next.vaultRoot;
     if ("workspace" in patch) running.workspace = next.workspace;
     const applyModelSettings = () => {

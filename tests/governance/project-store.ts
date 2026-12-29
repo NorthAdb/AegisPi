@@ -1,3 +1,4 @@
+import { projectContext, projectVersion, projectPayload, boundedProject } from "../../src/governance/project-fields.ts";
 import assert from "node:assert/strict";
 import { openGovernanceDb } from "../../src/governance/db.ts";
 import { createProjectStore, ProjectError, type ProjectEntryInput } from "../../src/governance/project-store.ts";
@@ -81,6 +82,29 @@ try {
   fails(404, () => store.save(owner, create));
   fails(404, () => store.get(owner, projectId));
   assert.equal(store.list(owner).length, 1);
+  for (const kind of ["progress","pending","next"] as const) {
+    const {projectId:id} = store.save(owner,{...create,receipt:kind});
+    const read = () => projectContext(store.get(owner,id));
+    const versions = new Set([projectVersion(db,id,read())]);
+    let edit: Partial<ProjectEntryInput> = {};
+    for (const [i,status] of (["proposed","confirmed","confirmed","superseded","confirmed","abandoned"] as const).entries()) {
+      const body = i===2 ? "Revised" : "Initial";
+      store.save(owner,{projectId:id,action:"entries",expectedRevision:i+1,receipt:kind+i,
+        entries:[{...edit,kind,origin:"plan",body,status}]});
+      const item = store.get(owner,id).entries[0]!;
+      edit = {entryId:item.entryId,expectedVersion:item.version};
+      const data = read();
+      assert.deepEqual(data.entries.map(e=>e.body),status==="confirmed"?[body]:[]);
+      assert.equal(projectContext(store.get(owner,id),false).entries.length,0);
+      const version = projectVersion(db,id,data);
+      assert.equal(versions.has(version),i===0);
+      versions.add(version);
+    }
+    const base = read();
+    const goal = base.goal+"🧭"+"a".repeat(5998-projectPayload(base).length);
+    assert.equal(boundedProject({...base,goal},()=>true)?.length,6000);
+    assert.equal(boundedProject({...base,goal:goal+"a"},()=>true),undefined);
+  }
   db.exec("UPDATE scopes SET cancelled=1");
   fails(403, () => store.list(owner));
   fails(403, () => store.save(owner, { ...create, receipt: "blocked" }));

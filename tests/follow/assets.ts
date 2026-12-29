@@ -9,6 +9,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpat
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { createPairedBackupSnapshot, restorePairedBackupSnapshot, verifyPairedBackupManifest } from "../../src/governance/recovery.ts";
 import { checkpointPairedBackupTrace, inspectPairedBackupTraceIdentity } from "../../src/runtime/pi-sdk/index.ts";
@@ -132,10 +133,10 @@ async function seed(api: Host, fake: FakeModelHandle, url: string): Promise<Asse
 }
 
 function read<T>(directory: string, fn: (db: DatabaseSync) => T) {
-  const db = new DatabaseSync(join(directory, gov), { readOnly: true });
+  const db = new DatabaseSync(existsSync(join(directory,"paired-backup-manifest.json")) ? pathToFileURL(join(directory,gov)).href + "?immutable=1" : join(directory,gov), { readOnly: true });
   try {
     db.exec("PRAGMA busy_timeout=5000; PRAGMA query_only=ON;");
-    assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, 25);
+    assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, 5000);
     assert.equal(db.prepare("PRAGMA quick_check").get()?.quick_check, "ok");
     assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
     return fn(db);
@@ -299,10 +300,10 @@ async function exercise(a: FakeModelHandle, b: FakeModelHandle, origin: string) 
   mkdirSync(offline);
   for (const name of [gov, "paired-backup-manifest.json"]) copyFileSync(join(original, name), join(offline, name));
   assert.deepEqual(inventory(offline, vaultBackup, refs), before);
-  await assert.rejects(verifyPairedBackupManifest(offline, inspect), { code: "ENOENT" });
+  await assert.rejects(verifyPairedBackupManifest(offline, inspect), /Invalid backup directory/);
   const refused = join(root, "refused");
   mkdirSync(refused);
-  await assert.rejects(restorePairedBackupSnapshot(refused, offline, inspect), { code: "ENOENT" });
+  await assert.rejects(restorePairedBackupSnapshot(refused, offline, inspect), /Invalid backup directory/);
   assert(!existsSync(join(refused, gov)));
   assert.equal((await a.stats()).totalPhysicalRequests, 4);
   assert.equal((await b.stats()).totalPhysicalRequests, 0);
@@ -364,15 +365,19 @@ async function exercise(a: FakeModelHandle, b: FakeModelHandle, origin: string) 
     discard.exec("PRAGMA foreign_keys=ON; DELETE FROM wiki_index_docs");
     assert.deepEqual(indexSize(discard), [0, 0, 0]);
   } finally { discard.close(); }
-  const restored = await restorePairedBackupSnapshot(live, backup, inspect);
+  await assert.rejects(restorePairedBackupSnapshot(live, backup, inspect), /separate empty/);
+  assert.equal(read(live, revoked), now);
+  const target = join(root, "separate");
+  const restored = await restorePairedBackupSnapshot(target, backup, inspect);
   assert.deepEqual(restored.manifest, pair);
   assert.deepEqual(await verifyPairedBackupManifest(backup, inspect), pair);
   const files = join(root, "restored-vault");
   copyFixture(vaultBackup, files);
-  assert.deepEqual(inventory(live, files, refs), before);
-  read(live, db => {
+  assert.deepEqual(inventory(target, files, refs), before);
+  read(target, db => {
     assert.deepEqual(indexSize(db), savedIndex);
-    assert.equal(revoked(db), now);
+    assert.equal(revoked(db), undefined);
+    assert.equal(db.prepare("SELECT blocked FROM vault_recovery").get()?.blocked,1);
     assert.equal(activeGrants(db), 0);
     assert.equal(db.prepare("SELECT binding FROM vault_policy WHERE principal_id='owner' AND scope_id='scope:default'").get()?.binding, null);
     assert.equal(db.prepare("SELECT read_revoked FROM watches WHERE watch_id=?").get(refs.watchId)?.read_revoked, 1);
@@ -388,7 +393,7 @@ async function exercise(a: FakeModelHandle, b: FakeModelHandle, origin: string) 
   // page are NOT replacements for the actual original archive.
   const partial = join(root, "missing-source");
   copyFixture(vaultBackup, partial, join(vaultBackup, refs.raw));
-  const incomplete = inventory(live, partial, refs);
+  const incomplete = inventory(target, partial, refs);
   const missing = categories.filter(key => incomplete[key] === null);
   assert.deepEqual(missing, ["original"]);
   assert.deepEqual(incomplete, { ...before, original: null });
@@ -399,7 +404,7 @@ async function exercise(a: FakeModelHandle, b: FakeModelHandle, origin: string) 
     preflight: 6, offline: 6, switched: 6, rebuilt: 6, restored: 6, incomplete: 5, missing,
     missingItem: "capture/source.md", affected: ["provenance", "report", "history"],
     inFlight: 1, inFlightReason: "engine_unavailable", pairedRefusal: true, resumed: 0,
-    rebuiltCounts, oldRefsReadable: false, laterRevocation: "retained", activeGrants: 0,
+    rebuiltCounts, oldRefsReadable: false, snapshotBlocked: true, activeGrants: 0,
     modelRequests: [4, 1], observations: 2, versions: 2, events: 1, reminders: 1, researchSettledMu: 180 }));
 }
 

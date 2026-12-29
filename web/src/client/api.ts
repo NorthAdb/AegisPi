@@ -1,14 +1,5 @@
 import { reqJson } from "./request";
 
-export interface HealthInfo {
-  health: string;
-  uiMode?: string;
-  mobileHttpsEnabled?: boolean;
-  acceptingCommands: boolean;
-  runtimeEpoch: string;
-  pairedCheckOk: boolean;
-}
-
 export interface ConversationItem {
   conversationId: string;
   scopeId: string;
@@ -36,8 +27,7 @@ export interface ProposalView {
   callId?: string;
   toolName: string;
   target: string;
-  tier?: 0 | 1 | 2;
-  autoIssuedTier0?: boolean;
+  tier?: 1 | 2;
   revision: number;
   actionHash: string;
   snapshot: Record<string, unknown>;
@@ -331,19 +321,10 @@ export interface ConversationSnapshot {
   livePartial: { text: string; thinking?: string; attempt: number; pendingText?: boolean } | null;
   thinking?: ConversationThinking | null;
   activeTools: Array<{ callId: string; name: string; status: string }>;
-  foreground?: { running: boolean; canContinue: boolean; compacting?: boolean };
+  foreground?: { running: boolean; canContinue: boolean; continueKey?: string; local?: boolean; reviewLocal?: boolean; compacting?: boolean };
   backgroundWorkers?: Array<{ taskId: string; childConversationId: string; status: string; phase: string | null;
     canCancel: boolean; activity?: { tool: { taskId: string; name: string; elapsedSeconds: number } | null;
       queuedSteers: number; recentOutput: string | null } | null }>;
-  workerTasks: Array<{
-    workerConversationId: string;
-    parentConversationId: string;
-    ownerTaskId: string;
-    status: string;
-    slotName: string;
-    summary?: string;
-    updatedAt: number;
-  }>;
   streamMetrics?: {
     firstTokenMs: number | null;
     totalMs: number;
@@ -381,7 +362,6 @@ export interface ConnectorsStatus {
       operations: string[];
       allowedRefs: string[];
       allowedPaths: string[];
-      tier: 0 | 2;
     }>;
   };
   models: Array<{
@@ -435,7 +415,6 @@ export type WorkspaceDirectories = {
 export const workspaceDownloadUrl = (relPath: string) => "/api/workspace/files/download?path=" + encodeURIComponent(relPath);
 
 export interface OperatorPreferences {
-  trustProfile: "standard" | "strict";
   vaultRoot?: string | null;
   workspace?: OperatorWorkspace | null;
   taskLimitMu?: number;
@@ -481,6 +460,7 @@ export interface OperatorSettingsResponse {
     available: boolean;
     active: OperatorConnections;
     saved: OperatorConnections;
+    modelWarning?: string;
     pendingRestart: boolean;
   };
   error?: string;
@@ -564,7 +544,6 @@ export interface SkillIndexItem {
   summary: string;
   version: number;
   state: "ACTIVE" | "REVOKED";
-  scriptCount: number;
   versions: number[];
 }
 
@@ -575,28 +554,7 @@ export interface SkillBodyDetail {
   summary: string;
   body: string;
   bodySha256: string;
-  scripts: Array<{
-    scriptId: string;
-    name: string;
-    description: string;
-    runtime: string;
-    scriptSha256: string;
-    reviewedBy: string;
-  }>;
-}
 
-export interface RoutinePreview {
-  name: string;
-  prompt: string;
-  timezone: string;
-  scheduleKind: "once" | "daily" | "weekly";
-  scheduleSpec: Record<string, unknown>;
-  skipCondition: { kind: string; label: string } | null;
-  nextRunUtcMs: number;
-  nextRunLocalText: string;
-  scopeSummary: string;
-  requiresConfirmation: boolean;
-  matchedRuleId: string | null;
 }
 
 export interface RoutineItem {
@@ -811,41 +769,6 @@ export function extractPlainMessageText(content: unknown): string {
   return String(content ?? "");
 }
 
-export interface ShadowBatchMetric {
-  calls: number;
-  failureRate: number;
-  elapsedMs: number;
-  costMu: number;
-  heldMu: number;
-  passed: boolean;
-}
-
-export interface SkillCandidateView {
-  candidateId: string;
-  skillId: string;
-  sourceRunId: string;
-  digest: string;
-  revision: number;
-  state: "DRAFT" | "SHADOW_VERIFIED" | "DISCLOSURE_RESTRICTED" | "PROMOTED" | "REJECTED" | "ROLLED_BACK";
-  body: string | null;
-  steps: Array<{ step: number; toolClass: string; code: string }>;
-  originalToolCalls: number | null;
-  activeVersion: number;
-  previousVersion: number | null;
-  promotedVersion: number | null;
-  revoked: boolean;
-  eligible: boolean;
-  shadowRuns: Array<{
-    runId: string;
-    state: string;
-    comparison: { passed: boolean; expected: number; calls: number; success: number; failed: number } | null;
-  }>;
-  shadowBatches: Array<{
-    batchId: string; state: string; controlVersion: number; upperMu: number;
-    pairs: Array<{ runId: string; recordingSha256: string; control: ShadowBatchMetric | null; treatment: ShadowBatchMetric | null }>;
-  }>;
-}
-
 export type CognitiveView = "active" | "dismissed" | "failed" | "all";
 export type CaptureMode = "auto" | "briefing" | "batch" | "note";
 
@@ -964,7 +887,6 @@ export const cognitiveApi = {
 };
 
 export const api = {
-  health: () => reqJson<HealthInfo>("/api/health"),
   me: () =>
     reqJson<{ ok: boolean; principalId?: string; activeRuntimeEpoch?: string; mobileHttpsEnabled?: boolean; canManageSettings?: boolean; canManageWorkspace?: boolean }>(
       "/api/auth/me",
@@ -976,7 +898,7 @@ export const api = {
     }),
   logout: () => reqJson<{ ok: boolean }>("/api/auth/logout", { method: "POST" }),
   listConversations: (id?: string) =>
-    reqJson<{ principalId: string; activeRuntimeEpoch: string; conversations: ConversationItem[]; cognitiveAccess?: "standard" | "read" | "none"; conversationManagement?: boolean }>(
+    reqJson<{ principalId: string; activeRuntimeEpoch: string; conversations: ConversationItem[]; cognitiveAccess?: "capture" | "read" | "none"; conversationManagement?: boolean }>(
       id === undefined ? "/api/conversations" : `/api/conversations?conversationId=${encodeURIComponent(id)}`,
     ),
   searchConversations: (query: string, signal: AbortSignal) =>
@@ -1016,7 +938,7 @@ export const api = {
       `/api/conversations/${encodeURIComponent(conversationId)}/thinking-level`,
       { method: "PATCH", body: JSON.stringify({ runtimeEpoch, thinkingLevel }) },
     ),
-  sendChat: (conversationId: string, params: { content: string; chatKey: string; runtimeEpoch: string; whenBusy?: "followUp" | "steer";
+  sendChat: (conversationId: string, params: { managedFile?:{path:string;version:string}; content: string; chatKey: string; runtimeEpoch: string; whenBusy?: "followUp" | "steer";
     attachmentIds?: string[]; authorizeAttachments?: boolean; attachmentDestination?: string }) =>
     reqJson<{
       ok: boolean;
@@ -1107,9 +1029,9 @@ export const api = {
       },
     ),
   getConnectorsStatus: () => reqJson<{ ok: boolean; status: ConnectorsStatus }>("/api/connectors/status"),
-  workspaceAccess: (id: string, runtimeEpoch: string, paused?: boolean) =>
-    reqJson<{ ok: boolean; paused: boolean }>("/api/conversations/" + encodeURIComponent(id) + "/workspace-access",
-      { method: "POST", body: JSON.stringify({ runtimeEpoch, paused }) }),
+  workspaceAccess: (id: string, runtimeEpoch: string, paused?: boolean, analysis?: true) =>
+    reqJson<{ ok: boolean; paused: boolean; analysis:boolean; canRead:boolean }>("/api/conversations/" + encodeURIComponent(id) + "/workspace-access",
+      { method: "POST", body: JSON.stringify({ runtimeEpoch, paused, analysis }) }),
   getWorkspaceDisclosure: (slotName: DisclosureSlot = "router", purpose: DisclosurePurpose = "conversation") =>
     reqJson<WorkspaceDisclosure>("/api/operator-settings/workspace-disclosure?" + new URLSearchParams({ slotName, purpose })),
   getWorkspaceFiles: () => reqJson<WorkspaceFilesResponse>("/api/workspace/files"),
@@ -1146,7 +1068,7 @@ export const api = {
       method: "PUT", body: JSON.stringify({ authorized, confirmation }),
     }),
   updateOperatorSettings: (patch: Partial<OperatorPreferences>) =>
-    reqJson<OperatorSettingsResponse>("/api/operator/settings", {
+    reqJson<OperatorSettingsResponse>("/api/operator-settings", {
       method: "PATCH",
       body: JSON.stringify(patch),
     }),
@@ -1180,17 +1102,6 @@ export const api = {
       `/api/mcp/pins/${encodeURIComponent(serverId)}/${encodeURIComponent(toolName)}/revoke`,
       { method: "POST", body: JSON.stringify({ reason }) },
     ),
-  listSkillCandidates: () => reqJson<{
-    ok: boolean; candidates: SkillCandidateView[]; runs: Array<{ runId: string; status: string }>;
-    replayAvailable: boolean; batchAvailable: boolean; draftingAvailable: boolean; canManage: boolean; error?: string;
-  }>("/api/skill-candidates"),
-  skillCandidateAction: (
-    action: "create" | "edit" | "replay" | "draft" | "batch" | "promote" | "rollback",
-    body: { skillId: string; runId: string } | { candidateId: string; digest: string; body?: string;
-      expectedVersion?: number; operationKey?: string; hint?: string; runIds?: string[] },
-  ) => reqJson<{ ok: boolean; candidate?: SkillCandidateView; error?: string }>("/api/skill-candidates/" + action, {
-    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
-  }),
   listSkills: () => reqJson<{ ok: boolean; skillSetHash: string; skills: SkillIndexItem[] }>("/api/skills"),
   getSkillBody: (skillId: string) =>
     reqJson<{ ok: boolean; error?: string } & SkillBodyDetail>(
@@ -1207,27 +1118,6 @@ export const api = {
       body: JSON.stringify({ reason }),
     }),
   listRoutines: () => reqJson<{ ok: boolean; routines: RoutineItem[] }>("/api/routines"),
-  previewRoutine: (text: string, timezone?: string) =>
-    reqJson<{ ok: boolean; preview?: RoutinePreview; error?: string }>("/api/routines/preview", {
-      method: "POST",
-      body: JSON.stringify({ text, timezone }),
-    }),
-  createRoutine: (params: {
-    name: string;
-    prompt: string;
-    timezone: string;
-    scheduleSpec: Record<string, unknown>;
-    skipCondition: { kind: string; label: string } | null;
-    nextRunUtcMs: number;
-    confirmed: boolean;
-    rememberRule: boolean;
-    precheck?: { kind: "imap_unread_delta" } | { kind: "workspace_mtime_delta"; path: string } |
-      { kind: "github_readonly_delta"; repoId: string; ref: string; path: string };
-  }) =>
-    reqJson<{ ok: boolean; routineId?: string; code?: string; error?: string }>("/api/routines", {
-      method: "POST",
-      body: JSON.stringify(params),
-    }),
   pauseRoutine: (routineId: string) =>
     reqJson<{ ok: boolean; error?: string }>(`/api/routines/${encodeURIComponent(routineId)}/pause`, {
       method: "POST",

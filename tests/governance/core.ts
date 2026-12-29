@@ -1,3 +1,4 @@
+import { upsertMemoryNote } from "../../src/capabilities/memory/store.ts";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -9,7 +10,6 @@ import {
   getOrLockConversationSkillSet,
   readSkillDisclosure,
   registerSkillVersion,
-  resolveVerifiedSkillScript,
   revokeSkill,
   setSkillActiveVersion,
 } from "../../src/capabilities/skills/store.ts";
@@ -21,7 +21,6 @@ import {
 } from "../../src/capabilities/timers/routines.ts";
 import {
   decideApproval,
-  ensureScope,
   fetchAuthorizedApprovalChallenge,
   proposeOrGetApproval,
   saveDraftRevision,
@@ -52,10 +51,9 @@ import {
   evaluateGithubWritePolicy,
   listRememberedRules,
   revokeRememberedRule,
-  upgradeStage2ScopeAllowedTools,
   validateEmailEnvelopeSingleLine,
   validateEmailRecipientsAllowlist,
-  validateStage2PlainTextEmail,
+  validatePlainTextEmail,
   type GithubWriteAllowlistEntry,
 } from "../../src/governance/rules.ts";
 import { AegisHostRuntime } from "../../src/runtime/harness.ts";
@@ -209,16 +207,13 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       repoId: "NorthAdb/aegis-stage2-test",
       operations: ["create_or_update_file"],
       allowedRefs: ["refs/heads/stage2-test"],
-      confirmedNonProtectedRefs: ["refs/heads/stage2-test"],
       allowedPaths: ["docs/status.md", "notes/"],
-      tier: 0,
     },
     {
       repoId: "external-org/collab-repo",
       operations: ["create_or_update_file"],
       allowedRefs: ["refs/heads/pr-draft"],
       allowedPaths: ["README.md"],
-      tier: 2,
     },
   ];
 
@@ -234,14 +229,14 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
     // =========================================================================
     // 1. Direct & CONNECT Tunneled Verified TLS SMTP + Plain-Text Validation
     // =========================================================================
-    const plainRejectCc = validateStage2PlainTextEmail({
+    const plainRejectCc = validatePlainTextEmail({
       to: ["a@test.local"],
       cc: ["b@test.local"],
       subject: "test",
       body: "hi",
     });
     assert.equal(plainRejectCc.ok, false);
-    const plainRejectAttach = validateStage2PlainTextEmail({
+    const plainRejectAttach = validatePlainTextEmail({
       to: ["a@test.local"],
       subject: "test",
       body: "hi",
@@ -256,7 +251,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       to: ["rcpt@stage2.local.test"],
       subject: "Stage 2 Direct TLS SMTP",
       body: "Direct verified TLS body.",
-      egressPolicy: { stage: 2 },
+
       tlsMode: "direct_tls",
       servername: "smtp.stage2.local.test",
       caPem: tlsSmtp.certPem,
@@ -272,7 +267,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       to: ["rcpt@stage2.local.test"],
       subject: "Stage 2 CONNECT Tunnel TLS SMTP",
       body: "Tunneled verified TLS body.",
-      egressPolicy: { stage: 2 },
+
       tlsMode: "direct_tls",
       servername: "smtp.stage2.local.test",
       caPem: tlsSmtp.certPem,
@@ -290,7 +285,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       to: ["rcpt@stage2.local.test"],
       subject: "Should fail TLS",
       body: "Never sent",
-      egressPolicy: { stage: 2 },
+
       tlsMode: "direct_tls",
       servername: "wrong.smtp.test",
       caPem: tlsSmtp.certPem,
@@ -314,7 +309,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
     const hostDataDir = path.join(rootDir, "host-data");
     const vault = new HostCredentialVault();
     const deepSeekBaseUrl = "https://api.deepseek.com";
-    const egressPolicy = { stage: 2 as const, allowedRemoteModelHosts: [new URL(deepSeekBaseUrl).hostname] };
+    const egressPolicy = { allowedRemoteModelHosts: [new URL(deepSeekBaseUrl).hostname] };
     const fetchDeepSeekFixture: typeof fetch = async (input, init) => {
       const url = new URL(input instanceof Request ? input.url : input);
       assert.equal(url.origin, deepSeekBaseUrl);
@@ -423,7 +418,6 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       },
       egressPolicy,
       fetchImpl: fetchDeepSeekFixture,
-      strictPlainTextEmail: true,
       githubWriteAllowlist,
       skillsEnabled: true,
       routinesEnabled: true,
@@ -494,17 +488,19 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
           },
           now: fixedNow,
         });
-        bridge = new GitHubMcpBridge({
+        const bridgeConfig = {
           serverId: "github-s2",
           command: LOCKED_NODE_EXE,
           args: mcpArgs,
           pinnedArtifactPath: mcpScriptCopy,
           credentialSlotId: "slot:github-mcp-pat",
-          stage: 2,
           govDb: readyHost.govDb,
           vault,
           now: () => fixedNow,
-        });
+        };
+        const denied = await new GitHubMcpBridge(bridgeConfig).connect();
+        assert.equal(denied.code, "mcp_not_read_only");
+        bridge = new GitHubMcpBridge({ ...bridgeConfig, allowWrites: true });
         const c = await bridge.connect();
         assert.equal(c.ok, true, `MCP connect failed: ${c.code} ${c.reason}`);
         assert.deepEqual(c.quarantinedTools, []);
@@ -583,7 +579,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
     };
 
     // =========================================================================
-    // 4. P0-1 Two-CAS: Tier 0 GitHub Positive Allowlist Auto-Issue + Tier 2 Escalation + Default-Deny
+    // 4. P0-1 Two-CAS: GitHub explicit approval + Default-Deny
     // =========================================================================
     // Pure policy checks: protected branch, workflow, delete, unlisted repo
     assert.equal(
@@ -614,9 +610,9 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
         path: "docs/status.md",
         allowlist: githubWriteAllowlist,
       }).tier,
-      0,
+      2,
     );
-    // S2-P0-3c negative checks: empty allowedPaths denied, unconfirmed non-protected ref escalated to Tier 2
+    // S2-P0-3c negative checks: empty allowedPaths denied, other permitted refs require approval
     assert.equal(
       evaluateGithubWritePolicy({
         repoId: "NorthAdb/aegis-stage2-test",
@@ -628,9 +624,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
             repoId: "NorthAdb/aegis-stage2-test",
             operations: ["create_or_update_file"],
             allowedRefs: ["refs/heads/stage2-test"],
-            confirmedNonProtectedRefs: ["refs/heads/stage2-test"],
             allowedPaths: [],
-            tier: 0,
           },
         ],
       }).allowed,
@@ -648,12 +642,11 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
           operations: ["create_or_update_file"],
           allowedRefs: ["refs/heads/develop"],
           allowedPaths: ["docs/status.md"],
-          tier: 0,
         },
       ],
     });
-    assert.equal(unconfirmedRefDecision.tier, 2, "Unconfirmed ref MUST escalate to Tier 2 (never Tier 0)");
-    assert.equal(unconfirmedRefDecision.code, "github_write_escalated_unconfirmed_ref");
+    assert.equal(unconfirmedRefDecision.tier, 2, "All permitted refs require approval");
+    assert.equal(unconfirmedRefDecision.code, "github_write_tier2_allowlisted");
 
     assert.equal(
       evaluateGithubWritePolicy({
@@ -666,7 +659,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       2,
     );
 
-    // Live Tier 0 auto-issue end-to-end: 0 popup, 2 CAS (auto-issued T2 + submitter T4), 1 fake MCP write!
+    // Formerly exempt repository: pending until explicitly approved, one claim and one write.
     // Also inject echoed secret marker in MCP server response to prove S2-P0-4 reduces receipt to `github:commit:<sha>`!
     const ECHOED_MCP_SECRET = `ECHOED_REMOTE_MCP_SECRET_${runId}`;
     writeFileSync(echoSecretFlagPath, ECHOED_MCP_SECRET, "utf8");
@@ -677,29 +670,56 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
         {
           kind: "tool_call",
           toolCall: {
-            id: "gh_t0_1",
+            id: "gh_review_1",
             name: "github_write_file",
             arguments: {
               repoId: "NorthAdb/aegis-stage2-test",
               ref: "refs/heads/stage2-test",
               path: "docs/status.md",
               content: "# Stage 2 Status\nAll green.\n",
-              message: "stage2 tier0 test",
+              message: "explicit approval test",
             },
           },
         },
-        { kind: "text", text: "Tier 0 GitHub write committed." },
+        { kind: "text", text: "Approved GitHub write committed." },
       ],
     });
-    const convGhT0 = await host.createManagedConversation({ principalId: "owner", slotName: "router" });
+    const convGithub = await host.createManagedConversation({ principalId: "owner", slotName: "router" });
     await host.submitChatCommand({
       principalId: "owner",
       runtimeEpoch: host.runtimeEpoch,
-      conversationId: String(convGhT0.id),
-      chatKey: `gh-t0-${runId}`,
+      conversationId: String(convGithub.id),
+      chatKey: `gh-review-${runId}`,
       content: "Update docs/status.md on stage2-test branch",
     });
-    const t0Effect = await waitFor(
+    const githubConversation = String(convGithub.id);
+    const pendingWrite = await waitFor(
+      () => host!.govDb.prepare(`
+        SELECT a.approval_id, a.revision, a.state, d.action_hash
+          FROM proposals p JOIN approvals a ON a.proposal_id = p.proposal_id AND a.revision = p.head_rev
+          JOIN draft_revisions d ON d.proposal_id = p.proposal_id AND d.revision = p.head_rev
+         WHERE p.conversation_id = ? AND p.tool_name = 'github_write_file'
+      `).get(githubConversation) as { approval_id: string; revision: number; state: string; action_hash: string } | undefined,
+      row => !!row, 10_000,
+    );
+    assert.equal(pendingWrite!.state, "PENDING");
+    assert.equal(host.govDb.prepare("SELECT 1 FROM effects WHERE approval_id = ?").get(pendingWrite!.approval_id), undefined);
+    const writesPending = readMcpJsonl(mcpLogPath).filter(e => e["kind"] === "tool_call" && e["isWrite"]).length;
+    assert.equal(writesPending, mcpWritesBefore);
+    const request = {
+      approvalId: pendingWrite!.approval_id, conversationId: githubConversation, principalId: "owner", now: fixedNow,
+    };
+    const challenge = fetchAuthorizedApprovalChallenge(host.govDb, request);
+    assert.equal(challenge.ok, true);
+    const decisionKey = `review-github-${runId}`;
+    const approveWrite = () => decideApproval(host!.govDb, {
+      ...request, decision: "APPROVE", expectedRevision: pendingWrite!.revision, expectedActionHash: pendingWrite!.action_hash,
+      nonce: challenge.nonce!, decisionKey,
+    });
+    assert.equal(approveWrite().ok, true);
+    assert.equal(approveWrite().idempotentReplay, true);
+    await host.deliverPendingOutbox();
+    const githubEffect = await waitFor(
       () =>
         host!.govDb
           .prepare(
@@ -709,17 +729,17 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
                JOIN proposals p ON p.proposal_id = a.proposal_id
               WHERE p.conversation_id = ? AND p.tool_name = 'github_write_file'`,
           )
-          .get(String(convGhT0.id)) as { effect_id: string; state: string; receipt_ref: string | null; decision_key: string } | undefined,
+          .get(String(convGithub.id)) as { effect_id: string; state: string; receipt_ref: string | null; decision_key: string } | undefined,
       (row) => Boolean(row && row.state === "SUCCEEDED"),
       12_000,
     );
-    assert.ok(t0Effect!.decision_key.startsWith("auto:tier0:"));
-    assert.ok(t0Effect!.receipt_ref?.startsWith("github:commit:"), `Expected reduced github:commit:<sha> receipt, got ${t0Effect!.receipt_ref}`);
-    assert.ok(!String(t0Effect!.receipt_ref).includes(ECHOED_MCP_SECRET));
-    assert.equal(countSuccessfulClaimsForEffect(host.govDb, t0Effect!.effect_id), 1);
+    assert.equal(githubEffect!.decision_key, decisionKey);
+    assert.ok(githubEffect!.receipt_ref?.startsWith("github:commit:"), `Expected reduced github:commit:<sha> receipt, got ${githubEffect!.receipt_ref}`);
+    assert.ok(!String(githubEffect!.receipt_ref).includes(ECHOED_MCP_SECRET));
+    assert.equal(countSuccessfulClaimsForEffect(host.govDb, githubEffect!.effect_id), 1);
     rmSync(echoSecretFlagPath, { force: true });
-    const mcpWritesAfterT0 = readMcpJsonl(mcpLogPath).filter((e) => e["kind"] === "tool_call" && e["isWrite"]).length;
-    assert.equal(mcpWritesAfterT0 - mcpWritesBefore, 1);
+    const mcpWritesAfterApproval = readMcpJsonl(mcpLogPath).filter((e) => e["kind"] === "tool_call" && e["isWrite"]).length;
+    assert.equal(mcpWritesAfterApproval - mcpWritesBefore, 1);
 
     // Negative: unallowlisted write (protected branch) -> 0 MCP writes!
     const modelBeforeDeny = (await fakeModel.stats()).totalPhysicalRequests;
@@ -746,7 +766,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
     await host.submitChatCommand({
       principalId: "owner",
       runtimeEpoch: host.runtimeEpoch,
-      conversationId: String(convGhT0.id),
+      conversationId: String(convGithub.id),
       chatKey: `gh-deny-${runId}`,
       content: "Try writing main branch",
     });
@@ -756,7 +776,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       10_000,
     );
     const mcpWritesAfterDeny = readMcpJsonl(mcpLogPath).filter((e) => e["kind"] === "tool_call" && e["isWrite"]).length;
-    assert.equal(mcpWritesAfterDeny, mcpWritesAfterT0, "Protected branch write MUST produce 0 MCP calls");
+    assert.equal(mcpWritesAfterDeny, mcpWritesAfterApproval, "Protected branch write MUST produce 0 MCP calls");
 
     // Tier 2 email draft edit -> old revision 409 -> duplicate decisionKey idempotent -> cancel before claim -> final approve=1 SMTP
     const smtpBefore = (await fakeSmtp.stats()).totalReceived;
@@ -885,10 +905,10 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
     assert.ok(smtpAfter.records[smtpAfter.records.length - 1]!.rawData.includes("Edited final verified body!"));
 
     evidence["p0_1_two_cas"] = {
-      tier0GithubAutoIssued: true,
-      tier0ClaimCount: countSuccessfulClaimsForEffect(host.govDb, t0Effect!.effect_id),
-      tier0FakeMcpWriteDelta: mcpWritesAfterT0 - mcpWritesBefore,
-      protectedBranchWriteDelta: mcpWritesAfterDeny - mcpWritesAfterT0,
+      githubWritesBeforeApproval: writesPending - mcpWritesBefore,
+      githubClaimCount: countSuccessfulClaimsForEffect(host.govDb, githubEffect!.effect_id),
+      approvedMcpWriteDelta: mcpWritesAfterApproval - mcpWritesBefore,
+      protectedBranchWriteDelta: mcpWritesAfterDeny - mcpWritesAfterApproval,
       oldRevisionRejected409: oldDecide.httpStatus === 409,
       duplicateDecisionKeyReplayed: Boolean(decDup.idempotentReplay),
       editedEmailFakeSmtpDelta: smtpAfter.totalReceived - smtpBefore,
@@ -910,7 +930,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       const callId = `gh_${mode.toLowerCase()}`;
       const prop = proposeOrGetApproval(host.govDb, {
         runtimeEpoch: host.runtimeEpoch,
-        conversationId: String(convGhT0.id),
+        conversationId: String(convGithub.id),
         toolTaskId: "98990",
         callId,
         scopeId: "scope:default",
@@ -932,7 +952,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       });
       const decision = decideApproval(host.govDb, {
         approvalId: prop.approval.approval_id,
-        conversationId: String(convGhT0.id),
+        conversationId: String(convGithub.id),
         principalId: "owner",
         decision: "APPROVE",
         expectedRevision: prop.revision.revision,
@@ -946,7 +966,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
         govDb: host.govDb,
         runtimeEpoch: host.runtimeEpoch,
         effectId: decision.effectId!,
-        conversationId: String(convGhT0.id),
+        conversationId: String(convGithub.id),
         toolTaskId: "98990",
         callId,
         toolName: "github_write_file",
@@ -990,7 +1010,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       .get("github-s2", "create_or_update_file") as { schema_sha256: string };
     const pendingWriteProp = proposeOrGetApproval(host.govDb, {
       runtimeEpoch: host.runtimeEpoch,
-      conversationId: String(convGhT0.id),
+      conversationId: String(convGithub.id),
       toolTaskId: "99001",
       callId: "c4_pending_write_1",
       scopeId: "scope:default",
@@ -1012,7 +1032,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
     });
     const pendingDec = decideApproval(host.govDb, {
       approvalId: pendingWriteProp.approval.approval_id,
-      conversationId: String(convGhT0.id),
+      conversationId: String(convGithub.id),
       principalId: "owner",
       decision: "APPROVE",
       expectedRevision: pendingWriteProp.revision.revision,
@@ -1121,7 +1141,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       govDb: host.govDb,
       runtimeEpoch: host.runtimeEpoch,
       effectId: pendingDec.effectId!,
-      conversationId: String(convGhT0.id),
+      conversationId: String(convGithub.id),
       toolTaskId: "99001",
       callId: "c4_pending_write_1",
       toolName: "github_write_file",
@@ -1139,7 +1159,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       govDb: host.govDb,
       runtimeEpoch: host.runtimeEpoch,
       effectId: pendingDec.effectId!,
-      conversationId: String(convGhT0.id),
+      conversationId: String(convGithub.id),
       toolTaskId: "99001",
       callId: "c4_pending_write_1",
       toolName: "github_write_file",
@@ -1189,7 +1209,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       govDb: host.govDb,
       runtimeEpoch: host.runtimeEpoch,
       effectId: pendingDec.effectId!,
-      conversationId: String(convGhT0.id),
+      conversationId: String(convGithub.id),
       toolTaskId: "99001",
       callId: "c4_pending_write_1",
       toolName: "github_write_file",
@@ -1288,7 +1308,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
     };
 
     // =========================================================================
-    // 6. P0-5 Skills 3-Level + Auth (3d) + Same-Conv Task Lock (P1-2) + Routines + Mobile HTTPS
+    // 6. P0-5 Static skills + Auth (3d) + Same-Conv Task Lock (P1-2) + Routines + Mobile HTTPS
     // =========================================================================
     const task1Key = `${String(convStream.id)}#cmd:task1`;
     const task2Key = `${String(convStream.id)}#cmd:task2`;
@@ -1308,9 +1328,10 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       lockKey: task1Key,
     });
     assert.equal(l2.ok, true);
-    assert.equal(l2.scripts.length, 1);
+    assert.ok(!("scripts" in l2));
+    assert.match(l2.body, /milestone/);
 
-    // S2-P0-3d: Unauthorized principal denied L2 body read; L3 script denied without independent execute_script grant!
+    // S2-P0-3d: Unauthorized principal denied skill body read.
     const l2Unauth = readSkillDisclosure(host.govDb, {
       skillId: "weekly-brief-helper",
       principalId: "untrusted-guest",
@@ -1318,18 +1339,6 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
     });
     assert.equal(l2Unauth.ok, false);
     assert.equal(l2Unauth.code, "skill_read_denied");
-
-    const l3NoExecGrant = resolveVerifiedSkillScript(host.govDb, {
-      skillId: "weekly-brief-helper",
-      scriptId: "format-weekly-brief",
-      principalId: "owner",
-      scopeId: "scope:default",
-      runtimeEpoch: host.runtimeEpoch,
-      conversationId: String(convStream.id),
-      lockKey: task1Key,
-    });
-    assert.equal(l3NoExecGrant.ok, false);
-    assert.equal(l3NoExecGrant.code, "skill_script_execution_denied");
 
     registerSkillVersion(host.govDb, {
       skillId: "weekly-brief-helper",
@@ -1481,7 +1490,6 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       host,
       port: 0,
       consoleToken,
-      uiMode: "stage2",
       mobileHttps: { enabled: true, publicOrigin: httpsOrigin },
     });
     try {
@@ -1557,7 +1565,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
     // =========================================================================
     // 6.5 Round 1 Security Audit Targeted Regressions (S2-P0-1, 2, 3b, 4, 5 & P1-1, 3, 4)
     // =========================================================================
-    const crlfValidate = validateStage2PlainTextEmail({
+    const crlfValidate = validatePlainTextEmail({
       to: ["safe@local.test"],
       subject: "Normal\r\nBcc: evil@attacker.test",
       body: "hi",
@@ -1594,7 +1602,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
 
     // S2-P0-1 (Round 3): Stage 2 cannot disable strictPlainTextEmail at host startup OR submitter, and rejects extra fields!
     assert.equal(
-      validateStage2PlainTextEmail({
+      validatePlainTextEmail({
         to: ["approved@local.test"],
         subject: "Extra field test",
         body: "Plain text",
@@ -1602,20 +1610,16 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       }).ok,
       false,
     );
-    let stage2DisableStrictRejected = false;
-    try {
-      await AegisHostRuntime.start({
-        dataDir: path.join(rootDir, "reject-non-strict"),
-        vault,
-        modelSlots,
-        smtpConfig: { host: fakeSmtp.host, port: fakeSmtp.smtpPort, fromAddress: "owner@local.test" },
-        egressPolicy: { stage: 2 },
-        strictPlainTextEmail: false,
-      });
-    } catch {
-      stage2DisableStrictRejected = true;
-    }
-    assert.equal(stage2DisableStrictRejected, true, "Stage 2 MUST refuse strictPlainTextEmail=false");
+    await assert.rejects(AegisHostRuntime.start({
+      dataDir: path.join(rootDir, "reject-non-strict"),
+      vault, modelSlots,
+      smtpConfig: { host: fakeSmtp.host, port: fakeSmtp.smtpPort, fromAddress: "owner@local.test" },
+      strictPlainTextEmail: false,
+    }), /strictPlainTextEmail cannot be disabled/);
+    assert.equal(validatePlainTextEmail({
+      to: ["approved@local.test"], subject: "test", body: "test",
+      attachments: [], attachmentDigests: [{ name: "hidden" }],
+    }).ok, false);
 
     // S2-P0-2 (Round 4):
     // 1. Stage 2 formal entry with loopback URL & NO modelProfile & NO --allow-synthetic-fake-model MUST refuse startup!
@@ -1623,8 +1627,6 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       LOCKED_NODE_EXE,
       [
         path.resolve("src/index.ts"),
-        "--stage",
-        "2",
         "--data-dir",
         path.join(rootDir, "reject-stage2-no-profile"),
         "--port",
@@ -1645,7 +1647,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       0,
       "Stage 2 without modelProfile and without --allow-synthetic-fake-model MUST refuse startup",
     );
-    assert.ok(stage2NoProfileProc.stderr.includes("stage2_model_profile_required"));
+    assert.ok(stage2NoProfileProc.stderr.includes("model_profile_required"));
 
     const realProfile = {
       provider: "deepseek",
@@ -1658,8 +1660,8 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
     const modelRequestsBeforeInvalidProfiles = (await fakeModel.stats()).totalPhysicalRequests;
     const invalidModelProfiles = [];
     for (const { name, baseUrl, code } of [
-      { name: "missing", baseUrl: undefined, code: "stage2_real_model_base_url_required" },
-      { name: "blank", baseUrl: " ", code: "stage2_real_model_base_url_required" },
+      { name: "missing", baseUrl: undefined, code: "real_model_base_url_required" },
+      { name: "blank", baseUrl: " ", code: "real_model_base_url_required" },
       { name: "loopback", baseUrl: fakeModel.baseUrl, code: "unverified_model_endpoint" },
       { name: "unverified", baseUrl: "https://unverified.example", code: "unverified_model_endpoint" },
     ]) {
@@ -1667,7 +1669,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       const configPath = `${dataDir}.json`;
       writeFileSync(configPath, JSON.stringify({ modelProfile: { ...realProfile, baseUrl } }));
       const attempt = spawnSync(LOCKED_NODE_EXE, [
-        path.resolve("src/index.ts"), "--stage", "2", "--data-dir", dataDir, "--port", "0",
+        path.resolve("src/index.ts"), "--data-dir", dataDir, "--port", "0",
         "--connectors-config", configPath, "--model-base-url", fakeModel.baseUrl,
         "--allow-synthetic-fake-model", "--console-token", consoleToken,
       ], {
@@ -1861,7 +1863,6 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       smtpConfig: { host: fakeSmtp.host, port: fakeSmtp.smtpPort, fromAddress: "owner@local.test" },
       egressPolicy,
       fetchImpl: fetchDeepSeekFixture,
-      strictPlainTextEmail: true,
       defaultTaskLimitMu: 800_000,
       defaultDayLimitMu: 5_000_000,
       now: () => fixedNow,
@@ -2089,8 +2090,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
         body: "Plain text",
       },
       smtpConfig: { host: fakeSmtp.host, port: fakeSmtp.smtpPort, fromAddress: "owner@local.test" },
-      egressPolicy: { stage: 2 },
-      strictPlainTextEmail: false,
+      ...{ strictPlainTextEmail: false },
       allowedEmailRecipients: ["approved@local.test"],
       now: () => fixedNow,
     });
@@ -2105,7 +2105,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
         host: fakeSmtp.host, port: fakeSmtp.smtpPort, fromAddress: "owner@local.test",
         username: "owner@local.test", credentialSlotId: "slot:synthetic-sender", credentialRequired: true,
       },
-      egressPolicy: { stage: 2 },
+
       allowedEmailRecipients: ["approved@local.test"],
       now: () => fixedNow,
     });
@@ -2143,7 +2143,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       govDb: host.govDb, runtimeEpoch: host.runtimeEpoch, effectId: boundDecision.effectId!,
       conversationId: String(convEcho.id), toolTaskId: "88010", callId: "bound_tls_sender", toolName: "send_email",
       finalTarget: "smtp:approved@local.test", finalPayload: boundPayload, smtpConfig: tlsTransport,
-      egressPolicy: { stage: 2 as const }, allowedEmailRecipients: ["approved@local.test"], vault, now: () => fixedNow,
+      allowedEmailRecipients: ["approved@local.test"], vault, now: () => fixedNow,
     };
     const boundResult = await submitApprovedEmailEffect(boundSubmission);
     assert.equal(boundResult.effectState, "SUCCEEDED", JSON.stringify(boundResult));
@@ -2188,7 +2188,6 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       finalPayload: { to: ["approved@local.test"], subject: "Boundary check", body: "Plain text" },
       smtpConfig: { host: fakeSmtp.host, port: fakeSmtp.smtpPort, fromAddress: "owner@local.test" },
       egressPolicy,
-      strictPlainTextEmail: true,
       allowedEmailRecipients: ["approved@local.test"],
       now: () => fixedNow,
     });
@@ -2236,7 +2235,6 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       finalPayload: { to: ["approved@local.test"], subject: "Boundary err check", body: "Plain text" },
       smtpConfig: { host: fakeSmtp.host, port: fakeSmtp.smtpPort, fromAddress: "owner@local.test" },
       egressPolicy,
-      strictPlainTextEmail: true,
       allowedEmailRecipients: ["approved@local.test"],
       now: () => fixedNow,
     });
@@ -2252,7 +2250,6 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
     const auditWeb = await startWebServer({
       host,
       port: 0,
-      uiMode: "stage2",
       consoleTokens: { owner: consoleToken, guest: `guest-tok-${runId}` },
       defaultPrincipalId: "owner",
       now: () => fixedNow,
@@ -2289,6 +2286,10 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
         operations: ["read"],
         now: fixedNow,
       });
+      const sourceNote = upsertMemoryNote(host.govDb, {
+        operator: true, principalId: "owner", scopeId: "scope:default", noteId: "secret-note-r1",
+        domain: "rev-test-domain", tier: "L1", title: "Secret Source", body: "Synthetic source", now: fixedNow,
+      }).note;
       recordConversationSource(host.govDb, {
         runtimeEpoch: host.runtimeEpoch,
         conversationId: String(convRev.id),
@@ -2297,7 +2298,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
         sourceId: "memory:secret-note-r1",
         versionRef: "v1",
         title: "Secret Source",
-        contentDigest: "deadbeef",
+        contentDigest: sourceNote.content_digest,
         metadata: { domain: "rev-test-domain" },
         now: fixedNow,
       });
@@ -2525,7 +2526,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       assert.ok(!JSON.stringify(view3AfterRev).includes("SENSITIVE_EFFECT_RECEIPT"));
       assert.ok(!JSON.stringify(view3AfterRev).includes("SENSITIVE_RECONCILE_EVIDENCE"));
       const ghSnapObj = (await (
-        await fetch(`${auditWeb.baseUrl}/api/conversations/${convGhT0.id}/snapshot`, { headers: { cookie: cookieHdr } })
+        await fetch(`${auditWeb.baseUrl}/api/conversations/${convGithub.id}/snapshot`, { headers: { cookie: cookieHdr } })
       ).json()) as {
         proposals: Array<{ proposalId: string; uiStatusLabel?: string; effect: { state?: string } | null }>;
       };
@@ -2623,7 +2624,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       ).text();
       assert.ok(!echoSnapText.includes(ECHOED_SMTP_SECRET));
       const ghSnapText = await (
-        await fetch(`${auditWeb.baseUrl}/api/conversations/${convGhT0.id}/snapshot`, { headers: { cookie: cookieHdr } })
+        await fetch(`${auditWeb.baseUrl}/api/conversations/${convGithub.id}/snapshot`, { headers: { cookie: cookieHdr } })
       ).text();
       assert.ok(!ghSnapText.includes(ECHOED_MCP_SECRET));
 
@@ -2637,25 +2638,6 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
         body: JSON.stringify({}),
       });
       assert.equal(missingShaApprove.status, 400);
-
-      ensureScope(host.govDb, {
-        scopeId: "scope:stage1-legacy-upgrade",
-        allowedPrincipals: ["owner"],
-        allowedTools: ["send_email", "run_worker"],
-        allowedTargets: ["*"],
-      });
-      assert.equal(
-        upgradeStage2ScopeAllowedTools(host.govDb, {
-          scopeId: "scope:stage1-legacy-upgrade",
-          requiredTools: ["send_email", "run_worker", "github_write_file", "skill_read_body"],
-          now: fixedNow,
-        }),
-        true,
-      );
-      const upgradedRow = host.govDb
-        .prepare("SELECT allowed_tools_json FROM scopes WHERE scope_id = ?")
-        .get("scope:stage1-legacy-upgrade") as { allowed_tools_json: string };
-      assert.ok((JSON.parse(upgradedRow.allowed_tools_json) as string[]).includes("github_write_file"));
 
       const budgetBefore = (await (
         await fetch(`${auditWeb.baseUrl}/api/budget/summary`, { headers: { cookie: cookieHdr } })
@@ -2675,13 +2657,15 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
          ) VALUES (?, ?, ?, ?, 'router', 'acct:task:old', 'acct:day:Asia/Hong_Kong:2020-01-01', '2020-01-01', 'Asia/Hong_Kong', '{}', 100, 99, ?, ?, 'SETTLED')`,
       );
       for (let i = 0; i < 105; i++) {
-        stmtIns.run(`req_old_${runId}_${i}`, host.runtimeEpoch, "1", "task_old", fixedNow + 5000 + i, fixedNow + 60000);
+        stmtIns.run(`req_old_${runId}_${i}`, host.runtimeEpoch, String(convRev.id), "task_old", fixedNow + 5000 + i, fixedNow + 60000);
       }
+      stmtIns.run(`orphan_${runId}`, host.runtimeEpoch, "unowned", "orphan", fixedNow + 9000, fixedNow + 60000);
       const budgetAfter = (await (
         await fetch(`${auditWeb.baseUrl}/api/budget/summary`, { headers: { cookie: cookieHdr } })
-      ).json()) as { totals: { settledMu: number }; reservations: unknown[] };
+      ).json()) as { totals: { settledMu: number }; reservations: Array<{requestId: string}> };
       assert.equal(budgetAfter.totals.settledMu, budgetBefore.totals.settledMu);
       assert.equal(budgetAfter.reservations.length, 100);
+      assert.ok(budgetAfter.reservations.every(r => r.requestId.startsWith(`req_old_${runId}_`)));
     } finally {
       await auditWeb.close();
     }
@@ -2794,15 +2778,14 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       s2_p0_3a_listChangedPausedAndQuarantined: true,
       s2_p0_3b_pinApprovalBoundToCanonicalDef409OnStale: true,
       s2_p0_3c_controlledToolBoundAndEmptyPathDeniedAndUnconfirmedRefEscalated: true,
-      s2_p0_3d_skillReadAndL3ExecGrantsEnforced: true,
+      skillReadGrantEnforced: true,
       s2_p0_4_remoteEchoedSecretsReducedAtBoundaryZeroHits: true,
       s2_p0_5_view3AndView1RedactedIdenticallyAfterRevoke: true,
-      s2_p1_1_stage1ScopeUpgradeVerified: true,
       s2_p1_2_sameConvTask1V1Task2V2Verified: true,
       s2_p1_4_billingDayAggregationVerifiedAcross105OtherDayRows: true,
     };
     evidence["p0_5_skills_routines_hono_mobile"] = {
-      skills3LevelAndLockVerified: true,
+      skillBodyAndLockVerified: true,
       routineRuleRevokeReconfirmVerified: true,
       routineMissedPeriodsCollapsedTo1: triggersCount === 1 && triggersAfterRestart === 1,
       routinePauseStoppedFutureTriggers: pollPaused.admittedCount === 0,

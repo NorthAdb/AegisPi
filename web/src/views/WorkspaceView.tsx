@@ -1,3 +1,4 @@
+import { probeConnector } from "../client/connector-probe";
 import { SelectField } from "../components/SelectField";
 import { Money } from "../client/money";
 import { Button, Card, PageHeader, Section } from "@earendil-works/elanor-react";
@@ -10,7 +11,6 @@ import {
   type RoutineItem,
   type RoutineDraftView,
   type SkillBodyDetail,
-  type SkillCandidateView,
   type SkillIndexItem,
   type WorkspaceDisclosure,
   type WorkspaceFilesResponse,
@@ -39,7 +39,7 @@ interface WorkspaceViewProps {
   onOpenAuditLog?: (target: { triggerId: string }) => void;
   onOpenWorkspaceSettings?: () => void;
   settingsOpen: boolean;
-  vaultAccess: "standard" | "read" | "none";
+  vaultAccess: "capture" | "read" | "none";
   focusSearch: number;
   vaultPath?: string;
   pinRequest?: number;
@@ -60,7 +60,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ projectId, onProje
     }
   }, [pinRequest]);
   const [connectors, setConnectors] = useState<ConnectorsStatus | null>(null);
-  const [testResult, setTestResult] = useState<Record<string, unknown> | null>(null);
+  const [testResult, setTestResult] = useState("");
   const [testing, setTesting] = useState(false);
 
   const [pins, setPins] = useState<McpPinsResponse>({ servers: [], tools: [] });
@@ -108,10 +108,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ projectId, onProje
   const handleTestConnectivity = async (target: "gmail" | "github_mcp" | "all") => {
     setTesting(true);
     try {
-      const res = await api.testConnectors(target);
-      setTestResult(res.data);
-      onToast("连通性测试已完成");
-      await loadAll();
+      setTestResult("");
+      setTestResult(await probeConnector(target));
+      await loadAll().catch(() => onToast("连接状态刷新失败，请重新打开工作台。"));
     } finally {
       setTesting(false);
     }
@@ -171,7 +170,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ projectId, onProje
               data-action="open-watch" onClick={() => watch.onTarget("list")}>关注与复查</Button>}
           </PageHeader.Row>
         </PageHeader.Root>
-        {topics && <ProjectPanel key={principalId} vault={vaultAccess === "standard"} initialId={projectId}
+        {topics && <ProjectPanel key={principalId} vault={vaultAccess === "capture"} initialId={projectId}
           restrictions={{
             ...(!research && { research: "当前身份无法打开研究任务。" }),
             ...(!watch && { watch: "当前身份无法打开关注记录。" }),
@@ -185,7 +184,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ projectId, onProje
 
         {onOpenWorkspaceSettings && (
           <>
-            {vaultAccess === "standard" && <WikiSearchPanel settingsOpen={settingsOpen} focusRequest={focusSearch} />}
+            {vaultAccess === "capture" && <WikiSearchPanel settingsOpen={settingsOpen} focusRequest={focusSearch} />}
             {vaultAccess !== "none" ? <VaultBrowser key={wikiRequest} selectedPath={vaultPath}
               focusSelection={wikiRequest > 0 && !projectId} /> :
               <p className="text-sm text-muted">绑定知识库后，可在这里浏览资料和检索 Wiki 正文。</p>}
@@ -196,7 +195,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ projectId, onProje
           <WorkspaceFiles inventory={inventory} disclosure={files} openSettings={onOpenWorkspaceSettings} refresh={loadAll} toast={onToast} />
         )}
 
-        {onOpenWorkspaceSettings && vaultAccess === "standard" && (
+        {onOpenWorkspaceSettings && vaultAccess === "capture" && (
           <details className="rounded-xl border border-line bg-canvas p-4" data-radar-section
             onToggle={event => { if (event.currentTarget.open) setRadarVisited(true); }}>
             <summary className="cursor-pointer text-sm font-semibold text-ink">雷达源与网页哨兵配置</summary>
@@ -206,7 +205,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ projectId, onProje
           </details>
         )}
 
-        {vaultAccess === "standard" && <p className="text-xs text-muted">雷达与网页哨兵收集资料，早报汇总当天内容。
+        {vaultAccess === "capture" && <p className="text-xs text-muted">雷达与网页哨兵收集资料，早报汇总当天内容。
           {watch && "要复查某项决定，请用「关注与复查」。"}例程用于定时执行任务。</p>}
         </>}
         {!!pinRequest && <h1>高级设置 · 工具、技能与例程</h1>}
@@ -309,12 +308,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ projectId, onProje
           </div>
 
           {testResult && (
-            <pre
-              data-connectivity-result
-              className="text-xs font-mono bg-solid text-positive rounded-xl p-3 overflow-x-auto"
-            >
-              {JSON.stringify(testResult, null, 2)}
-            </pre>
+            <p data-connectivity-result role="status" className="whitespace-pre-line text-xs bg-filled text-ink rounded-xl p-3">
+              {testResult}
+            </p>
           )}
         </div>
 
@@ -422,7 +418,6 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ projectId, onProje
           </div>
         </div>
 
-        <SkillCandidates skills={skills} onChanged={loadAll} />
 
         {/* 3. Skills 3-Level Progressive Disclosure */}
         <div className="space-y-3">
@@ -455,7 +450,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ projectId, onProje
                 </div>
                 <div className="text-muted">{s.skillId === "weekly-brief-helper" ? "核对邮件和代码仓库的里程碑变动，生成进度回复草稿和周报。" : s.summary}</div>
                 <div className="text-[11px] text-muted">
-                  可审阅脚本数 {s.scriptCount} · 可用版本: {s.versions.map((v) => `v${v}`).join(", ")}
+                  可用版本: {s.versions.map((v) => `v${v}`).join(", ")}
                 </div>
                 <div className="flex flex-wrap gap-2 pt-1">
                   <Button hierarchy="tertiary"
@@ -465,7 +460,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ projectId, onProje
                     onClick={() => void handleOpenSkill(s.skillId)}
                     className="px-2.5 py-1 rounded-md border border-line bg-canvas hover:bg-surface text-ink disabled:opacity-40"
                   >
-                    按需披露 L2/L3
+                    查看技能正文
                   </Button>
                   {s.state === "ACTIVE" ? (
                     <Button hierarchy="tertiary"
@@ -516,20 +511,6 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ projectId, onProje
               <pre className="whitespace-pre-wrap bg-surface border border-line rounded-lg p-3 font-sans leading-relaxed">
                 {openedSkill.body}
               </pre>
-              {openedSkill.scripts.length > 0 && (
-                <div className="space-y-1.5">
-                  <div className="font-semibold text-ink">人工审阅脚本（无网沙箱独立授权执行）</div>
-                  {openedSkill.scripts.map((sc) => (
-                    <div key={sc.scriptId} className="p-2.5 rounded-lg bg-surface border border-line font-mono text-[11px]">
-                      <div className="font-semibold text-ink">
-                        {sc.name} ({sc.runtime}) · 审阅人: {sc.reviewedBy}
-                      </div>
-                      <details><summary>技术详情</summary>{sc.scriptSha256}</details>
-                      <div className="font-sans text-muted mt-0.5">{sc.description}</div>
-                    </div>
-                  ))}
-                </div>
-              )}
             </div>
           )}
         </div>
@@ -708,213 +689,3 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ projectId, onProje
     </section>
   );
 };
-
-const candidateStates: Record<SkillCandidateView["state"], string> = {
-  DISCLOSURE_RESTRICTED: "披露受限",
-  DRAFT: "待编辑或回放", SHADOW_VERIFIED: "已回放", PROMOTED: "已晋升",
-  REJECTED: "已拒绝", ROLLED_BACK: "已回滚",
-};
-const shadowStates: Record<string, string> = {
-  PREPARED: "待派发", BOUND: "待派发", RUNNING: "回放中", COMPLETED: "已通过",
-  FAILED: "未验证", QUARANTINED: "待核对", ABORTED: "已中止",
-};
-const candidateErrors: Record<string, string> = {
-  candidate_revision_conflict: "候选修订已变化，请刷新后重新确认。",
-  candidate_version_conflict: "候选修订或在线版本已变化，请刷新后重新确认。",
-  candidate_shadow_unverified: "该修订缺少当前有效的通过回执。",
-  candidate_body_rejected: "正文未通过扫描，或包含脚本代码块。",
-  shadow_recording_incomplete: "录制件缺少所需的合成工具输入，回放未验证。",
-  shadow_model_unavailable: "本机影子模型当前不可用。",
-  shadow_forbidden: "当前权限或来源披露规则禁止此回放。",
-};
-
-function SkillCandidates({ skills, onChanged }: { skills: SkillIndexItem[]; onChanged: () => Promise<void> }) {
-  const [data, setData] = useState<Awaited<ReturnType<typeof api.listSkillCandidates>>["data"]>();
-  const [runId, setRunId] = useState("");
-  const [skillId, setSkillId] = useState("");
-  const [edits, setEdits] = useState<Record<string, { body: string; digest: string }>>({});
-  const [hints, setHints] = useState<Record<string, string>>({});
-  const [selectedRuns, setSelectedRuns] = useState<Record<string, string[]>>({});
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState("");
-  const [confirm, setConfirm] = useState<{
-    candidate: SkillCandidateView; action: "promote" | "rollback"; key: string;
-  }>();
-  const load = async () => {
-    const res = await api.listSkillCandidates();
-    setData(res.data);
-    const visible = new Set(res.data.ok ? res.data.candidates.filter((candidate) => candidate.body !== null)
-      .map((candidate) => candidate.candidateId) : []);
-    setEdits((current) => Object.fromEntries(Object.entries(current).filter(([id]) => visible.has(id))));
-    setConfirm((current) => {
-      if (current?.action !== "promote") return current;
-      return res.data.candidates?.some((candidate) =>
-        candidate.candidateId === current.candidate.candidateId && candidate.eligible) ? current : undefined;
-    });
-    if (!res.data.ok && res.status !== 404) setNotice(candidateErrors[res.data.error ?? ""] ?? "技能候选暂不可读。");
-  };
-  useEffect(() => { void load().catch(() => setNotice("技能候选暂不可读。")); }, []);
-  if (!data?.ok && !notice) return null;
-  const button = "rounded-md border border-line px-3 py-1.5 text-xs disabled:opacity-50";
-  const operate = async (...args: Parameters<typeof api.skillCandidateAction>) => {
-    setBusy(true);
-    setNotice("");
-    try {
-      const response = await api.skillCandidateAction(...args);
-      if (response.data.ok) {
-        setNotice("已保存。");
-        setConfirm(undefined);
-        const changed = response.data.candidate;
-        if (changed) setEdits((value) => {
-          const next = { ...value };
-          delete next[changed.candidateId];
-          return next;
-        });
-        if (args[0] === "promote" || args[0] === "rollback") await onChanged();
-      } else {
-        setNotice(candidateErrors[response.data.error ?? ""] ?? `操作失败（${response.status}）`);
-        if (response.status === 409) setConfirm(undefined);
-      }
-      await load();
-    } catch {
-      setNotice("连接中断。可刷新查看权威状态，或重试已确认的操作。");
-    } finally { setBusy(false); }
-  };
-  return (
-    <Section.Root aria-labelledby="skill-candidates-title" data-skill-candidates className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 id="skill-candidates-title" className="text-sm font-semibold text-ink">技能候选与影子回放</h3>
-        <Button hierarchy="tertiary" type="button" className={button} onClick={() => void load().catch(() => setNotice("技能候选暂不可读。"))} disabled={busy}>刷新状态</Button>
-      </div>
-      {notice && <p role="status" className="text-xs text-ink">{notice}</p>}
-      {data?.ok && <>
-        <div className="replay-selectors flex flex-wrap items-end gap-2">
-          <label className="min-w-0 max-w-full text-xs">来源运行
-            <SelectField className="mt-1 block w-full min-w-44 max-w-full rounded border border-line px-2 py-2 pr-8" value={runId} onChange={(e) => setRunId(e.target.value)}>
-              <option value="">选择已结束运行</option>
-              {data.runs.map((run, i) => <option key={run.runId} value={run.runId}>第 {i + 1} 次 · {run.status === "DONE" ? "完成" : "失败"}</option>)}
-            </SelectField>
-          </label>
-          <label className="min-w-0 max-w-full text-xs">目标技能
-            <SelectField className="mt-1 block w-full min-w-44 max-w-full rounded border border-line px-2 py-2 pr-8" value={skillId} onChange={(e) => setSkillId(e.target.value)}>
-              <option value="">选择技能</option>
-              {skills.filter((skill) => skill.state === "ACTIVE").map((skill) => <option key={skill.skillId} value={skill.skillId}>{skill.skillId === "weekly-brief-helper" ? "周报与里程碑核对" : skill.name}</option>)}
-            </SelectField>
-          </label>
-          <Button hierarchy="tertiary" type="button" className={button} disabled={busy || !runId || !skillId}
-            onClick={() => void operate("create", { runId, skillId })}>生成草稿</Button>
-        </div>
-        {!data.replayAvailable && <p className="text-xs text-muted">本机影子模型当前不可用。</p>}
-        {data.candidates.map((candidate) => {
-          const { candidateId, digest } = candidate;
-          const draft = edits[candidateId];
-          const body = draft?.body ?? candidate.body ?? "";
-          const dirty = candidate.body !== null && body !== candidate.body;
-          const editable = candidate.state === "DRAFT" || candidate.state === "SHADOW_VERIFIED";
-          const selected = selectedRuns[candidateId] ?? [];
-          const hint = hints[candidateId] ?? "";
-          const replaying = candidate.shadowRuns.some((run) => ["PREPARED", "BOUND", "RUNNING"].includes(run.state));
-          return (
-            <article key={candidateId} data-candidate-id={candidateId} className="space-y-2 break-words rounded-xl border border-line bg-canvas p-3 text-xs">
-              <h4 className="font-semibold">{candidate.skillId} · 修订 {candidate.revision}</h4>
-              <p>{candidateStates[candidate.state]} · 当前 v{candidate.activeVersion}{candidate.revoked ? " · 已撤销" : ""}</p>
-              <p className="text-muted">来源 {candidate.sourceRunId}{candidate.originalToolCalls !== null && ` · 原运行调用 ${candidate.originalToolCalls} 次`}</p>
-              {candidate.body === null ? <p>当前披露权限不足，已隐藏正文、原运行步骤与回放对比。</p> : <label className="block">候选正文
-                <textarea data-candidate-body className="mt-1 block w-full rounded border border-line p-2" rows={5}
-                  maxLength={12000} readOnly={!editable} value={body}
-                  onChange={(event) => setEdits({ ...edits, [candidateId]: { body: event.target.value, digest: draft?.digest ?? digest } })} />
-              </label>}
-              {candidate.steps.length > 0 && <details className="rounded bg-surface p-2">
-                <summary className="cursor-pointer">原运行步骤</summary>
-                <ol className="mt-1 list-decimal pl-5">
-                  {candidate.steps.map((step) => <li key={step.step}>{step.toolClass} · {{
-                    ok: "成功", failed: "失败", unknown: "未知",
-                  }[step.code] ?? "未知"}</li>)}
-                </ol>
-              </details>}
-              {candidate.shadowRuns.map((run) => (
-                <p className="rounded bg-surface p-2" key={run.runId}>
-                  合成回放 · {shadowStates[run.state] ?? run.state}
-                  {run.comparison && ` · 预期 ${run.comparison.expected} 次，实际 ${run.comparison.calls} 次，成功 ${run.comparison.success} 次，失败 ${run.comparison.failed} 次`}
-                </p>
-              ))}
-              {candidate.shadowBatches.map((batch) => (
-                <SortableTable key={batch.batchId} label="配对影子回放" className="shadow-comparison rounded border border-line"
-                  caption={`配对回放 · 对照 v${batch.controlVersion} · ${batch.state === "COMPLETED" ? "已完成" : batch.state === "RUNNING" ? "运行中" : "待核对"}`}
-                  columns={["历史运行", "分支", "步骤", "失败率", "用时", "预算占用"].map((label) => ({ label }))}
-                  rows={batch.pairs.flatMap((pair) => (["control", "treatment"] as const).map((variant) => {
-                    const metric = pair[variant];
-                    return { id: pair.runId + variant, cells: [
-                      { value: pair.runId, content: pair.runId.slice(0, 16), title: pair.recordingSha256 },
-                      { value: variant === "control" ? "对照" : "候选" }, { value: metric?.calls, content: metric?.calls ?? "—" },
-                      { value: metric?.failureRate, content: metric ? (metric.failureRate * 100).toFixed(0) + "%" : "—" },
-                      { value: metric?.elapsedMs, content: metric ? metric.elapsedMs + " ms" : "—" },
-                      { value: metric?.costMu, content: metric ? <><Money mu={metric.costMu} />{metric.heldMu ? <>（临时预留 <Money mu={metric.heldMu} />）</> : null}</> : "—" },
-                    ] };
-                  }))} />
-              ))}
-              {editable && candidate.body !== null && data.draftingAvailable && (
-                <div className="flex flex-wrap items-end gap-2">
-                  <label className="min-w-40 flex-1">改进提示
-                    <input className="mt-1 block w-full rounded border border-line px-2 py-1.5"
-                      value={hint} maxLength={300} onChange={(event) => setHints({ ...hints, [candidateId]: event.target.value })} />
-                  </label>
-                  <Button hierarchy="tertiary" type="button" className={button} disabled={busy || dirty || !hint.trim()}
-                    onClick={() => void operate("draft", { candidateId, digest, hint })}>AI 辅助起草修订</Button>
-                </div>
-              )}
-              {editable && candidate.body !== null && data.batchAvailable && (
-                <details className="rounded border border-line p-2">
-                  <summary className="cursor-pointer">配对影子回放</summary>
-                  <fieldset className="my-2 space-y-1" disabled={busy}>
-                    <legend>选择 3–5 条同类历史运行（已选 {selected.length} 条）</legend>
-                    <div className="max-h-40 space-y-1 overflow-y-auto">
-                      {data.runs.map((run) => (
-                        <label key={run.runId} className="flex items-center gap-2">
-                          <input type="checkbox" checked={selected.includes(run.runId)}
-                            disabled={!selected.includes(run.runId) && selected.length >= 5}
-                            onChange={(event) => setSelectedRuns({ ...selectedRuns, [candidateId]: event.target.checked
-                              ? [...selected, run.runId] : selected.filter((id) => id !== run.runId) })} />
-                          <span title={run.runId}>运行 {run.runId.slice(-6)} · {run.status === "DONE" ? "已完成" : "失败"}</span>
-                        </label>
-                      ))}
-                    </div>
-                  </fieldset>
-                  <Button hierarchy="tertiary" type="button" className={button} disabled={busy || dirty || selected.length < 3}
-                    onClick={() => void operate("batch", { candidateId, digest, runIds: selected })}>运行 A/B 回放</Button>
-                </details>
-              )}
-              {data.canManage && candidate.state === "SHADOW_VERIFIED" && !candidate.eligible && <p>当前通过回执待核对。</p>}
-              <div className="flex flex-wrap gap-2">
-                {editable && candidate.body !== null && <>
-                  <Button hierarchy="tertiary" type="button" className={button} disabled={busy || !dirty}
-                    onClick={() => void operate("edit", { candidateId, digest: draft?.digest ?? digest, body })}>保存修订</Button>
-                  <Button hierarchy="tertiary" type="button" className={button} disabled={busy || dirty || replaying || !data.replayAvailable}
-                    onClick={() => void operate("replay", { candidateId, digest })}>运行影子回放</Button>
-                </>}
-                {candidate.eligible && <Button hierarchy="tertiary" type="button" className={button} disabled={busy || dirty}
-                  onClick={() => setConfirm({ candidate, action: "promote", key: crypto.randomUUID() })}>晋升…</Button>}
-                {data.canManage && candidate.state === "PROMOTED" && candidate.promotedVersion === candidate.activeVersion &&
-                  <Button hierarchy="tertiary" type="button" className={button} disabled={busy}
-                    onClick={() => setConfirm({ candidate, action: "rollback", key: crypto.randomUUID() })}>回滚…</Button>}
-              </div>
-              {confirm?.candidate.candidateId === candidateId && (
-                <div className="flex flex-wrap items-center gap-2 rounded-md border border-line bg-caution-surface p-2">
-                  <p>{confirm.action === "promote"
-                    ? `确认从在线 v${confirm.candidate.activeVersion} 晋升为新版本？`
-                    : `确认从 v${confirm.candidate.activeVersion} 回滚到 v${confirm.candidate.previousVersion}？`}</p>
-                  <Button hierarchy="tertiary" type="button" className={button} disabled={busy} onClick={() => setConfirm(undefined)}>取消</Button>
-                  <Button hierarchy="tertiary" type="button" className={button} disabled={busy || dirty}
-                    onClick={() => void operate(confirm.action, {
-                      candidateId, digest: confirm.candidate.digest, expectedVersion: confirm.candidate.activeVersion,
-                      operationKey: confirm.key,
-                    })}>确认{confirm.action === "promote" ? "晋升" : "回滚"}</Button>
-                </div>
-              )}
-            </article>
-          );
-        })}
-      </>}
-    </Section.Root>
-  );
-}
