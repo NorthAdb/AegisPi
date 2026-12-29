@@ -995,7 +995,8 @@ export class AegisHostRuntime {
         }
       >();
       const activePreviewSeq = new Map<string, string>();
-      const toolAllowed = toolAccess(govDb, config, conversationId => ({
+      // Model hot reload replaces the slots on the running host.
+      const toolAllowed = toolAccess(govDb, effectiveConfig, conversationId => ({
         ...resolveScopeRow(conversationId), runtimeEpoch: epochBox.current, conversationId,
       }), () => customMcp, id => background?.sandboxAvailable(id) === true);
       const requestGuard = createRequestAuthorityGuard({

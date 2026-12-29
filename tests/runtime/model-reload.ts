@@ -194,6 +194,19 @@ try {
     }
   }
   await eventually(async () => !(await snapshot()).foreground?.running);
+  const work = mkdtempSync(path.resolve("reload-local-"));
+  try {
+    const selection = { projectId, revision: 2, root: work, write: true, includeFuture: true,
+      trust: "once", results: true, files: true };
+    const { directory } = await post("projects/context", { ...identity, selection: { ...selection, mode: "directoryPreview" } });
+    await post("projects/context", { ...identity, selection: { ...selection, mode: "directoryAllow",
+      fingerprint: directory.fingerprint, read: true, disclose: true, acceptAccountRisk: true } });
+    const localRoute = "conversations/" + local.conversationId;
+    const before = observed.length;
+    await post(localRoute + "/chat", { runtimeEpoch, chatKey: "local-after-switch", content: "Synthetic local turn" });
+    await eventually(async () => observed.length > before && !(await (await call("/api/" + localRoute + "/snapshot")).json()).foreground?.running);
+    assert.deepEqual(observed.slice(before), [{ key: "none", cap: 4096 }]);
+  } finally { await rmDirWithRetry(work); }
   for (let cycle=0; cycle<3; cycle++) {
     const stream = await call("/api/events");
     assert.equal(stream.status,200);
