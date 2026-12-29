@@ -143,6 +143,16 @@ export function localTools(options:AegisPolicyExtensionOptions,resolve:ResolveAu
             }
             return {isError:failed,output:[{type:"text",text}]};
           }
+          // A write without a post-failure read cannot be reconciled with the
+          // project stamp later. Ask while the old version is still available.
+          if (name==="edit" && lease.repairs.size) {
+            const path=(args as {path:string}).path.replace(/^\.\//,"");
+            for (const repair of lease.repairs.values()) {
+              const read=repair.reads.get(path);
+              if (!read || read.request===request)
+                return {isError:true,output:[{type:"text",text:"Not started. This edit did not run. Use read on the failing entry and each file you intend to edit now. Submit the edit in a separate turn after those reads."}]};
+            }
+          }
           let write:ReturnType<typeof localOperation>|undefined;
           let observed:Evidence|undefined;
           const tool = nativeFiles({root,check,secrets,beforeWrite:evidence=>{

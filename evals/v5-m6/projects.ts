@@ -137,26 +137,31 @@ for (const group of ["iterative","association","environment","java","ts","docs",
         assert.deepEqual(receipts.map(r=>r.action),[7,7,0].map(code=>"local_exited_verified/"+code));
         assert.equal(receipts[2]!.recheck_of,receipts[0]!.receipt);
         console.log("PASS unrelated verification and comment do not acquire a successor");
-        // Discovery reads predate the failure. A correct edit alone must not
-        // grant a second launch, even if the model rereads after the edit.
+        // Discovery reads predate the failure. Redirect an early edit while
+        // the original version can still be inspected.
         put("fresh.cjs","process.exitCode=require('fs').readFileSync('./source.js','utf8').includes('x=3')?0:7");
         const fresh=check("node fresh.cjs");
         const early=await series("early",[[read("fresh.cjs"),read(source)],[fresh],[edit("x=2","x=3")],
-          [fresh],[read("fresh.cjs"),read(source)],[fresh]]);
+          [fresh],[read("fresh.cjs"),read(source),edit("x=2","x=3")],[fresh]]);
         assert.equal(JSON.parse(early[2]!.text).code,7);
         assert.match(JSON.parse(early[2]!.text).hint,/Read again after this failure/);
-        assert(!early[3]!.failed && get(source).includes("x=3"));
-        for (const i of [4,7]) assert.match(early[i]!.text,/Not started.*before editing/);
+        for (const i of [3,7]) {
+          assert(early[i]!.failed);
+          assert.match(early[i]!.text,/Not started.*read.*separate turn/);
+        }
+        assert(get(source).includes("x=2"));
+        for (const i of [4,8]) assert.match(early[i]!.text,/Not started.*before editing/);
         const later=host.govDb.prepare("SELECT action FROM project_receipts WHERE project_id=? AND local_kind='shell' ORDER BY rowid").all(projectId);
         assert.deepEqual(later.map(r=>r.action),[7,7,0,7].map(code=>"local_exited_verified/"+code));
-        console.log("PASS early read and late reread cannot unlock an unobserved repair");
+        console.log("PASS discovery and same-turn reads cannot authorize an early edit or a repeat");
         put("entry.cjs","process.exitCode=require('fs').readFileSync('./source.js','utf8').includes('x=4')?0:7");
         const entry=check("node entry.cjs");
         const discovered=await series("discovered",[[read("entry.cjs"),read(source)],[entry],
-          [read(source)],[edit("x=3","x=4")],[entry]]);
+          [edit("x=2","x=4")],[read(source)],[edit("x=2","x=4")],[entry]]);
         assert.equal(JSON.parse(discovered[2]!.text).code,7);
-        assert(!discovered[5]!.failed,discovered[5]!.text);
-        assert.equal(JSON.parse(discovered[5]!.text).code,0);
+        assert(discovered[3]!.failed && !discovered[5]!.failed);
+        assert(!discovered[6]!.failed,discovered[6]!.text);
+        assert.equal(JSON.parse(discovered[6]!.text).code,0);
         const pair=host.govDb.prepare("SELECT receipt,recheck_of,action FROM project_receipts WHERE project_id=? AND local_kind='shell' ORDER BY rowid").all(projectId);
         assert.deepEqual(pair.map(r=>r.action),[7,7,0,7,7,0].map(code=>"local_exited_verified/"+code));
         assert.equal(pair[5]!.recheck_of,pair[4]!.receipt);
