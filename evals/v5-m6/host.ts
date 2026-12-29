@@ -201,11 +201,11 @@ try {
       assert.equal(app.host.govDb.prepare("SELECT count(*) n FROM project_receipts WHERE action<>'local_file_verified' AND receipt GLOB 'local/*'").get()!.n,2);
     };
     if (browser) {
-      const { MinimalCdpClient } = await import("../../tests/support/cli-helpers.ts");
+      const { MinimalCdpClient,launchReliableHeadlessBrowser } = await import("../../tests/support/cli-helpers.ts");
       const { clickConsole } = await import("../../tests/support/browser-evidence.ts");
       const endpoint = "http://127.0.0.1:"+browser.debugPort+"/json";
-      async function startTab(cut:string) {
-        const target = await (await fetch(endpoint+"/new?about:blank",{method:"PUT"})).json();
+      async function startTab(cut:string,remote=endpoint) {
+        const target = await (await fetch(remote+"/new?about:blank",{method:"PUT"})).json();
         const tab = await MinimalCdpClient.connect(target.webSocketDebuggerUrl);
         await holdTest(cut);
         await tab.send("Emulation.setDeviceMetricsOverride",{width:1280,height:860,deviceScaleFactor:1,mobile:false});
@@ -308,6 +308,32 @@ try {
         await next.waitForIdle(ctx);
         noLaunch();
       }
+
+      const isolated=await launchReliableHeadlessBrowser();
+      try {
+        const equals=cookie.indexOf("=");
+        await isolated.cdp.send("Network.setCookie",{url:app.origin,name:cookie.slice(0,equals),value:cookie.slice(equals+1),httpOnly:true});
+        const loss=await startTab("process-exit","http://127.0.0.1:"+isolated.debugPort+"/json");
+        try {
+          const id={...owner,runtimeEpoch,conversationId:second};
+          const lease=await eventually(async()=>currentLocalSubmission(db,id)?.owner?.waiting && currentLocalSubmission(db,id));
+          assert(lease && host.canUseTool(second,"shell"));
+          const until=lease.until;
+          const at=Date.now();
+          assert(isolated.child.kill("SIGKILL"));
+          await eventually(async()=>!host.canUseTool(second,"shell"),15000);
+          const elapsed=Date.now()-at;
+          assert(lease.until===until && elapsed<=15000);
+          await eventually(async()=>isolated.child.exitCode!==null || isolated.child.signalCode!==null,5000);
+          assert.equal(await page.evalJs("document.querySelector('[data-chat-input]')?.value"),"analysis draft");
+          console.log("PASS browser process exit, other browser alive, observed loss ms",elapsed);
+        } finally {loss.tab.close()}
+      } finally {
+        await isolated.close();
+        await fake.releaseBarrier("process-exit");
+      }
+      await next.waitForIdle(ctx);
+      noLaunch();
 
       // A fresh explicit task on the remembered binding. Stop only after the child has actually run.
       const marker = join(root,"started");

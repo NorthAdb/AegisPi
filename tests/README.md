@@ -177,6 +177,8 @@ node tests/sandbox/download-and-execute.ts
 
 性能对照输出 `performance-comparison.json`。按 [ADR-0017](../docs/adr/0017-performance-targets.md) 测量五轮暖沙箱，每轮 ≤60 秒。Watchdog 交替测量 60 对，每个会话恰好两次物理请求。按 [ADR-0031](../docs/adr/0031-watchdog-latency.md) 独立核对增量 p50 ≤250 毫秒且 p95 ≤1000 毫秒。历史报告使用对应提交的读取工具。
 
+**v5.1 产品增量。** 先构建 Web，再按 `node tests/check.ts v5-ci` 核对实际选择。新增 task-facts、unsent-recovery、治理与浏览器 learning-note、desktop-device、浏览器 desktop 和 todo-draft。后者核时区、草稿取消、原待办与派发次数。桌面测试只移交自己创建的临时浏览器配置。另跑 `node evals/v5-m6/host.ts --browser` 验隐藏、关闭、刷新、模拟断网和渲染页冻结。系统睡眠须单列。仅增量复验 Python 用 `node evals/v5-m6/projects.ts --python-only`，含 F08 正反例，CI 仍选择全套。均为合成模型，不计 LIVE。
+
 **B01**　`node tests/governance/task-facts.ts` 检查只读与授权，`node evals/v5-m6/projects.ts --iterative-only` 仅核真实多轮修复和原任务查询。v5-ci 继续选择完整 projects。
 
 **B02**　`node tests/governance/desktop-device.ts` 验签、并发、过期及撤销，`node tests/browser/desktop.ts` 从合成启动凭据走独立 TLS、浏览器签名、手工登记、自动进入与移除。需先构建 Web。用临时浏览器替代实际桌面弹窗。Windows 管理专项只在临时目录创建快捷方式。

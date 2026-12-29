@@ -44,6 +44,15 @@ for (const [job,entry] of [["linux-governance","governance/storage-and-budget"],
   assert.equal(steps.split("run: node "+file+"\n").length,2);
   if (entry==="runtime/operations") assert(steps.includes("if: runner.os == 'Windows'\n        run: node "+file));
 }
+for (const os of ["Windows","Linux"]) {
+  const step = workflow.split("      - name: "+os+" 实际浏览器")[1]?.split("\n      - name:")[0];
+  assert(step?.includes("if: runner.os == '"+os+"'"));
+  const scripts = step!.trimEnd().split("\n").map(line=>line.trim()).filter(line=>line.endsWith("--browser"));
+  assert.deepEqual(scripts,["v5-m5/report","v5-m6/host","v5-m7/host-recovery","v5-m7/continuation"]
+    .map(name=>"node evals/"+name+".ts --browser"));
+  if (os==="Windows") assert(step!.includes("$PSNativeCommandUseErrorActionPreference = $true"));
+}
+
 function verifyDelta(commands: string[]) {
   assert.deepEqual([...commands].sort(), [...expected].sort());
 }

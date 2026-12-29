@@ -624,6 +624,15 @@ jobs:
           node tests/governance/installation.ts
           node evals/v5-m7/compact-recovery.ts
           node evals/v5-m7/host-recovery.ts
+      - name: Windows 实际浏览器
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          node evals/v5-m5/report.ts --browser
+          node evals/v5-m6/host.ts --browser
+          node evals/v5-m7/host-recovery.ts --browser
+          node evals/v5-m7/continuation.ts --browser
       - name: Linux 实际浏览器与受管计算上限
         if: runner.os == 'Linux'
         shell: bash
