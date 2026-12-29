@@ -14,6 +14,7 @@ import { directoryPin, managedRecord } from "../governance/managed-directory.ts"
 import { ProjectError, type createProjectStore } from "../governance/project-store.ts";
 import type { Identity } from "../governance/project-disclosure.ts";
 import { managedFiles } from "../capabilities/workspace/managed-files.ts";
+import { localReview } from "../capabilities/workspace/local-review.ts";
 import { validateVaultRoot } from "../capabilities/workspace/path-jail.ts";
 import type { AegisHostRuntime } from "./harness.ts";
 import { scopeAllows } from "./tool-access.ts";
@@ -38,7 +39,8 @@ export function referenceFile(host:AegisHostRuntime, id:Identity, ref:unknown) {
 }
 
 export function directoryConsole(host:AegisHostRuntime,store:ReturnType<typeof createProjectStore>,auth:Identity,
-  projectId:string,revision:number,linkId:string,session:string,request?:Record<string,unknown>,direct=false) {
+  projectId:string,revision:number,linkId:string,session:string,request?:Record<string,unknown>,direct=false,
+  consoleSecrets:readonly string[]=[]) {
   const {config,govDb:db} = host;
   const {runtimeEpoch,conversationId} = auth;
   const source = managedRecord(db,runtimeEpoch,conversationId);
@@ -50,6 +52,21 @@ export function directoryConsole(host:AegisHostRuntime,store:ReturnType<typeof c
   if (source) {
     if (source.source_id!==projectId) return denied();
     const pin = directoryPin(source);
+    const canReview=direct && auth.principalId===(config.defaultPrincipalId ?? "owner") && pin.linkId===linkId &&
+      !!pin.read && !workspacePaused(db,auth) && scopeAllows(db,auth.scopeId,pin.local?"read":"managed_read");
+    if (request?.mode==="directoryPictures" || request?.mode==="directoryGit") {
+      if (!canReview || Object.keys(request).some(k=>!["projectId","revision","mode","selected"].includes(k))) return denied();
+      const access=()=>managedAccess(db,auth,undefined,config.now?.() ?? Date.now());
+      const initial=access();
+      if (!initial) return denied();
+      try {
+        const result=localReview(initial.root,source.content_digest,
+          [...config.vault.registeredSecretMarkersForAudit(),...consoleSecrets,...(config.consoleCredentials?.values() ?? [])],
+          request.mode==="directoryPictures"?"pictures":"git",request.selected);
+        if (access()?.root!==initial.root || managedRecord(db,runtimeEpoch,conversationId)?.record_id!==source.record_id) return denied();
+        return result;
+      } catch {return denied()}
+    }
     if (pin.local && request?.mode==="directoryReview") {
       const root=db.prepare("SELECT root FROM directory_bindings WHERE binding_id=? AND generation=? AND detached_at IS NULL")
         .get(pin.binding.id,pin.binding.generation)?.root;
@@ -106,12 +123,12 @@ export function directoryConsole(host:AegisHostRuntime,store:ReturnType<typeof c
       const delegate=selectChoice(db,{...use,operation:"delegate",account:localAccount()},{grantId:local.delegate,version});
       const result=local.result && slot?.outboundAuthorized ? selectChoice(db,{...use,operation:"result",target:slot},
         {grantId:local.result,version}) : undefined;
-      return {bound:true,local:true,files:!!pin.read,remember:local.remember,results:!!result?.disclosureId,
+      return {bound:true,canReview,local:true,files:!!pin.read,remember:local.remember,results:!!result?.disclosureId,
         delegateUntil:delegate?.expiresAt,resultUntil:result?.expiresAt,
         review:localAvailable ? pendingReview(db,auth,projectId) : undefined,
         active:localAvailable && host.canUseTool(conversationId,"read"),future:true,write:false};
     }
-    return {bound:true,active:host.canUseTool(conversationId,"managed_read"),write:host.canUseTool(conversationId,"managed_create"),
+    return {bound:true,canReview,active:host.canUseTool(conversationId,"managed_read"),write:host.canUseTool(conversationId,"managed_create"),
       future:pin.future};
   }
   if (!slot?.outboundAuthorized ||

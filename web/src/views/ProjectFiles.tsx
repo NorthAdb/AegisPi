@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { FileReview } from "../components/FileReview";
+import { LocalReview } from "../components/LocalReview";
 import { projectPost } from "../client/projects";
 
 export type FileRef = {path:string;version:string};
@@ -11,7 +12,7 @@ export function OperationLabel({row}:{row:Operation}) {
     {row.changes && " · 项目有变动或检查不完整"}
     {row.recheckOf && " · 复验 "+row.recheckOf}</>;
 }
-export type Directory = {bound:true;local?:boolean;files?:boolean;remember?:boolean;results?:boolean;delegateUntil?:number;resultUntil?:number;review?:Operation & {operation:string;confirmation:string;status:string;code?:number;at:number};active:boolean;write:boolean;future:boolean} |
+export type Directory = {bound:true;canReview?:boolean;local?:boolean;files?:boolean;remember?:boolean;results?:boolean;delegateUntil?:number;resultUntil?:number;review?:Operation & {operation:string;confirmation:string;status:string;code?:number;at:number};active:boolean;write:boolean;future:boolean} |
   {bound:false;localAvailable?:boolean;target:{provider:string;modelId:string;baseUrl:string}};
 type Page = {hits:(FileRef & {artifact:boolean})[];nextOffset:number|null;skipped:number};
 type Preview = {machine?:string;user?:string;interpreter?:string;root:string;fingerprint:string;target:{provider:string;modelId:string;baseUrl:string}};
@@ -95,6 +96,7 @@ export function ProjectFiles({directory,identity,disabled,refresh,reference}:{
   return <details className="my-2" data-managed-files>
     <summary className="cursor-pointer">{local ? "可信本机 · 项目任务" : <>受管目录 · {directory.bound ? (directory.active ? directory.write ? "可读和另存" : "只读" : "不可用") : "未授权"}</>}</summary>
     <fieldset disabled={(!local && disabled)||busy} className="min-w-0 space-y-2 py-2 [overflow-wrap:anywhere]">
+      {directory.bound && directory.canReview && <LocalReview key={JSON.stringify(identity)} identity={identity}/>}
       {directory.bound && <button data-withdraw-directory type="button" className="underline text-critical" onClick={()=>{
         if (window.confirm("撤销本次目录绑定的全部许可？已执行的操作仍须核对，项目背景另行管理。")) void choose("directoryStopAll");
       }}>撤销本次目录的全部许可</button>}

@@ -99,6 +99,11 @@ function readRegularFile(root: string, relPath: string, maxBytes: number, prefix
   }
 }
 
+export function readReviewBytes(root:string, path:string, limit:number) {
+  if (!Number.isSafeInteger(limit) || limit<1 || limit>1024*1024) throw new WorkspaceReadError("workspace_read_limit");
+  return readRegularFile(validateWorkspaceReadRoot(root),path,limit);
+}
+
 export function readOperatorWorkspaceFile(root: string, relPath: string, purpose: "preview" | "download") {
   try {
     return readRegularFile(validateWorkspaceReadRoot(root), relPath,

@@ -110,8 +110,11 @@ export function projectConsole(host: AegisHostRuntime, principalId: string, curr
     }
     if (directoryAction && request?.root) guard(request.root);
     const directory = directoryConsole(host,store,{...owner,conversationId,runtimeEpoch},project.projectId,
-      project.revision,source.linkId,session,directoryAction ? request : undefined,direct);
-    if (directoryAction) return {directory};
+      project.revision,source.linkId,session,directoryAction ? request : undefined,direct,consoleSecrets);
+    if (directoryAction) {
+      if (!current() || signal?.aborted) throw new ProjectError(403,"project_forbidden");
+      return {directory};
+    }
     const continuation = projectContinuation(host,store,project,owner,conversationId,source.linkId,session,guard,selection);
     if (selection !== undefined) return {context:null};
     return {context:{projectId:project.projectId,revision:project.revision,linkId:source.linkId,continuation,directory,

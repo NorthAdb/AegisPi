@@ -29,6 +29,7 @@ const expected = readdirSync("evals").filter(name => /^v5-m[1-7]$/.test(name))
   .filter(file => !helpers.has(file));
 expected.push("evals/v5-m6/host.ts --long","tests/runtime/work-baseline.ts","tests/browser/launch-boundary.ts");
 expected.push("tests/browser/todo-draft.ts");
+expected.push("tests/browser/local-review.ts");
 expected.push("tests/governance/task-facts.ts","tests/runtime/unsent-recovery.ts","tests/governance/learning-note.ts","tests/browser/learning-note.ts","tests/governance/desktop-device.ts","tests/browser/desktop.ts");
 expected.push("tests/runtime/pinned-cancellation.ts", "tests/runtime/stream-recovery.ts", "tests/runtime/mcp.ts",
   "tests/runtime/code-mode.ts", "tests/security/tool-image-validation.ts", "tests/governance/late-usage.ts",
