@@ -1,5 +1,7 @@
 # 按功能运行测试
 
+**v5.1 增量。** [批次与实际结果](../docs/planning/V5.1-RESULTS.md)按候选分列。双端 v5-ci 增加 `node tests/runtime/work-baseline.ts`（Python、Git、背景边界）和 `node tests/browser/launch-boundary.ts`（独立浏览器、合成 Cookie、隐藏与关闭）。只证明环境和协议前提，不能替代产品的认证、撤权与停止验收。
+
 **v5 接续。** [批 3、4](../docs/planning/V5-IMPLEMENTATION.md#m754)后只验证[当前安装格式和同构建恢复](../docs/planning/V5-INSTALLATION.md)。历史验收按原提交查阅。
 
 **M8 验收安排。** [同候选工程清单](../docs/planning/V5-M8-ACCEPTANCE.md#engineering)列出完整回归、专项差集、四项浏览器参数及故障复验次数。[Actions 核查](../docs/planning/V5-M8-ACCEPTANCE.md#ci)分列原生 Linux 和 Windows。核实内部 NOT_RUN、实际 checkout 与子项退出码。M0 明示命令的历史对照和 M6 无预填的自主题分开判。常规测试仅使用合成替身。[真实取样](../docs/planning/V5-M8-RESULTS.md#live)与合成结果分列。[接续验收](../docs/planning/V5-M8-ACCEPTANCE.md#week)在发行前核短时真实冷开、纠正、项目隔离与受控时钟。自然跨周留待发布后由用户另验。
