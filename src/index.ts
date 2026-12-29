@@ -1295,6 +1295,7 @@ const web = await startWebServer({
   bindHost,
   port: listenPort,
   webDistDir,
+  managedDesktop: Boolean(managementId || unixSocketPath),
   ...(mobileHttpsOrigin ? { mobileHttps: { enabled: true, publicOrigin: mobileHttpsOrigin } } : {}),
   consoleToken,
   consoleTokens,

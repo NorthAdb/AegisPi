@@ -1,3 +1,4 @@
+import { ReadinessPanel } from "../components/ReadinessPanel";
 import { probeConnector } from "../client/connector-probe";
 import { SelectField } from "../components/SelectField";
 import { ChatMarkdown } from "../components/ChatMarkdown";
@@ -412,6 +413,7 @@ export function SettingsPanel({ onWorkspaceSaved, onBudgetRefresh, onClose, dayL
       {(!phone || sectionIndex) && sectionPicker}
       {(!phone || !sectionIndex) && (
         <div className="settings-content custom-scroll">
+          <ReadinessPanel />
             <div className="settings-feedback">
             {dirty && <p role="status" className="text-xs text-caution">尚未保存 · {dirty}。请在对应分区保存。</p>}
             {pending && <div data-settings-restart className="mb-4 flex items-center justify-between gap-3 rounded-lg bg-caution-surface px-3 py-2 text-xs text-caution">

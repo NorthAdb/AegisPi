@@ -12,7 +12,7 @@ v5 使用全新数据目录。下方 v4 手册仅供历史查阅。维护 v4 时
 
 [产品方案](planning/V5.1-PROPOSAL.md) · [实施任务书](planning/V5.1-IMPLEMENTATION.md) · [技术设计与一致性复核](planning/V5.1-REVIEW.md) · [验收矩阵](planning/V5.1-ACCEPTANCE.md)
 
-已在独立分支启动开发。见[实施记录](planning/V5.1-RESULTS.md)和[任务事实与边界](adr/0037-v51-evidence.md)。正式安装与使用仍以 v5.0.0 为准。
+已在独立分支启动开发。见[实施记录](planning/V5.1-RESULTS.md)和[任务事实与边界](adr/0037-v51-evidence.md)、[桌面认证和前台存活](adr/0038-local-desktop.md)。正式安装与使用仍以 v5.0.0 为准。
 
 ## v4 维护资料
 

@@ -89,7 +89,7 @@ export async function openCognitiveFixture(dataDir: string, vaultRoot: string, b
   cognitive.kick();
   const web = await startWebServer({ host, cognitive, operatorSettings, port: 0, consoleToken: tokens.owner,
     consoleTokens: { observer: tokens.observer } });
-  return { host, cognitive, closeWeb: web.close, origin: web.baseUrl, server: web.server,
+  return { host, cognitive, operatorSettings, closeWeb: web.close, origin: web.baseUrl, server: web.server,
     async tick(now: number) { time = now; await cognitive.pollRadar(); },
     async close(disconnectBrowser = false) {
       await cognitive.stop();

@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
-    [ValidateSet('start', 'status', 'stop', 'open', 'copy-token', 'backup', 'install-autostart', 'autostart-status', 'uninstall-autostart')]
+    [ValidateSet('start', 'status', 'stop', 'open', 'desktop', 'copy-token', 'backup', 'install-autostart', 'autostart-status', 'uninstall-autostart')]
     [string] $Action,
     [string] $NodeExe = $env:AEGISPI_NODE_EXE,
     [string] $DataDir = (Join-Path $env:LOCALAPPDATA 'AegisPi'),
@@ -18,7 +18,7 @@ $ErrorActionPreference = 'Stop'
 $directory = [IO.Path]::GetFullPath($DataDir)
 $repo = Split-Path -Parent $PSScriptRoot
 $recordFile = Join-Path $directory 'managed-host.json'
-if ($Action -in @('start', 'open', 'backup', 'install-autostart')) {
+if ($Action -in @('start', 'open', 'desktop', 'backup', 'install-autostart')) {
     $NodeExe = & (Join-Path $PSScriptRoot 'resolve-node.ps1') $NodeExe
 }
 
@@ -91,7 +91,11 @@ if ($Action -in @('install-autostart', 'autostart-status', 'uninstall-autostart'
     return
 }
 
-if ($Action -in @('start', 'open')) {
+if ($Action -eq 'desktop') {
+    if (-not $PSBoundParameters.ContainsKey('DataDir') -or -not [IO.Directory]::Exists($directory)) { throw 'Explicit initialized directory required.' }
+    $installation = & $NodeExe (Join-Path $repo 'src/index.ts') --data-dir $directory --check-installation
+    if ($LASTEXITCODE -ne 0 -or $installation -ne 'current') { throw 'Desktop requires a matching installation.' }
+} elseif ($Action -in @('start', 'open')) {
     & $NodeExe (Join-Path $PSScriptRoot '../src/index.ts') --data-dir $directory --initialize-only | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Cannot initialize or verify the installation.' }
 } elseif ([IO.Directory]::Exists($directory)) {
@@ -258,7 +262,7 @@ try {
         }
     }
 
-    if ($Action -in @('start', 'open')) {
+    if ($Action -in @('start', 'open', 'desktop')) {
         if ($process) {
             if ($Action -eq 'start') { throw "AegisPi is already managed (PID $($process.Id))." }
             if ($PSBoundParameters.ContainsKey('Port') -and $Port -ne $record.Port) { throw 'Managed port differs from requested port.' }
@@ -268,7 +272,17 @@ try {
             $record = $started.Record
             $health = $started.Health
         }
-        if ($Action -eq 'open' -or $OpenBrowser) {
+        if ($Action -eq 'desktop') {
+            if ($health -ne 'READY') { throw 'Console not ready.' }
+            if ($PSVersionTable.PSEdition -eq 'Desktop') { Add-Type -AssemblyName System.Security }
+            $encrypted = [IO.File]::ReadAllBytes((Join-Path $directory 'console-token.dpapi'))
+            $secret = [Security.Cryptography.ProtectedData]::Unprotect($encrypted, $null, 'CurrentUser')
+            try {
+                if ($secret.Length -ne 32) { throw 'Invalid protected console token.' }
+                [BitConverter]::ToString($secret).Replace('-', '').ToLowerInvariant() | & $NodeExe (Join-Path $PSScriptRoot 'open-desktop.ts') $directory $record.Port
+                if ($LASTEXITCODE -ne 0) { throw 'Desktop launch failed. Use manual login.' }
+            } finally { [Array]::Clear($secret, 0, $secret.Length) }
+        } elseif ($Action -eq 'open' -or $OpenBrowser) {
             if ($health -ne 'READY') { throw 'Console not ready. Check managed status before opening.' }
             $url = "http://127.0.0.1:$($record.Port)/"
             if ([Environment]::UserInteractive) {

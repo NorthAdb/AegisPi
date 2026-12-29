@@ -44,6 +44,12 @@ const manage = (key: string, action: string, expected = 0) => run(key, powershel
   "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", path.resolve("scripts/manage-local.ps1"),
   "-Action", action, "-NodeExe", process.execPath, "-DataDir", dataDir, "-Port", String(port), "-TimeoutSec", "30",
 ], expected);
+const shortcut=["scripts/create-desktop.ts",dataDir,root,String(port)];
+run("shortcut",process.execPath,shortcut);
+assert(existsSync(path.join(root,"AegisPi.lnk")));
+run("no-overwrite",process.execPath,shortcut,1);
+run("no-initialize",process.execPath,[shortcut[0]!,invalidRoot,root],1);
+assert(!existsSync(invalidRoot));
 const pidRecord = () => JSON.parse(readFileSync(path.join(dataDir, "managed-host.json"), "utf8")) as { Pid: number; Id: string };
 const wals = () => ["aegis-gov", "pi-durable"].map((file) =>
   statSync(path.join(dataDir, file + ".sqlite-wal"), { throwIfNoEntry: false })?.size ?? 0);

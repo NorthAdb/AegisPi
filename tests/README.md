@@ -177,6 +177,6 @@ node tests/sandbox/download-and-execute.ts
 
 性能对照输出 `performance-comparison.json`。按 [ADR-0017](../docs/adr/0017-performance-targets.md) 测量五轮暖沙箱，每轮 ≤60 秒。Watchdog 交替测量 60 对，每个会话恰好两次物理请求。按 [ADR-0031](../docs/adr/0031-watchdog-latency.md) 独立核对增量 p50 ≤250 毫秒且 p95 ≤1000 毫秒。历史报告使用对应提交的读取工具。
 
-**B01**　
-ode tests/governance/task-facts.ts 检查只读与授权，
-ode evals/v5-m6/projects.ts --iterative-only 仅核真实多轮修复和原任务查询。v5-ci 继续选择完整 projects。
+**B01**　`node tests/governance/task-facts.ts` 检查只读与授权，`node evals/v5-m6/projects.ts --iterative-only` 仅核真实多轮修复和原任务查询。v5-ci 继续选择完整 projects。
+
+**B02**　`node tests/governance/desktop-device.ts` 验签、并发、过期及撤销，`node tests/browser/desktop.ts` 从合成启动凭据走独立 TLS、浏览器签名、手工登记、自动进入与移除。需先构建 Web。用临时浏览器替代实际桌面弹窗。Windows 管理专项只在临时目录创建快捷方式。

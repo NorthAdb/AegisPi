@@ -84,7 +84,7 @@ export function AccountConnectionForm({ kind, saved, busy, onSave }: {
         {kind === "model" && <>
           {catalogFailed && <p role="alert" className="text-xs text-critical">无法读取模型目录。</p>}
           <label className={label}>搜索供应商或模型
-            <input type="search" className={field} value={query} onChange={(event) => setQuery(event.target.value)} />
+            <input type="search" placeholder="选填，可直接在下方选择" className={field} value={query} onChange={(event) => setQuery(event.target.value)} />
           </label>
           <label className={label}>供应商
             <SelectField name="provider" className={field} value={provider} disabled={!providers.length} onChange={(event) => {

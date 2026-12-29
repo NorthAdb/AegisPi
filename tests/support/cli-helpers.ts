@@ -244,7 +244,7 @@ export async function waitForDevToolsTargets(
  * - Retries across headless modes ("--headless=new", "--headless") if Edge exits early.
  * - Gracefully closes via CDP Browser.close, then taskkill /T /F, then retryable rmSync to avoid Windows EBUSY!
  */
-export async function launchReliableHeadlessBrowser(): Promise<HeadlessBrowserHandle> {
+export async function launchReliableHeadlessBrowser(desktopPin?:string): Promise<HeadlessBrowserHandle> {
   const exe = findHeadlessBrowser();
   const modes = ["--headless=new", "--headless"];
   let lastErr: Error | null = null;
@@ -257,6 +257,7 @@ export async function launchReliableHeadlessBrowser(): Promise<HeadlessBrowserHa
       [
         headlessFlag,
         "--disable-gpu",
+        ...(desktopPin ? ["--ignore-certificate-errors-spki-list="+desktopPin,"--no-proxy-server"] : []),
         ...(process.platform === "linux" ? ["--no-sandbox", "--disable-dev-shm-usage"] : []),
         "--no-first-run",
         "--no-default-browser-check",

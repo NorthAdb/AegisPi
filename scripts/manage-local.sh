@@ -14,9 +14,12 @@ read_setting() {
 }
 
 action=${1:-status}
-case "$action" in start|open|stop|status|restart) ;; *) echo "Usage: $0 {start|open|stop|status|restart}" >&2; exit 2 ;; esac
+case "$action" in start|open|desktop|stop|status|restart) ;; *) echo "Usage: $0 {start|open|desktop|stop|status|restart}" >&2; exit 2 ;; esac
 
 data_dir=$(read_setting AEGISPI_DATA_DIR)
+if [[ $action == desktop && ( -z "$data_dir" || ! -d "$data_dir" ) ]]; then
+  echo "Explicit initialized directory required." >&2; exit 1
+fi
 data_dir=${data_dir:-data}
 [[ ! -L "$data_dir" ]] || { echo "Refusing linked data directory." >&2; exit 1; }
 if [[ $action == status || $action == stop ]]; then
@@ -33,7 +36,11 @@ case "$action" in
   start|open|restart) preflight=--initialize-only ;;
   *) preflight=--check-installation ;;
 esac
-"$node_exe" src/index.ts --data-dir "$data_dir" "$preflight" >/dev/null
+if [[ $action == desktop ]]; then
+  [[ $("$node_exe" src/index.ts --data-dir "$data_dir" --check-installation) == current ]] || exit 1
+else
+  "$node_exe" src/index.ts --data-dir "$data_dir" "$preflight" >/dev/null
+fi
 run_dir="${XDG_RUNTIME_DIR:-/tmp}/aegis-pi-$(id -u)"
 if [[ $action == status && ! -d "$run_dir" ]]; then echo "AegisPi is not reachable."; exit 1; fi
 mkdir -m 700 -- "$run_dir" 2>/dev/null || true
@@ -45,7 +52,7 @@ instance=$(printf '%s' "$data_dir" | sha256sum | cut -c1-16)
 state_file="$run_dir/$instance.current"
 token_file="$run_dir/$instance.token"
 exec 9>"$run_dir/$instance.lock"
-if [[ $action == open ]]; then
+if [[ $action == open || $action == desktop ]]; then
   flock -xn 9 || { echo "Management busy. Check status and retry." >&2; exit 1; }
   port=$(read_setting AEGISPI_PORT)
   port=${port:-4310}
@@ -57,7 +64,7 @@ fi
 
 AEGISPI_CONSOLE_TOKEN=$(read_setting AEGISPI_CONSOLE_TOKEN)
 if [[ -z "$AEGISPI_CONSOLE_TOKEN" ]]; then
-  if [[ ! -e "$token_file" && ( "$action" == start || "$action" == open || "$action" == restart ) ]]; then
+  if [[ ! -e "$token_file" && ( "$action" == start || "$action" == open || "$action" == desktop || "$action" == restart ) ]]; then
     (set -C; "$node_exe" -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))' > "$token_file")
   fi
   if [[ -f "$token_file" && ! -L "$token_file" && $(stat -c '%u:%a' -- "$token_file") == "$(id -u):600" ]]; then
@@ -152,6 +159,10 @@ stop() {
 }
 
 case "$action" in
+  desktop)
+    start
+    request open || { echo "Desktop target mismatch." >&2; exit 1; }
+    printf '%s' "$AEGISPI_CONSOLE_TOKEN" | "$node_exe" scripts/open-desktop.ts "$data_dir" "$port" ;;
   open)
     start
     request open || { echo "Console target not ready. Check directory, port and status." >&2; exit 1; }
