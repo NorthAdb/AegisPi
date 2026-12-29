@@ -1401,8 +1401,9 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
         return false;
       }
     };
-    const hasVaultSources = config.govDb.prepare(
-      "SELECT 1 FROM conversation_sources WHERE runtime_epoch=? AND conversation_id=? AND source_type='vault_read'"
+    // Directory-backed streams also revalidate file and grant evidence at publication.
+    const checkAtPublication = config.govDb.prepare(
+      "SELECT 1 FROM conversation_sources WHERE runtime_epoch=? AND conversation_id=? AND source_type IN ('vault_read','managed_directory')"
     ).get(runtimeEpoch, owner.conversationId);
     const beforeSend = () => {
       if (!authorized()) throw new Error("disclosure_denied");
@@ -1499,7 +1500,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
     installStreamPipeline(underlyingStream, [
       ...config.vault.registeredSlotMarkersForAudit(), ...(config.additionalSecretMarkers?.() ?? []),
     ], {
-      mayPublish: hasVaultSources ? authorized : undefined,
+      mayPublish: checkAtPublication ? authorized : undefined,
       onEvent(event) {
         if ((event.type === "text_delta" || event.type === "thinking_delta" || event.type === "toolcall_delta") && event.delta) idle.progress();
         if (event.type === "error" && event.error) {
@@ -1533,7 +1534,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
           const nowPerf = performance.now();
           if (owner.purpose !== "compaction" && config.onStreamTextDelta && (isFirst || nowPerf - lastEmitAt >= 40)) {
             lastEmitAt = nowPerf;
-            if (!hasVaultSources && !authorized()) return;
+            if (!checkAtPublication && !authorized()) return;
             config.onStreamTextDelta({
               conversationId: owner.conversationId,
               ownerTaskId: owner.ownerTaskId,

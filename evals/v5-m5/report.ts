@@ -110,6 +110,25 @@ try {
       assert.equal(read.lines.join("\n"),expected);
       assert.equal(readFileSync(path.join(dir,"result.csv"),"utf8"),expected);
       assert.equal(readdirSync(dir).length,5);
+      if (refund) {
+        // Revalidate a real parent and five file sources under a burst of small deltas.
+        // Count published previews rather than relying on a runner-specific time limit.
+        const chunks = Array.from({length:256},(_,i)=>String(i%10));
+        let previews = 0;
+        const off = host.onConversationChange(change => {
+          if (change.conversationId===conversationId && change.detail?.streaming===true) previews++;
+        });
+        try {
+          await fake.queue({scripts:[{kind:"text",modelId:router,chunks}]});
+          await post("conversations/"+conversationId+"/chat",{runtimeEpoch:host.runtimeEpoch,chatKey:"burst",content:"复述序号"});
+          await conv.waitForIdle(ctx);
+          const answer = (await conv.context(ctx)).messages.at(-1);
+          assert.ok(answer?.role==="assistant");
+          assert.equal(answer.content.flatMap(b=>b.type==="text"?[b.text]:[]).join(""),chunks.join(""));
+          console.log("directory stream",chunks.length,"chunks",previews,"previews");
+          assert.ok(previews>0 && previews<chunks.length/4);
+        } finally { off(); }
+      }
       if (!refund && process.argv.includes("--browser")) {
         const {launchReliableHeadlessBrowser} = await import("../../tests/support/cli-helpers.ts");
         const {clickConsole} = await import("../../tests/support/browser-evidence.ts");
