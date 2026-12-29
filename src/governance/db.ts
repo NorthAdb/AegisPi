@@ -12,6 +12,9 @@ export interface GovDbPragmas {
   sqliteVersion: string;
 }
 
+// Inspection of a live WAL and the first journal_mode pragma can both
+// contend with another process before connection setup has finished.
+const busyTimeoutMs = 5000;
 const schema = readFileSync(new URL("./schema.sql", import.meta.url), "utf8").replaceAll("\r\n", "\n");
 const schemaDigest = "1e4a934f0dc5f16c0185c4c398c6c0fa15b09ea5e3b1e8d1de8354e23ea10fd6";
 
@@ -43,7 +46,7 @@ export function checkSchema(file: string) {
     if (readSync(fd, header, 0, 100, 0) !== 100 || header.readUInt32BE(60) !== 5000 ||
         header.readUInt32BE(68) !== 0x41475035) throw new Error("Unsupported governance schema. Use a new directory.");
   } finally { closeSync(fd); }
-  const db = new DatabaseSync(inspectionPath(file), { readOnly: true });
+  const db = new DatabaseSync(inspectionPath(file), { readOnly: true, timeout: busyTimeoutMs });
   try { verifySchema(db); } finally { db.close(); }
 }
 
@@ -59,36 +62,10 @@ export function openGovernanceDb(dbPath: string): { db: DatabaseSync; pragmas: G
     }
     closeSync(openSync(dbPath, "wx", 0o600));
   }
-  const db = new DatabaseSync(dbPath);
+  const db = new DatabaseSync(dbPath, { timeout: busyTimeoutMs });
   const isMemory = dbPath === ":memory:";
-
-  if (!isMemory) {
-    db.exec("PRAGMA journal_mode = WAL;");
-  }
-  db.exec("PRAGMA synchronous = FULL;");
-  db.exec("PRAGMA foreign_keys = ON;");
-  db.exec("PRAGMA busy_timeout = 5000;");
-
-  const journalRow = db.prepare("PRAGMA journal_mode;").get() as { journal_mode: string };
-  const syncRow = db.prepare("PRAGMA synchronous;").get() as { synchronous: number };
-  const fkRow = db.prepare("PRAGMA foreign_keys;").get() as { foreign_keys: number };
-  const busyRow = db.prepare("PRAGMA busy_timeout;").get() as { timeout: number };
-  const verRow = db.prepare("SELECT sqlite_version() AS v;").get() as { v: string };
-
-  if (!isMemory && journalRow.journal_mode.toLowerCase() !== "wal") {
-    db.close();
-    throw new Error(`Governance DB failed WAL check: got ${journalRow.journal_mode}`);
-  }
-  if (syncRow.synchronous !== 2) {
-    db.close();
-    throw new Error(`Governance DB failed synchronous=FULL check: got ${syncRow.synchronous}`);
-  }
-  if (fkRow.foreign_keys !== 1) {
-    db.close();
-    throw new Error(`Governance DB failed foreign_keys=ON check: got ${fkRow.foreign_keys}`);
-  }
-
   try {
+    const pragmas = configureGovernanceDb(db, isMemory);
     if (fresh) {
       withImmediateTx(db, () => {
         db.exec(schema);
@@ -98,20 +75,42 @@ export function openGovernanceDb(dbPath: string): { db: DatabaseSync; pragmas: G
         throw new Error("Could not checkpoint initial governance schema.");
       }
     } else verifySchema(db);
+    return { db, pragmas };
   } catch (error) {
     db.close();
     throw error;
   }
+}
+
+function configureGovernanceDb(db: DatabaseSync, isMemory: boolean): GovDbPragmas {
+  if (!isMemory) {
+    db.exec("PRAGMA journal_mode = WAL;");
+  }
+  db.exec("PRAGMA synchronous = FULL;");
+  db.exec("PRAGMA foreign_keys = ON;");
+
+  const journalRow = db.prepare("PRAGMA journal_mode;").get() as { journal_mode: string };
+  const syncRow = db.prepare("PRAGMA synchronous;").get() as { synchronous: number };
+  const fkRow = db.prepare("PRAGMA foreign_keys;").get() as { foreign_keys: number };
+  const busyRow = db.prepare("PRAGMA busy_timeout;").get() as { timeout: number };
+  const verRow = db.prepare("SELECT sqlite_version() AS v;").get() as { v: string };
+
+  if (!isMemory && journalRow.journal_mode.toLowerCase() !== "wal") {
+    throw new Error(`Governance DB failed WAL check: got ${journalRow.journal_mode}`);
+  }
+  if (syncRow.synchronous !== 2) {
+    throw new Error(`Governance DB failed synchronous=FULL check: got ${syncRow.synchronous}`);
+  }
+  if (fkRow.foreign_keys !== 1) {
+    throw new Error(`Governance DB failed foreign_keys=ON check: got ${fkRow.foreign_keys}`);
+  }
 
   return {
-    db,
-    pragmas: {
-      journalMode: journalRow.journal_mode,
-      synchronous: syncRow.synchronous,
-      foreignKeys: fkRow.foreign_keys,
-      busyTimeout: busyRow.timeout,
-      sqliteVersion: verRow.v,
-    },
+    journalMode: journalRow.journal_mode,
+    synchronous: syncRow.synchronous,
+    foreignKeys: fkRow.foreign_keys,
+    busyTimeout: busyRow.timeout,
+    sqliteVersion: verRow.v,
   };
 }
 

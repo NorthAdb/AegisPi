@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { once } from "node:events";
+import { mkdtempSync, writeSync } from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -12,7 +14,10 @@ import { rmDirWithRetry } from "../support/cli-helpers.ts";
 const actor = { principalId: "p", scopeId: "s" };
 const intent = { action: "edit", receipt: "same", projectId: "a", expectedRevision: 1, name: "Edited", goal: "" } as const;
 if (process.argv[2] === "--open" || process.argv[2] === "--save") {
-  const db = openGovernanceDb(process.argv[3]!).db;
+  if (process.argv[4] === "--signal") writeSync(1, "1");
+  const { db, pragmas } = openGovernanceDb(process.argv[3]!);
+  assert.equal(pragmas.busyTimeout, 5000);
+  assert.equal(pragmas.journalMode, "wal");
   assert.equal(schema(db), 5000);
   if (process.argv[2] === "--save") assert.equal(createProjectStore(db, () => true).save(actor,intent).revision,2);
   db.close();
@@ -42,6 +47,26 @@ try {
     .map(table => db.prepare("SELECT * FROM " + table + " ORDER BY rowid").all());
   const original = rows(prior);
   prior.close();
+  // Hold a real SQLite lock past the child's startup. With a checkpointed
+  // file the first lock is taken at journal_mode; live WAL also locks inspection.
+  for (const liveWal of [false, true]) {
+    const holder = new DatabaseSync(upcoming);
+    let closed;
+    try {
+      holder.exec("PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE");
+      if (liveWal) holder.exec("PRAGMA user_version=5000; COMMIT; BEGIN EXCLUSIVE");
+      const worker = spawn(process.execPath, [process.argv[1]!, "--open", upcoming, "--signal"],
+        {windowsHide:true, stdio:["ignore","pipe","inherit"]});
+      closed = once(worker, "close");
+      const ready = await Promise.race([once(worker.stdout, "data"), closed]);
+      assert.ok(Buffer.isBuffer(ready[0]));
+      await delay(250);
+    } finally {
+      holder.close();
+    }
+    assert.deepEqual(await closed, [0, null]);
+  }
+  console.log("PASS concurrent open waits for checkpointed and live WAL locks");
   const race = (mode: string) => Promise.all([1,2].map(() => new Promise<void>((resolve,reject) => {
     const worker = spawn(process.execPath, [process.argv[1]!, mode, upcoming], {windowsHide:true,stdio:"inherit"});
     worker.once("error",reject).once("close",code => code === 0 ? resolve() : reject(Error("open " + code)));
