@@ -1,4 +1,5 @@
 import {
+  cancelTodoDraft,
   confirmRoutineDraft,
   createOrUpdateRoutineDraft,
   createRoutineWithGovernance,
@@ -434,6 +435,18 @@ export function registerWorkflows(app: WebApp, services: Pick<RouteServices,
       });
     }
     return c.json({ ok: true, draft: res.draft });
+  });
+
+  app.post("/api/routine-drafts/:id/cancel-todo", async (c) => {
+    const session = c.get("authSession");
+    const body = await c.req.json().catch(() => null);
+    if (!Number.isSafeInteger(body?.expectedVersion) || typeof body.expectedPreviewHash !== "string")
+      return c.json({ ok:false, code:"invalid_version" },400);
+    const ok = cancelTodoDraft(config.host.govDb, {
+      principalId:session.principalId, runtimeEpoch:config.host.runtimeEpoch, now:nowFn(),
+      draftId:c.req.param("id"), expectedVersion:body.expectedVersion, expectedPreviewHash:body.expectedPreviewHash,
+    });
+    return ok ? c.json({ok:true}) : c.json({ok:false,code:"draft_unavailable"},409);
   });
 
   app.post("/api/routine-drafts/:id/confirm", async (c) => {

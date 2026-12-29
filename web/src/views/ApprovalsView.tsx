@@ -93,6 +93,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
   const [history, setHistory] = useState(false);
   const [actingOnReminder, setActingOnReminder] = useState<string | null>(null);
   const [routineDraft, setRoutineDraft] = useState<RoutineDraftView | null>(null);
+  const [drafting, setDrafting] = useState(false);
 
   // Cognitive inbox state
   const [cogChecked, setCogChecked] = useState(false);
@@ -435,7 +436,8 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
           onUpdated={async () => {
             const res = await api.listRoutineDrafts(routineDraft.conversationId);
             const updated = res.data.drafts?.find((item) => item.draftId === routineDraft.draftId);
-            if (res.data.ok) setRoutineDraft(updated ?? null);
+            if (res.data.ok) setRoutineDraft(current => current?.draftId === routineDraft.draftId &&
+              current.version === routineDraft.version ? updated ?? null : current);
           }} />
       )}
       <div className="bg-canvas border border-line rounded-xl divide-y divide-line">
@@ -449,7 +451,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                 <div className={`font-medium ${t.status === "DONE" ? "line-through text-muted" : "text-ink"}`}>{t.title}</div>
                 <div className="text-xs text-muted flex flex-wrap gap-2">
                   <WatchHint todo={t} />
-                  {t.dueAt && <span>到期：{new Date(t.dueAt).toLocaleDateString()}</span>}
+                  {t.dueAt !== null && <span>到期：{new Date(t.dueAt).toLocaleDateString()}</span>}
                   {t.remindAt !== null && <span>提醒：{new Date(t.remindAt).toLocaleString()}</span>}
                   {t.sourceLabel && <span>来源：{t.sourceLabel}</span>}
                 </div>
@@ -459,13 +461,31 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                 <Button hierarchy="tertiary" type="button" className="text-accent" onClick={() => void onCreateConversation(t.title)}>
                   在聊天中处理
                 </Button>
-                <Button hierarchy="tertiary" type="button" className="text-accent" onClick={async () => {
-                  const res = await api.upsertRoutineDraft({
-                    conversationId: "workspace", scopeId: t.scopeId, sourceKind: "todo", sourceTodoId: t.todoId,
-                    name: t.title, text: t.title, prompt: t.notes || t.title,
-                  });
-                  if (res.data.ok && res.data.draft) setRoutineDraft(res.data.draft);
-                  else onToast(res.data.error ?? "无法起草例程");
+                <Button hierarchy="tertiary" type="button" className="text-accent" data-action="draft-todo"
+                  disabled={drafting || routineDraft?.state==="DRAFT"} onClick={async () => {
+                  setDrafting(true);
+                  try {
+                    const current = await api.listRoutineDrafts("workspace");
+                    if (!current.data.ok || !current.data.drafts) {
+                      onToast("无法核对已有草稿，未创建例程。");
+                      return;
+                    }
+                    const saved = current.data.drafts.find(d => d.state==="DRAFT" && d.sourceKind==="todo" &&
+                      d.sourceTodoId===t.todoId && d.scopeId===t.scopeId);
+                    if (saved) {
+                      setRoutineDraft(saved);
+                      onToast("已打开此前的草稿。请核对待办修改、计划和内容。");
+                      return;
+                    }
+                    const res = await api.upsertRoutineDraft({
+                      conversationId: "workspace", scopeId: t.scopeId, sourceKind: "todo", sourceTodoId: t.todoId,
+                      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+                      name: t.title, text: t.title, prompt: t.notes || t.title,
+                    });
+                    if (res.data.ok && res.data.draft) setRoutineDraft(res.data.draft);
+                    else onToast(res.data.error ?? "无法起草例程");
+                  } catch {onToast("无法核实例程草稿状态，请先检查已有草稿。")}
+                  finally {setDrafting(false)}
                 }}>起草例程</Button>
                 {t.canOpenSourceConversation && t.sourceConversationId && (
                   <Button hierarchy="tertiary" type="button" onClick={() => onJumpToConversation(t.sourceConversationId!)}

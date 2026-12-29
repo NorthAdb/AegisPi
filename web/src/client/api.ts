@@ -1212,6 +1212,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify(params),
     }),
+  cancelTodoDraft: (draft: RoutineDraftView) =>
+    reqJson<{ok:boolean}>(`/api/routine-drafts/${encodeURIComponent(draft.draftId)}/cancel-todo`, {
+      method: "POST",
+      body: JSON.stringify({expectedVersion:draft.version, expectedPreviewHash:draft.previewHash}),
+    }),
   confirmRoutineDraft: (
     draftId: string,
     params: { expectedVersion: number; expectedPreviewHash?: string; confirmIdempotencyKey?: string; rememberRule?: boolean },

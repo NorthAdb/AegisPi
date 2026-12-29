@@ -3,6 +3,21 @@ import { Button } from "@earendil-works/elanor-react";
 import { api, type PersonalTodoView } from "../client/api";
 import { localInput } from "./workbenchFormat";
 
+// Reject skipped or repeated minutes at a clock change. Preserve the
+// original instant (including seconds) on edits that only rename the item.
+function localMinute(input: string, original?: number | null) {
+  if (!input) return null;
+  if (original != null && localInput(original) === input) return original;
+  const time = Date.parse(input);
+  if (!Number.isFinite(time) || localInput(time) !== input) return undefined;
+  const offset = (at:number) => new Date(at).getTimezoneOffset();
+  for (const delta of [-86400000,86400000]) {
+    const other = time + (offset(time + delta) - offset(time)) * 60000;
+    if (other !== time && localInput(other) === input) return undefined;
+  }
+  return time;
+}
+
 // The editor survives tab changes. An old save must not reset a newer edit.
 export function useTodoEditor(onToast: (message: string) => void) {
   const editEpoch = useRef(0);
@@ -24,7 +39,7 @@ export function useTodoEditor(onToast: (message: string) => void) {
     setEditingTodo(t);
     setNewTodoTitle(t.title);
     setNewTodoReminder(localInput(t.remindAt));
-    setNewTodoDue(t.dueAt === null ? "" : new Date(t.dueAt).toLocaleDateString("sv-SE"));
+    setNewTodoDue(localInput(t.dueAt).slice(0,10));
   }
 
   const renderTodoForm = (loadGovernance: () => Promise<void>) => (
@@ -32,14 +47,19 @@ export function useTodoEditor(onToast: (message: string) => void) {
       onSubmit={async (e) => {
         e.preventDefault();
         if (!newTodoTitle.trim() || savingTodo) return;
+        const remindAt = localMinute(newTodoReminder, editingTodo?.remindAt);
+        const dueAt = editingTodo && localInput(editingTodo.dueAt).slice(0,10) === newTodoDue
+          ? editingTodo.dueAt : localMinute(newTodoDue ? newTodoDue + "T00:00" : "");
+        if (dueAt === undefined || remindAt === undefined) {
+          onToast("所选时间无效或在本地时区重复，请改选明确的日期和时间。");
+          return;
+        }
         const epoch = editEpoch.current;
         setSavingTodo(true);
         try {
           const params = {
             title: newTodoTitle.trim(),
-            dueAt: newTodoDue ? Date.parse(`${newTodoDue}T00:00:00`) : null,
-            remindAt: editingTodo && newTodoReminder === localInput(editingTodo.remindAt)
-              ? editingTodo.remindAt : newTodoReminder ? Date.parse(newTodoReminder) : null,
+            dueAt, remindAt,
           };
           const res = editingTodo
             ? await api.updateTodo(editingTodo.todoId, { ...params, expectedVersion: editingTodo.version })
@@ -58,6 +78,10 @@ export function useTodoEditor(onToast: (message: string) => void) {
       }}
       className="bg-surface border border-line rounded-xl p-3 flex flex-wrap items-end gap-2 text-xs"
     >
+      <p className="w-full text-muted" data-todo-zone>
+        单次待办 · {Intl.DateTimeFormat().resolvedOptions().timeZone} 本地时间。到期日期不会自动设置提醒。
+        提醒请在应用内查看，不能保证系统通知。记录待办不会调用模型。
+      </p>
       <input
         type="text"
         data-todo-title-input

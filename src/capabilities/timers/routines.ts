@@ -1489,6 +1489,36 @@ export function listRoutineDraftsForConversation(
   }).map((r) => toRoutineDraftView(db, r, params.now));
 }
 
+// A cancelled proposal has no schedule. Never change the source to-do,
+// an enabled routine or a proposal from a different workspace.
+export function cancelTodoDraft(db: DatabaseSync, params: {
+  draftId: string; expectedVersion: number; expectedPreviewHash: string;
+  runtimeEpoch: string; principalId: string; now: number;
+}) {
+  return withImmediateTx(db, () => {
+    const row = db.prepare(`SELECT d.scope_id FROM routine_drafts d
+      JOIN runtime_epochs e ON e.runtime_epoch=d.runtime_epoch AND e.status='ACTIVE'
+      JOIN personal_todos t ON t.todo_id=d.source_todo_id AND t.principal_id=d.principal_id AND t.scope_id=d.scope_id
+      WHERE d.draft_id=? AND d.runtime_epoch=? AND d.principal_id=? AND d.conversation_id='workspace'
+      AND d.source_kind='todo' AND d.state='DRAFT' AND d.confirmed_routine_id IS NULL
+      AND d.version=? AND d.preview_hash=?`).get(params.draftId, params.runtimeEpoch, params.principalId,
+        params.expectedVersion, params.expectedPreviewHash);
+    if (!row) return false;
+    const scope = db.prepare("SELECT * FROM scopes WHERE scope_id=?").get(row.scope_id!) as ScopeRow | undefined;
+    if (!scope || scope.cancelled !== 0 || !isPrincipalAuthorizedForScope(scope, params.principalId)) return false;
+    const changed = db.prepare(`UPDATE routine_drafts SET state='CANCELLED', version=version+1, updated_at=?
+      WHERE draft_id=? AND state='DRAFT' AND version=?`).run(params.now, params.draftId, params.expectedVersion);
+    if (changed.changes !== 1) return false;
+    writeAuditEvent(db, {
+      entityType:"routine_draft", entityId:params.draftId, eventKey:"rdrv:cancel:"+params.draftId,
+      eventType:"routine_draft_cancelled", occurredAt:params.now,
+      details:{runtimeEpoch:params.runtimeEpoch, principalId:params.principalId, scopeId:scope.scope_id,
+        version:params.expectedVersion+1},
+    });
+    return true;
+  });
+}
+
 export function confirmRoutineDraft(
   db: DatabaseSync,
   params: {
