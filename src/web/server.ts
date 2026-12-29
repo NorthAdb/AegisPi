@@ -713,8 +713,8 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
   const listen = () => new Promise<ServerType>((resolve, reject) => {
     const srv = serve(
       {
-        fetch: config.requestOperatorRestart ? (request) => {
-          const response = Promise.resolve(app.fetch(request));
+        fetch: config.requestOperatorRestart ? (request, env) => {
+          const response = Promise.resolve(app.fetch(request, env));
           activeRequests.add(response);
           return response.finally(() => { activeRequests.delete(response); });
         } : app.fetch,

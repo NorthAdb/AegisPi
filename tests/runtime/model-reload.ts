@@ -115,6 +115,26 @@ try {
   };
   assert.equal((await call(settings + "/connections", "PUT", { ...model, trustProfile: "standard", secret: markerA })).status, 400);
   await save(markerA);
+  // The CLI tracks outstanding requests for restart. Its wrapper must preserve
+  // the adapter's real socket without trusting forwarded headers.
+  const post = async (route: string, body: object) => {
+    const res = await call("/api/" + route, "POST", body);
+    assert.equal(res.status, 200, route);
+    return res.json();
+  };
+  const local = await post("conversations", {});
+  const identity = { conversationId: local.conversationId, runtimeEpoch: local.runtimeEpoch };
+  const { projectId } = await post("projects/save", { action: "create", receipt: "create", name: "Local", goal: "Review" });
+  const { sources } = await post("projects/search", { kind: "conversation", exactId: local.conversationId });
+  await post("projects/save", { action: "link", receipt: "link", projectId, expectedRevision: 1,
+    source: { kind: "conversation", id: local.conversationId, version: sources[0].version } });
+  const forwarded = await fetch(origin + "/api/projects/context", { method: "POST",
+    headers: { origin, cookie, "content-type": "application/json", "x-forwarded-for": "127.0.0.1" },
+    body: JSON.stringify(identity) });
+  assert.equal(forwarded.status, 200);
+  assert.equal((await forwarded.json()).context.directory.localAvailable, false);
+  assert.equal((await post("projects/context", identity)).context.directory.localAvailable, true);
+  assert.equal(observed.length, 0);
   assert.equal((await call(settings, "PATCH", { trustProfile: "strict" })).status, 400);
   const create = await call("/api/conversations", "POST", {});
   assert.equal(create.status, 200);
