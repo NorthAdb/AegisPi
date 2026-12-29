@@ -1,4 +1,4 @@
-import { reviewLearning } from "../governance/learning-note.ts";
+import { reviewLearning,type LearningCommit } from "../governance/learning-note.ts";
 import { hasInteractiveConversation } from "../governance/conversation-authority.ts";
 import { projectCommands } from "../governance/local-operation.ts";
 import { directoryConsole } from "./directory-console.ts";
@@ -62,7 +62,7 @@ export function projectConsole(host: AegisHostRuntime, principalId: string, curr
         !access.resolve("conversation",conversationId)) throw invalid();
     if (commit!==undefined && (!commit || typeof commit!=="object" || Array.isArray(commit))) throw invalid();
     return {study:reviewLearning(host.govDb,{...owner,runtimeEpoch,conversationId},store,commandId,guard,
-      commit as {projectId:string;revision:number;undo:boolean}|undefined)};
+      commit as LearningCommit|undefined,principalId===(config.defaultPrincipalId ?? "owner"),config.now?.() ?? Date.now())};
   }
   if (operation === "quote") {
     if (!quoteCheck) throw new ProjectError(403,"project_forbidden");

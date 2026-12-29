@@ -36,6 +36,12 @@ try {
     await page.send("Network.setCookie",{url:origin,name:cookie.slice(0,equals),value:cookie.slice(equals+1),httpOnly:true});
     await page.send("Page.navigate",{url:origin});
     await page.waitFor("!!document.querySelector('[data-nav-view=chat]')");
+    await page.send("Page.addScriptToEvaluateOnNewDocument",{source:`
+      window.studyTrace=[];
+      for (const type of ['mousedown','mouseup','click']) document.addEventListener(type,e=>{
+        if (e.target.closest?.('[data-study-note]')) window.studyTrace.push([type,e.target.tagName]);
+      },true);
+    `});
     const click=(s:string)=>clickConsole(page,s);
     const thread='[data-conversation-item="'+conversationId+'"]';
     await click(thread);
@@ -70,12 +76,12 @@ try {
     assert.equal((await fake.stats()).totalPhysicalRequests,0);
     await page.send("Emulation.setDeviceMetricsOverride",{width:1280,height:860,deviceScaleFactor:1,mobile:false});
     console.log("PASS mobile drawer and three opening options, no automatic submissions");
-    const submit=async(text:string)=>{
+    const submit=async(text:string,automatic=false)=>{
       await fake.queue({scripts:[{kind:"text",modelId:router,text:"收到"}]});
       await click("[data-chat-input]");
       await page.send("Input.insertText",{text});
       await click("[data-action=send-chat]");
-      await page.waitFor("document.querySelector('[data-study-note]')?.innerText.includes('待确认')",30000);
+      await page.waitFor("document.querySelector('[data-study-note]')?.innerText.includes(" + JSON.stringify(automatic?"已记录":"待确认") + ")",30000);
     };
     const latest=()=>host.govDb.prepare("SELECT body FROM project_entries WHERE project_id=? AND kind='next' ORDER BY version DESC").get(projectId)?.body;
     await submit("锁学完了，下次慢 SQL");
@@ -87,15 +93,40 @@ try {
     await click("[data-study-note] button");
     await page.waitFor("document.querySelector('[data-study-note]')?.innerText.includes('已记录')");
     assert.equal(latest(),"主从复制");
-    await page.send("Page.reload");
+    await reopen();
     await page.waitFor("document.querySelector('[data-study-note]')?.innerText.includes('撤销本次记录')");
     await click("[data-study-note] button");
     await page.waitFor("document.querySelector('[data-study-note]')?.innerText.includes('已撤销')");
     assert.equal(latest(),"慢 SQL");
     assert.equal((await fake.stats()).totalPhysicalRequests,2);
-    console.log("PASS confirmed learning, grouped entries, correction, reload and undo, two user requests only");
+    await click("[data-chat-project] summary");
+    await page.waitFor("!!document.querySelector('[data-study-progress]')");
+    assert.equal(await page.evalJs("document.querySelectorAll('[data-learning] input:checked').length"),0);
+    await click("[data-study-progress]");
+    await click("[data-chat-project] summary");
+    await submit("下一步改为主从复制",true);
+    assert.equal(latest(),"主从复制");
+    const persona=()=>host.govDb.prepare("SELECT content_text FROM agent_personas").get()?.content_text;
+    await submit("以后用中文回答");
+    assert.ok(!persona());
+    await click("[data-chat-project] summary");
+    await click("[data-study-preference]");
+    await page.waitFor("document.querySelector('[data-study-preference]')?.checked");
+    await click("[data-chat-project] summary");
+    await submit("以后用中文回答",true);
+    assert.equal(persona(),"以后用中文回答");
+    await reopen();
+    await page.waitFor("document.querySelector('[data-study-note]')?.innerText.includes('撤销本次记录')");
+    assert.equal(await page.evalJs("document.querySelectorAll('[data-learning] input:checked').length"),0);
+    await click("[data-study-note] button");
+    await page.waitFor("document.querySelector('[data-study-note]')?.innerText.includes('已撤销')");
+    assert.equal(persona(),"");
+    assert.equal((await fake.stats()).totalPhysicalRequests,5);
+    console.log("PASS confirmed learning, grouped entries, correction, reload and undo, two opt-ins, five user requests only");
   } catch(error) {
-    console.error(await browser?.cdp.evalJs("document.body.innerText.slice(-500)").catch(()=>"page unavailable"));
+    console.error("study trace",await browser?.cdp.evalJs("window.studyTrace"));
+    console.error("study receipts",app.host.govDb.prepare("SELECT revision,action FROM project_receipts WHERE receipt LIKE 'study:%' ORDER BY rowid").all());
+    console.error(await browser?.cdp.evalJs("document.body.innerText.slice(-700)").catch(()=>"page unavailable"));
     throw error;
   } finally {await browser?.close();await app.close()}
 } finally {await fake.stop()}

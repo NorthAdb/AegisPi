@@ -1,3 +1,4 @@
+import { StudyOptions,type StudyChoices } from "../components/StudyNote";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@earendil-works/elanor-react";
 import { projectPost, projectsChanged, searchSources, sourceRef, useProjectRefresh, type Summary } from "../client/projects";
@@ -13,7 +14,8 @@ type Context = Pick<Summary,"name"|"goal"|"projectId"|"revision"> & {
     destination:{provider:string;modelId:string;baseUrl:string}};
 };
 
-export function ChatProject({ conversationId, runtimeEpoch, open, nextPage, summary, disabled, onRevoked, reference }: {
+export function ChatProject({ study,conversationId, runtimeEpoch, open, nextPage, summary, disabled, onRevoked, reference }: {
+  study?:StudyChoices;
   reference:(file:FileRef)=>void;
   onRevoked: () => void;
   nextPage:(projectId?:string,revision?:number,fromLinkId?:string,linkOnly?:boolean,analysis?:boolean)=>void;
@@ -137,6 +139,8 @@ export function ChatProject({ conversationId, runtimeEpoch, open, nextPage, summ
         {context.directory.active ? context.directory.local ? " · 任务文件访问中" : context.directory.write ? " · 可另存产物" : " · 文件只读" : " · 文件访问未生效"}
       </span>}
     </summary>
+    {study && !(context?.directory?.bound && context.directory.local) &&
+      <StudyOptions key={context?.linkId ?? "ordinary"} choices={study} context={context}/>}
     <div className="flex flex-wrap gap-2 my-2">
       <Button hierarchy="primary" data-project-page disabled={busy || disabled}
         onClick={()=>nextPage(context?.projectId,context?.revision,context?.linkId)}>继续到新对话</Button>

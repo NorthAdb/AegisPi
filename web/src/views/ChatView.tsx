@@ -1,4 +1,4 @@
-import { StudyNote } from "../components/StudyNote";
+import { StudyNote,type StudyChoices,type StudyIntent } from "../components/StudyNote";
 import { keepForeground } from "../client/foreground";
 import { TaskFacts } from "../components/TaskFacts";
 import { ProjectHighlight } from "./ProjectLinks";
@@ -130,6 +130,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const { clockOffset, snapshot, setSnapshot, sseStatus, selectionGenRef, reloadSnapshot } = useConversationStream(
     principalId, selectedConversationId, selected?.runtimeEpoch ?? activeRuntimeEpoch, setChatError, setChatFeedback,
   );
+  const studyChoices:StudyChoices=useRef(null);
+  const [studyIntent,setStudyIntent]=useState<StudyIntent>();
   const [workspaceAccess, setWorkspaceAccess] = useState<{ id: string; paused: boolean; analysis:boolean; canRead:boolean }>();
   const [switchingAccess, setSwitchingAccess] = useState(false);
   useEffect(() => {
@@ -404,6 +406,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
       chatInput.trim(),
     ].filter(Boolean).join("\n");
     const attachmentIds = continuation ? [] : getAttachmentIds();
+    const learning=!continuation && !attachmentIds.length && !references.length && !managedFile &&
+      !foreground?.running && studyChoices.current;
     if (creatingConversation || switchingAccess || (!content && !attachmentIds.length) || (attachmentIds.length > 0 && (!attachmentEnabled || !authorizedAttachments)) ||
         !selectedConversationId || isUploading() || inFlight.current || messageActionInFlight.current) return;
     inFlight.current = true;
@@ -439,6 +443,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         setChatError("接纳结果待核对。请保留原消息和附件，核查回执，系统不会自动重发。");
       } else if (res.data.ok) {
         clearDraft(storageKey);
+        setStudyIntent(learning && learning===studyChoices.current && saved?.key!==chatKey ? {choice:learning,chatKey} : undefined);
         if (!continuation) {
           setChatInput("", chatInput);
           setReferences([]);
@@ -717,7 +722,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
           ? <p role="status" className="text-xs px-4 py-2">已撤销背景授权。请新建对话继续，先前发送的内容无法收回。</p>
           : (snapshot?.revokedSourceCount ?? 0) > 0
           ? <p role="status" data-chat-unavailable className="text-xs px-4 py-2">此对话的部分来源已不可用。请新建对话继续。</p>
-          : <ChatProject key={projectKey} reference={setManagedFile} onRevoked={() => setRevokedProjectKey(projectKey)}
+          : <ChatProject study={workspaceAccess?.id===selectedConversationId && !workspaceAccess.analysis && !workspaceAccess.paused ? studyChoices : undefined} key={projectKey} reference={setManagedFile} onRevoked={() => setRevokedProjectKey(projectKey)}
             conversationId={selectedConversationId} runtimeEpoch={activeRuntimeEpoch} open={onProject}
             summary={snapshot?.handoffAvailable && turns.length ? ()=>void handoff() : undefined}
             nextPage={(projectId,revision,fromLinkId,linkOnly,analysis)=>void onCreateConversation(analysis ? chatInput : undefined,undefined,undefined,
@@ -827,7 +832,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   snapshot.conversationId===selectedConversationId && snapshot.runtimeEpoch===activeRuntimeEpoch &&
                   snapshot.chatCommands.at(-1)?.status==="ADMITTED" && snapshot.chatCommands.at(-1)?.contentPreview===userPlainText &&
                   userPlainText.length<=100 && /学完|完成|下一步|下次|以后|今后/.test(userPlainText) &&
-                  <StudyNote key={snapshot.chatCommands.at(-1)!.commandId} conversationId={selectedConversationId}
+                  <StudyNote choices={studyChoices} intent={studyIntent && studyIntent.chatKey===snapshot.chatCommands.at(-1)?.chatKey ? studyIntent : undefined}
+                    key={snapshot.chatCommands.at(-1)!.commandId} conversationId={selectedConversationId}
                     runtimeEpoch={activeRuntimeEpoch} commandId={snapshot.chatCommands.at(-1)!.commandId}
                     disabled={!!foreground?.running || sending}/>}
                 {turn.user === lastBranchable && turn.user.entryId !== undefined && (edit?.entryId === turn.user.entryId ? (
@@ -867,11 +873,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 return <div className="chat-answer" data-message-role={message.role} data-chat-entry={message.entryId} key={index}>
                   {stoppedByAuth && !answerRedacted ? <>{content && <ChatMarkdown text={content} />}<p role="status" data-revocation-stop-note>已因原授权撤销而停止，后续内容与工具未继续执行。</p></> :
                     message.stopped && !answerRedacted ? <>{content && <ChatMarkdown text={content} />}<p role="status">已停止，回复可能不完整。未保存的内容不会恢复。</p></> :
-                    message.failed ? <p role="alert">模型生成失败。请检查设置中的连接测试，或重新发送。</p> :
+                    message.failed ? <p role="alert">模型生成失败。请先核对原任务、文件和费用，避免重复操作。</p> :
                     answerRedacted ? <span className="chat-redacted-pill" data-redacted-placeholder>已按来源撤权脱敏（原受限内容已隐藏）</span> :
                     <ChatMarkdown text={content} />}
                   {message.truncated && !answerRedacted && <div className="mt-2 flex flex-wrap items-center gap-2 rounded-md border border-line bg-caution-surface p-2 text-xs text-caution" role="status">
-                    <span>回复达到最大输出长度上限，内容可能不完整</span>
+                    <span>回复达到最大输出长度上限，内容可能不完整。继续会另发请求，可能产生费用或调用工具。</span>
                     {turn === turns.at(-1) && message === turn.answers.at(-1) &&
                       <Button type="button" hierarchy="tertiary" className="btn-framed" disabled={!canChangeHistory}
                         onClick={() => void handleSend("请从上一条回复中断的位置继续。")}>继续生成</Button>}

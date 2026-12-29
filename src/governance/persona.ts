@@ -65,6 +65,7 @@ export function saveAgentPersona(
     principalId: string;
     contentText: string;
     expectedVersion?: number;
+    learning?: {commandId:string;undo:boolean};
     now: number;
   },
 ): AgentPersonaView {
@@ -89,7 +90,7 @@ export function saveAgentPersona(
         eventKey: `persona:v1:${params.now}`,
         eventType: "persona_updated",
         occurredAt: params.now,
-        details: { principalId: params.principalId, version: 1, contentSha256: digest },
+        details: { principalId: params.principalId, version: 1, contentSha256: digest, learning:params.learning },
       });
     } else {
       const nextVersion = existing.version + 1;
@@ -104,7 +105,7 @@ export function saveAgentPersona(
         eventKey: `persona:v${nextVersion}:${params.now}`,
         eventType: "persona_updated",
         occurredAt: params.now,
-        details: { principalId: params.principalId, version: nextVersion, contentSha256: digest },
+        details: { principalId: params.principalId, version: nextVersion, contentSha256: digest, learning:params.learning },
       });
     }
 
