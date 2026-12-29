@@ -8,6 +8,12 @@
 
 v5 使用全新数据目录。下方 v4 手册仅供历史查阅。维护 v4 时请使用 [v4 分支](https://github.com/NorthAdb/AegisPi/tree/v4)。
 
+## v5.1 规划
+
+[产品方案](planning/V5.1-PROPOSAL.md) · [实施任务书](planning/V5.1-IMPLEMENTATION.md) · [技术设计与一致性复核](planning/V5.1-REVIEW.md) · [验收矩阵](planning/V5.1-ACCEPTANCE.md)
+
+四项 P0 与三项 P1 的规划已完成，正式开发和验收尚未开始。安装与使用仍以 v5.0.0 为准。
+
 ## v4 维护资料
 
 [产品功能全景与使用场景](v4/FEATURES.md) · [版本对比](v4/FEATURES.md#versions) · [本地演示](v4/FEATURES.md#demo) · [面试介绍与证据](v4/FEATURES.md#interview)
