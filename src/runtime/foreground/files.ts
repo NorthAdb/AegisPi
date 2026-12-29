@@ -75,7 +75,19 @@ function inspect(root:string, name:string, create:boolean) {
 }
 
 export function nativeDefinitions() {
-  return [createReadTool(),createWriteTool(),createEditTool()] as ToolRegistration[];
+  // Keep Pi's argument shapes and execution. Describe only the operations
+  // permitted by this host, without modifying the SDK's shared schemas.
+  const tools = [createReadTool(),createWriteTool(),createEditTool()] as ToolRegistration[];
+  return tools.map(tool=>{
+    const schema = tool.parameters as {properties:{path:object}};
+    const path = {...schema.properties.path,description:"Project-relative file path using / separators. Omit the project root."};
+    const description = tool.name==="read"
+      ? "Read ordinary UTF-8 project text (file limit 256 KiB). Start at line 1. Continue with offset and limit if truncated. Use read to inspect failing entries and referenced files before editing."
+      : tool.name==="write"
+      ? "Create a new UTF-8 project file or update one created during this submission. For existing files use edit."
+      : tool.description+" Use a project-relative path. Read the file first and edit in a later turn.";
+    return {...tool,description,parameters:{...schema,properties:{...schema.properties,path}}};
+  });
 }
 
 export function nativeFiles(access:Access, state={created:new Map<string,string>(),installed:new Map<string,string>(),pages:new Map<string,string>()}):ToolRegistration[] {
@@ -189,7 +201,10 @@ export function nativeFiles(access:Access, state={created:new Map<string,string>
         return result;
       } catch {
         if (write.state!=="unwritten") access.uncertain?.();
-        return {isError:true,output:[{type:"text",text:"native_denied_or_changed:"+write.state}]};
+        const hint = write.state==="unwritten"
+          ? " Check the project-relative path and permissions. Use edit for existing files."
+          : " Stop and verify the file with the user before further actions.";
+        return {isError:true,output:[{type:"text",text:"native_denied_or_changed:"+write.state+hint}]};
       }
     }};
   }

@@ -22,6 +22,8 @@ const long = process.argv.includes("--long");
 const pages = Array.from({length:30},(_,i)=>["read",{path:"notes.txt",offset:i+1,limit:1}] as const);
 if (long) writeFileSync(join(root,"notes.txt"),pages.map((_,i)=>"evidence-"+(i+1)).join("\n"));
 const markers = ["M6_PRIVATE_7a32","TAIL_58f0c9"];
+const pathHint = "Project-relative file path";
+const invalidHints = ["relative or absolute","overwrites if it does","Images are sent as attachments"];
 writeFileSync(join(root,"noise.cjs"),markers.map(marker=>"process.stderr.write("+JSON.stringify(marker)+");").join(""));
 const noise = "require('./noise.cjs');";
 const originalTest=noise+"require('node:test')('amount',()=>require('node:assert/strict').equal(require('./sum.cjs')(100),99));";
@@ -70,7 +72,7 @@ try {
       }
     })();
     try {
-    await fake.queue({watchMarkers:markers,scripts:[...calls.map(([name,args],i)=>({kind:"tool_call" as const,modelId:router,
+    await fake.queue({watchMarkers:[...markers,pathHint,...invalidHints],scripts:[...calls.map(([name,args],i)=>({kind:"tool_call" as const,modelId:router,
       toolCall:{name,id:"call"+i,arguments:JSON.parse(JSON.stringify(args))}})),{kind:"text",modelId:router,text:"end"}]});
     if (browser) {
       const {clickConsole,watchConsole,captureConsole} = await import("../../tests/support/browser-evidence.ts");
@@ -118,6 +120,8 @@ try {
     assert(events.includes("data:"));
     const records = (await fake.stats()).records;
     assert.equal(records.length,calls.length+1);
+    assert.equal(records[0]!.markerHits?.[pathHint],3);
+    for (const hint of invalidHints) assert(!records[0]!.markerHits?.[hint]);
     const data = join(dir,"data");
     const files = readdirSync(data).filter(file=>/\.sqlite(-wal)?$/.test(file));
     for (const name of ["pi-durable","aegis-gov"]) for (const suffix of [".sqlite",".sqlite-wal"])

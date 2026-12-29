@@ -65,6 +65,12 @@ try {
     assert.equal(readFileSync(join(root,path),"utf8"),"updated");
   }
   writeFileSync(join(root,"user.txt"),"mine");
+  for (const name of ["read","write","edit"]) {
+    const denied=await call(name,{path:join(root,"user.txt"),content:"replace",edits:[edit("mine")]},true);
+    assert.match(denied,/project-relative/i);
+    assert(!denied.includes(root));
+    assert.equal(readFileSync(join(root,"user.txt"),"utf8"),"mine");
+  }
   await call("write",{path:"user.txt",content:"replace"},true);
   assert.equal(readFileSync(join(root,"user.txt"),"utf8"),"mine");
   await call("edit",{path:"user.txt",edits:[edit("mine","edited")]});
