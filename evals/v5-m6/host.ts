@@ -276,17 +276,24 @@ try {
           const id={...owner,runtimeEpoch,conversationId:second};
           const lease=await eventually(async()=>currentLocalSubmission(db,id)?.owner?.waiting && currentLocalSubmission(db,id));
           assert(lease && host.canUseTool(second,"shell"));
+          // Cut during an open challenge. Record the last grant independently
+          // of the time it takes the browser to acknowledge the CDP command.
+          await new Promise(resolve=>setTimeout(resolve,250));
+          assert(lease.owner?.waiting && host.canUseTool(second,"shell"));
+          const until=lease.until;
           const network=(offline:boolean)=>tab.send("Network.emulateNetworkConditions",{
             offline,latency:0,downloadThroughput:-1,uploadThroughput:-1});
           if (cut==="reload") await tab.send("Page.reload");
           if (cut==="offline") {await tab.send("Network.enable");await network(true)}
           if (cut==="frozen") await tab.send("Page.setWebLifecycleState",{state:"frozen"});
           const at=Date.now();
-          await eventually(async()=>!host.canUseTool(second,"shell"),15500);
-          // Allow for the sampling interval only. The actual expiry may
-          // never be extended by a query or by the other live document.
-          assert(lease.until<=at+15000);
+          while (host.canUseTool(second,"shell")) {
+            assert(Date.now()-at<15000);
+            await new Promise(resolve=>setTimeout(resolve,until-Date.now()>250 ? 75 : 5));
+          }
           const elapsed=Date.now()-at;
+          assert.equal(lease.until,until);
+          assert(until<=at+15000 && elapsed<=15000);
           if (cut==="offline") await network(false);
           if (cut==="frozen") await tab.send("Page.setWebLifecycleState",{state:"active"});
           await tab.waitFor("!!document.querySelector('[data-nav-view=chat]')");
