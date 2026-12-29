@@ -212,8 +212,17 @@ try {
         await tab.send("Page.navigate",{url:app.origin});
         await tab.waitFor("!!document.querySelector('[data-nav-view=chat]')");
         await tab.send("Page.bringToFront");
-        await clickConsole(tab,'[data-conversation-item="'+second+'"]');
+        const item = '[data-conversation-item="'+second+'"]';
+        const selected = `document.querySelector(${JSON.stringify(item)})?.getAttribute('aria-current')==='true'`;
+        // A new tab may already have restored this conversation. Keep navigation
+        // distinct from the single submission and the subsequent fault injection.
+        await tab.waitFor("document.visibilityState==='visible' && navigator.onLine && document.readyState==='complete'");
+        await tab.waitFor(`!!document.querySelector(${JSON.stringify(item)})`);
+        if (!await tab.evalJs(selected)) await clickConsole(tab,item);
+        await tab.waitFor(selected);
+        console.log("PASS selected fault target",cut);
         await tab.waitFor("document.querySelector('[data-managed-files] summary')?.textContent.includes('可信本机')");
+        assert.equal(await tab.evalJs(selected),true);
         assert.equal(await tab.evalJs("document.visibilityState"),"visible");
         await clickConsole(tab,"[data-chat-input]");
         await tab.send("Input.insertText",{text:cut==="close-tab"?"check after close":"check after "+cut});
@@ -304,6 +313,11 @@ try {
           await page.send("Target.closeTarget",{targetId:target.id});
           tab.close();
           await fake.releaseBarrier(cut);
+          // closeTarget acknowledges the request before the old tab disappears.
+          await eventually(async()=>!(await (await fetch(endpoint+"/list")).json())
+            .some((entry:{id:string})=>entry.id===target.id));
+          await page.send("Page.bringToFront");
+          await page.waitFor("document.visibilityState==='visible' && navigator.onLine");
         }
         await next.waitForIdle(ctx);
         noLaunch();
