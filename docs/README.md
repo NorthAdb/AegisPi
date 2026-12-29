@@ -1,10 +1,20 @@
 # AegisPi 文档中心
 
+## v5.0.0 主线
+
+[快速启动](../README.md#双端快速启动) · [安装和登录](planning/V5-INSTALLATION.md#console) · [备份和恢复](planning/V5-INSTALLATION.md#普通重启和恢复) · [本机执行与撤权](planning/V5-INSTALLATION.md#local) · [更新日志](v5/CHANGELOG.md)
+
+[当前工程与模型验收](planning/V5-M8-RESULTS.md#release-checks) · [架构决策](#v5-adrs) · [测试命令](../tests/README.md) · [已知限制](v5/CHANGELOG.md#使用限制)
+
+v5 使用全新数据目录。下方 v4 手册仅供历史查阅。维护 v4 时请使用 [v4 分支](https://github.com/NorthAdb/AegisPi/tree/v4)。
+
+## v4 维护资料
+
 [产品功能全景与使用场景](v4/FEATURES.md) · [版本对比](v4/FEATURES.md#versions) · [本地演示](v4/FEATURES.md#demo) · [面试介绍与证据](v4/FEATURES.md#interview)
 
-**v4.1.0**　[安装](../README.md#双端快速启动) · [更新日志与限制](v4/CHANGELOG.md#v410) · [交付清单](v4/releases/V4.1.0-IMPLEMENTATION.md#status) · [双端 CI 记录](v4/releases/V4.1.0-GEMINI-REVIEW.md#rc-ci)
+**v4.1.0**　[安装](https://github.com/NorthAdb/AegisPi/blob/v4/README.md#双端快速启动) · [更新日志与限制](v4/CHANGELOG.md#v410) · [交付清单](v4/releases/V4.1.0-IMPLEMENTATION.md#status) · [双端 CI 记录](v4/releases/V4.1.0-GEMINI-REVIEW.md#rc-ci)
 
-## 日常使用
+### 日常使用
 
 | 我想做什么 | 从这里开始 |
 | --- | --- |
@@ -27,13 +37,13 @@
 
 ### v5.0 架构裁决与放行条件
 
-**当前进度**　[M0–M7 专项记录](planning/V5-IMPLEMENTATION.md#record) · [M7 隔离验收限制](planning/V5-IMPLEMENTATION.md#m7-evidence) · [M7.5 批次](planning/V5-IMPLEMENTATION.md#m75-order) · [双审计编号索引](planning/V5-IMPLEMENTATION.md#audit-map) · [退役范围](planning/V5-IMPLEMENTATION.md#retirement) · [V30](planning/V5-IMPLEMENTATION.md#v30) · [M7.6 通用前台执行](planning/V5-IMPLEMENTATION.md#m76) · [最终候选](planning/V5-IMPLEMENTATION.md#m8)
+**分阶段验收**　[M0–M7 专项记录](planning/V5-IMPLEMENTATION.md#record) · [M7 隔离验收限制](planning/V5-IMPLEMENTATION.md#m7-evidence) · [M7.5 批次](planning/V5-IMPLEMENTATION.md#m75-order) · [双审计编号索引](planning/V5-IMPLEMENTATION.md#audit-map) · [退役范围](planning/V5-IMPLEMENTATION.md#retirement) · [V30](planning/V5-IMPLEMENTATION.md#v30) · [M7.6 通用前台执行](planning/V5-IMPLEMENTATION.md#m76) · [最终候选](planning/V5-IMPLEMENTATION.md#m8)
 
 M6 已在隔离环境验证本机文本读改和 Node 测试，默认委托仍关闭。M7 已通过隔离专项。M7.5 [批 1](planning/V5-IMPLEMENTATION.md#m751-evidence)已完成判定器修订与清理前对照，[批 2](planning/V5-IMPLEMENTATION.md#m752d)已完成当前任务可靠性专项，[批 3、4](planning/V5-IMPLEMENTATION.md#m754)已完成产品退役和全新安装专项。见[安装与恢复](planning/V5-INSTALLATION.md)。[批 5 和 V30 反查](planning/V5-M75-CLOSURE.md)已完成本地签收。[M7.6 最终修正与本地签收](planning/V5-M76-REVIEW.md#m76-final-b)已完成。[M8 六批方案](planning/V5-M8-ACCEPTANCE.md#order)及[授权记录](planning/V5-M8-ACCEPTANCE.md#handoff)已落实到本轮验收。[工程结果](planning/V5-M8-RESULTS.md#engineering)和[真实取样](planning/V5-M8-RESULTS.md#live)分列。见[调整后的 v5.0 验收结论](planning/V5-M8-RESULTS.md#decision)。[Python 真实模型自主复验](planning/V5-PROPOSAL.md#v51-python)未验，移至 v5.1。短时接续和受控时钟用于发行前验证，自然跨周留待发布后补验。
 
 **原方案与前置证据。** [产品愿景](planning/V5-PROPOSAL.md#vision) · [架构图与流程索引](planning/V5-PROPOSAL.md#flows) · [裁决与验收追踪](planning/V5-IMPLEMENTATION.md#trace) · [主方案与五项裁决](planning/V5-PROPOSAL.md#verdict) · [四条长期原则](planning/V5-PROPOSAL.md#principles) · [三组实证与证据边界](planning/V5-VALIDATION.md#evidence-e) · [宿主选型及评审处置](planning/V5-ROUTE-REVIEW.md#outcome)
 
-**2026-12-26　首批四份 ADR 已采纳，M1 已实施 0027 的版本与打开保护。** 发行基线仍为 v4.1.0。架构以本地 `35dc5e6`（已同步 v4 的 `5318c41`）为起点。M2 提交 `673130c` 按 [AGENTS.md](../AGENTS.md) 使用 Pi 1.12.0 与治理库 v25。M3a 组合升级至 v26，M3b 接入持久选择和原依据，仅在隔离副本验收。后续 0031–0035 在各自范围接替旧条款。下表仅规定 v5 的目标和例外，未授权改锁、迁移、放宽当前策略或发布。
+**2026-12-26　首批四份 ADR 已采纳，M1 已实施 0027 的版本与打开保护。** 当时的发行基线为 v4.1.0。架构以本地 `35dc5e6`（已同步 v4 的 `5318c41`）为起点。M2 提交 `673130c` 按 [AGENTS.md](../AGENTS.md) 使用 Pi 1.12.0 与治理库 v25。M3a 组合升级至 v26，M3b 接入持久选择和原依据，仅在隔离副本验收。后续 0031–0035 在各自范围接替旧条款。下表仅规定 v5 的目标和例外，未授权改锁、迁移、放宽当前策略或发布。
 
 | 决议与责任 | 取舍 | 实施后必须证明 |
 |---|---|---|

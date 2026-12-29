@@ -1,6 +1,8 @@
-# v5 开发分支的安装和配对恢复
+# AegisPi v5.0.0 安装与配对恢复
 
-适用于 M7.5 批 4 之后的隔离验证。发行基线仍是 v4.1.0，[M7.5 V30](V5-M75-CLOSURE.md#v30) 与 [M7.6 最终修正](V5-M76-REVIEW.md#m76-final-b)已按本地范围签收。[M8 验收](V5-M8-RESULTS.md#decision)按调整后的 v5.0 范围通过，尚未正式发布。使用独立新目录，保留旧实例和原配对备份。当前检出的 package 版本号不能证明构建相同。参见 [ADR-0032](../adr/0032-v5-product-retirement.md)、[0033](../adr/0033-v5-fresh-install.md)、[0034](../adr/0034-v5-model-retirement.md)。[构建身份](../../src/governance/generation.ts)包含两套包清单和锁文件。即便只调整版本号，也要重新核实身份。[M8 留样](V5-M8-ACCEPTANCE.md#week)应在版本确定后使用独立新实例。
+[快速启动](../../README.md#双端快速启动) · [发行说明](../v5/CHANGELOG.md) · [验收与限制](V5-M8-RESULTS.md#release-checks)
+
+使用独立新目录，保留旧实例和原配对备份。当前检出的 package 版本号不能证明构建相同。参见 [ADR-0032](../adr/0032-v5-product-retirement.md)、[0033](../adr/0033-v5-fresh-install.md)、[0034](../adr/0034-v5-model-retirement.md)。[构建身份](../../src/governance/generation.ts)包含两套包清单和锁文件。即便只调整版本号，也要重新核实身份。[M8 留样](V5-M8-ACCEPTANCE.md#week)应在版本确定后使用独立新实例。
 
 ## 新建实例
 
@@ -16,7 +18,41 @@ node src/index.ts --data-dir "<新目录>" --initialize-only
 node src/index.ts --data-dir "<新目录>" --check-installation
 ```
 
-检查首次应返回 `empty`，初始化成功后应返回 `current`。该值只确认安装身份，不能证明任务已获准调度。初始化不启动控制台。Windows 可用 `scripts/manage-local.ps1 -Action start -DataDir "<新目录>"`。Linux 在隔离检出设置 `AEGISPI_DATA_DIR` 后运行 `bash scripts/manage-local.sh start`。只使用当前实例的控制台令牌。无配置时保持受限，可信本机委托默认关闭。[M7.6 通用前台命令](V5-IMPLEMENTATION.md#m76)仅通过[正常前台](#local)申请，不手工改库。新装、登录和目录授权本身均不开放命令。数字阶段、双档、旧页面、技能脚本、影子回放及免审 GitHub 写入已退出。旧配置与数据库均无升级入口。重新选择外部目录须重新授权。
+检查首次应返回 `empty`，初始化成功后应返回 `current`。该值只确认安装身份，不能证明任务已获准调度。初始化不启动控制台。启动与登录见[下节](#console)。只使用当前实例的控制台令牌。无配置时保持受限，可信本机委托默认关闭。[M7.6 通用前台命令](V5-IMPLEMENTATION.md#m76)仅通过[正常前台](#local)申请，不手工改库。新装、登录和目录授权本身均不开放命令。数字阶段、双档、旧页面、技能脚本、影子回放及免审 GitHub 写入已退出。旧配置与数据库均无升级入口。重新选择外部目录须重新授权。
+
+<a id="console"></a>
+
+## 登录、检查状态和停机
+
+请先按[快速启动](../../README.md#双端快速启动)构建并初始化。下文所有操作都要指向同一个实例。控制台令牌只用来登录本机，供应商 API Key 只填写在模型设置中。不要将两者放入 URL、聊天、截图、日志或 Git。
+
+**Windows PowerShell**　将 `<新目录>` 换成初始化用的绝对路径。先执行打开命令。需要口令时才执行复制命令，核对浏览器中的实例后粘贴。请注意剪贴板历史与跨设备同步。
+
+```powershell
+.\scripts\manage-local.ps1 -Action open -DataDir "<新目录>"
+.\scripts\manage-local.ps1 -Action copy-token -DataDir "<新目录>"
+```
+
+检查运行状态使用 `-Action status`，停止使用 `-Action stop`，两者都保留相同的 `-DataDir`。
+
+**Linux Bash**　每次新开终端都要指定相同目录。管理脚本核对目标后显示本机地址，有桌面环境时尝试打开浏览器。
+
+```bash
+export AEGISPI_DATA_DIR="<新目录>"
+bash scripts/manage-local.sh open
+```
+
+若没有预先配置控制台令牌，脚本在 `${XDG_RUNTIME_DIR:-/tmp}/aegis-pi-$(id -u)/` 下创建当前用户专用的令牌文件。以下命令只定位匹配实例的文件，不输出令牌。请在本人设备上私下读取该文件，核对地址后登录。
+
+```bash
+data_dir=$(cd -- "${AEGISPI_DATA_DIR:?}" && pwd -P) || exit 1
+instance=$(printf '%s' "$data_dir" | sha256sum | cut -c1-16)
+printf '%s\n' "${XDG_RUNTIME_DIR:-/tmp}/aegis-pi-$(id -u)/$instance.token"
+```
+
+检查状态用 `bash scripts/manage-local.sh status`，停止用 `bash scripts/manage-local.sh stop`。若端口或目录不符，先暂停登录并排查原因，切勿向未核实的页面粘贴口令。
+
+**第一次配置模型**　设置中的“搜索供应商或模型”可留空。选择供应商、模型并核实 API 地址，填写专用 Key，确认授权和预算后保存。保存配置不代表已验证真实请求。若需要调整思考档，在对话中选择模型支持的档位。确认接收方之前不要提交个人资料。
 
 ## 普通重启和恢复
 
