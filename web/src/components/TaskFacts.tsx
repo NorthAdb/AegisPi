@@ -14,6 +14,7 @@ type Facts = {
 };
 
 const admission:Record<string,string>={REGISTERED:"登记中",PENDING_RECONCILE:"受理待核对",ADMITTED:"已受理",FAILED:"受理失败"};
+const labels:Record<string,string>={RUNNING:"执行中",WAITING:"等待中",DONE:"已结束",FAILED:"失败",ABORTED:"已停止",NEEDS_REVIEW:"待核实"};
 const charge=(mu:number)=>"$"+(mu/1e6).toFixed(6);
 
 // Mounted only for the active authorized conversation. Never resubmit a draft
@@ -57,11 +58,14 @@ export function TaskFacts({principal,epoch,conversation,latest,refresh}:{
       {!current ? "正在核对…" : !current.data ? "暂时无法核对，请检查连接与权限。" : <>
         <div>{admission[current.data.admission] ?? "未查到确切受理记录"} · {current.data.commandId?.slice(-8) ?? "保留原消息，请勿重复提交"}</div>
         {run ? <>
-          <div>关联 {run.inputs} 次输入 · 工具记录 {run.toolCompletions} 条 · 本机回执 {run.local.length} 条</div>
+          <div>{labels[run.status] ?? "状态待核实"} · 关联 {run.inputs} 次输入 · 工具记录 {run.toolCompletions} 条 · 本机回执 {run.local.length} 条</div>
           {run.local.map((op,i)=><div key={i}>{op.operation} · {op.file ? "已核对写入 "+(op.file.before ?? "新文件")+" → "+op.file.after :
             op.exit!==null ? "进程退出 "+op.exit : op.state==="local_denied_not_started"?"未启动":"结果待核实"}
             {op.recheckOf && " · 复验 "+op.recheckOf}{op.changesObserved && " · 检测到变化"}{op.reviewed && " · 已人工核实"}</div>)}
-          <div>{run.cost.attributed ? "已结 "+charge(run.cost.settledMu)+" · 在途 "+charge(run.cost.heldMu)+" · 未核上界 "+charge(run.cost.conservativeMu) : "费用归属待核对"}</div>
+          <div>{run.cost.attributed ? "关联预留 "+run.cost.requestCount+" 笔 · 已结 "+charge(run.cost.settledMu)+" · 在途 "+charge(run.cost.heldMu)+" · 未核上界 "+charge(run.cost.conservativeMu) : "费用归属待核对"}</div>
+          {(run.cost.heldMu>0 || run.cost.conservativeMu>0) && <p>费用尚未核清。请勿重复发送，稍后查询原记录。</p>}
+          {run.status!=="DONE" && run.local.some(op=>op.file || op.changesObserved) &&
+            <p>已观察到文件变化，请先检查实际文件。中断不会自动撤销写入。</p>}
           <div>{run.answer==="recorded"?"已记录回答":"未确认回答"} · 送达未确认。回执仅列已关联的操作。</div>
         </> : <div>执行、改动、复验、费用和送达均待核对。</div>}
       </>}

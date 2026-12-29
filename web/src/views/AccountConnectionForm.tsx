@@ -35,6 +35,7 @@ export function AccountConnectionForm({ kind, saved, busy, onSave }: {
   }, [kind, editing]);
 
   const entry = saved[kind];
+  const destination=kind==="model"?JSON.stringify([provider,model,url,allowLoopback]):kind;
   const choices = providers.find((item) => item.id === provider)?.models ?? [];
   const selected = choices.find((item) => item.id === model);
   const custom = provider === "custom-openai";
@@ -128,6 +129,8 @@ export function AccountConnectionForm({ kind, saved, busy, onSave }: {
           <label className={label}>API 地址
             <input name="baseUrl" type="url" className={field} value={url} maxLength={256} required onChange={(event) => setUrl(event.target.value)} />
           </label>
+          {saved.model && (provider!==saved.model.provider || model!==saved.model.modelId || url!==saved.model.baseUrl) &&
+            <p role="status" className="text-xs text-critical">接收方将变更。请重新核对项目背景、历史来源、附件、记忆和命令诊断的披露范围。原请求独立结算。</p>}
           {selected && <p className="text-xs text-muted">
             {selected.api} · {selected.verifiedEndpoints.length ? `已核验地址 ${selected.verifiedEndpoints.join("、")}` : "此模型尚未核验计费上界。"}
           </p>}
@@ -144,10 +147,10 @@ export function AccountConnectionForm({ kind, saved, busy, onSave }: {
           <p className="text-xs text-muted">使用仅限此仓库、Contents 只读的细粒度 PAT。首次保存会准备官方本地 MCP，应用后审核工具定义。</p>
         </>}
         <label className={label}>{kind === "model" ? "API Key" : kind === "gmail" ? "应用专用密码" : "细粒度 PAT"}
-          <input type="password" name="secret" className={field} autoComplete="new-password" spellCheck={false} maxLength={2048} required={!(custom && allowLoopback)} disabled={kind === "model" && !canSaveModel} />
+          <input key={destination} type="password" name="secret" className={field} autoComplete="new-password" spellCheck={false} maxLength={2048} required={!(custom && allowLoopback)} disabled={kind === "model" && !canSaveModel} />
         </label>
         <label className="flex items-start gap-2 text-xs text-ink">
-          <input type="checkbox" name="authorize" required />
+          <input key={destination} type="checkbox" name="authorize" required />
           {kind === "model" ? "授权向上述 API 地址发送对话请求，费用受宿主预算限制。" :
             kind === "gmail" ? "授权读取这个 Gmail 账号中指定的文件夹。" : "授权读取指定仓库、分支和文件。"}
         </label>

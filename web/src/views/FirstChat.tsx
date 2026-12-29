@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button, TextArea } from "@earendil-works/elanor-react";
 import { api } from "../client/api";
+import { TaskFacts } from "../components/TaskFacts";
 import { currentSession } from "../client/request";
 import { clearDraft, draftKey, readDraft, writeDraft } from "../client/tab-drafts";
 import { projectPost, useProjectRefresh, type Summary } from "../client/projects";
@@ -36,6 +37,7 @@ export function FirstChat({ value, change, principal, epoch, disabled, open, set
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [setup, setSetup] = useState(false);
+  const pending=readDraft<{conversation?:string}>(draftKey(principal,epoch,"new","retry"))?.conversation;
   const content = value.trim();
   const blocked = busy || disabled || !principal || !epoch || !content;
   async function send() {
@@ -66,23 +68,28 @@ export function FirstChat({ value, change, principal, epoch, disabled, open, set
       // Preserve the same admission key even if a list refresh opens the new conversation first.
       const retry = draftKey(principal, epoch, id, "retry");
       writeDraft(retry, { key: chatKey, fingerprint });
+      writeDraft(key,{key:chatKey,fingerprint,conversation:id});
       const response = await api.sendChat(id, { content, chatKey, runtimeEpoch: epoch });
       if (session !== currentSession()) return;
       if (!response.data.ok) {
-        setError(response.data.message || "对话已创建，消息尚未确认。请用原消息重试。");
+        setError(response.data.message || "对话已创建，请核对原任务的受理结果。");
         return;
       }
       clearDraft(retry); clearDraft(key);
       change("", value);
       open(id);
     } catch {
-      setError("提交结果待确认。请恢复连接后用原消息重试。");
+      setError("提交结果待确认。请恢复连接后先核对原任务和会话列表。");
     } finally {
       lock.current = false;
       setBusy(false);
     }
   }
   return <div className="space-y-2 text-left">
+    {pending && !busy && <div>
+      <TaskFacts principal={principal} epoch={epoch} conversation={pending} refresh={error}/>
+      <Button type="button" hierarchy="secondary" onClick={()=>open(pending)}>打开原对话核对</Button>
+    </div>}
     <TextArea aria-label="首条消息" data-action="empty-chat-input" rows={3}
       placeholder="输入问题，Shift + Enter 换行" value={value} readOnly={busy}
       onChange={e => change(e.target.value)}
