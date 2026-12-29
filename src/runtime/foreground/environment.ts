@@ -23,7 +23,7 @@ export function compileJob(source: string): string {
 
 export function environment(scratch: string): Record<string, string> {
   const base = { HOME: scratch, TMP: scratch, TEMP: scratch, TMPDIR: scratch,
-    GIT_CONFIG_NOSYSTEM:"1", GIT_CONFIG_GLOBAL:join(scratch,"gitconfig"), GIT_TERMINAL_PROMPT:"0", PYTHONUTF8:"1", PYTHONNOUSERSITE:"1",
+    GIT_CONFIG_NOSYSTEM:"1", GIT_CONFIG_GLOBAL:join(scratch,"gitconfig"), GIT_TERMINAL_PROMPT:"0", PYTHONUTF8:"1", PYTHONNOUSERSITE:"1", PYTHONDONTWRITEBYTECODE:"1",
     NODE_DISABLE_COMPILE_CACHE: "1" };
   if (!win) return { ...base, PATH: dirname(process.execPath) + ":/usr/local/bin:/usr/bin:/bin", LANG: "C.UTF-8" };
   return { ...base, SystemRoot: "C:\\Windows", WINDIR: "C:\\Windows", USERPROFILE: scratch,

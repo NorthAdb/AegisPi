@@ -26,12 +26,16 @@ export type CommandAuthority = {
   current():boolean;
 };
 
-export type CommandInput = {command:string;cwd?:string;timeoutMs?:number;verification?:boolean};
+export type CommandInput = {command:string;args?:string[];cwd?:string;timeoutMs?:number;verification?:boolean};
+
+import { commandText,direct } from "./invocation.ts";
+export { commandText } from "./invocation.ts";
 
 // A guard against recognizable mistakes, never a sandbox for same-account code.
 function location(root:string,input:CommandInput,secrets:readonly string[]) {
-  const {command,cwd=".",timeoutMs=30000} = input;
-  if (Object.keys(input).some(key=>!["command","cwd","timeoutMs","verification"].includes(key)) ||
+  const {cwd=".",timeoutMs=30000} = input;
+  const command=commandText(input);
+  if (Object.keys(input).some(key=>!["command","args","cwd","timeoutMs","verification"].includes(key)) ||
       (input.verification!==undefined && typeof input.verification!=="boolean") ||
       typeof command!=="string" || !command.trim() || Buffer.byteLength(command)>2048 ||
       !Number.isInteger(timeoutMs) || timeoutMs<1 || timeoutMs>120000 ||
@@ -47,14 +51,18 @@ function location(root:string,input:CommandInput,secrets:readonly string[]) {
   }
   const stat=lstatSync(path,{bigint:true});
   if (!stat.isDirectory() || !stat.ino || realpathSync.native(path)!==path) throw Error();
-  return {path,identity:[stat.dev,stat.ino,stat.birthtimeNs].join("/")};
+  const program=direct(input);
+  return {path,identity:JSON.stringify([String(stat.dev),String(stat.ino),String(stat.birthtimeNs),program ?? null]),
+    ...(program ? {argv:program.argv} : {})};
 }
 
 export async function runCommand(db:DatabaseSync,call:LocalCall,auth:CommandAuthority,input:CommandInput) {
   const {binding,version,delegate,root,signal} = auth;
   const account = localAccount();
   const secrets = ()=>auth.secrets?.() ?? [];
-  const {command,timeoutMs=30000} = input;
+  const {timeoutMs=30000} = input;
+  let command:string;
+  try {command=commandText(input)} catch {return {status:"denied",cleanup:"not_started"} as const}
   const inspect = ()=>{try {return location(root,input,secrets());} catch {return null;}};
   const cwd = inspect();
   const env = environment("<temporary>");
@@ -88,7 +96,7 @@ export async function runCommand(db:DatabaseSync,call:LocalCall,auth:CommandAuth
       created = mkdtempSync(join(tmpdir(),"aegis-local-"));
       scratch = realpathSync.native(created);
     } catch { return notStarted(); }
-    const receipt = await foreground({cwd:cwd.path,scratch,command,capture:true,timeoutMs,
+    const receipt = await foreground({cwd:cwd.path,scratch,command,program:input.command,argv:cwd.argv,capture:true,timeoutMs,
       diagnosticFile:/^node --test --test-reporter=tap ([\w.-]{1,64})$/.exec(command)?.[1],
       signal:AbortSignal.any([signal,controller.signal]),
       authorizeRelease:()=>released=inspect()?.identity===cwd.identity && environment('<temporary>').PATH===env.PATH && permitted() && operation.release()});

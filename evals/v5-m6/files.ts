@@ -6,7 +6,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import type { ToolExecutionApi } from "@earendil-works/pi-durable";
 import { diagnosticReferences, entryLinks, rememberLinks, verificationStamp, observeRepair, references, type Discovery, type Repair } from "../../src/runtime/foreground/verification.ts";
-import { fileVersion, nativeFiles } from "../../src/runtime/foreground/files.ts";
+import { fileVersion, nativeFiles, repairBodies } from "../../src/runtime/foreground/files.ts";
 
 function gate() {
   let resolve!:()=>void;
@@ -32,6 +32,19 @@ async function call(name:string, args:object, fail=false, context=BACKGROUND_CON
   return JSON.stringify(result.output);
 }
 try {
+  const meaningful=(before:string,after:string,path="job.py")=>{
+    const bodies=repairBodies(path,before,after);
+    return bodies.originalBody!==bodies.currentBody;
+  };
+  const off="if valid:\n    setup()\nrun()\n",inside=off.replace("run()","    run()");
+  assert(meaningful(off,inside));
+  assert(!meaningful(off,inside,"notes.md"));
+  assert(!meaningful(inside,inside.replaceAll("    ","  ")));
+  assert(!meaningful(inside,inside.replace("setup()","setup()   ")));
+  assert(!meaningful("if a:\n  # noop\n  run()","if a:\n# noop\n  run()"));
+  assert(!meaningful('s="""\n'+off+'"""','s="""\n'+inside+'"""'));
+  assert(!meaningful("x = (\n  1\n)","x = (\n    1\n)"));
+  console.log("PASS Python statement nesting vs formatting, comments, strings and continuations");
   const cache=join(root,".cache");
   mkdirSync(cache);
   writeFileSync(join(cache,"output"),"1");

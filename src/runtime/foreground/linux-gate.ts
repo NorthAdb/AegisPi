@@ -17,13 +17,13 @@ socket.on("error", stop).on("close", stop).on("end", stop);
 const admission = setTimeout(stop, 5000);
 socket.write(JSON.stringify({ pid: process.pid, hello, start: id.start }) + "\n");
 createInterface({ input: socket }).once("line", line => {
-  const { shell, command, deadline, grant: received } = JSON.parse(line);
+  const { shell, command, argv, deadline, grant: received } = JSON.parse(line);
   if (received !== grant) return stop();
   const remaining = deadline - Date.now();
   if (remaining <= 0 || socket.destroyed) return stop();
   clearTimeout(admission);
   setTimeout(stop, remaining + 500);
-  const shellProcess = spawn(shell, ["--noprofile", "--norc", "-c", command], {
+  const shellProcess = spawn(argv ? argv[0] : shell, argv ? argv.slice(1) : ["--noprofile", "--norc", "-c", command], {
     stdio: ["ignore", "inherit", "inherit"],
   });
   shellProcess.on("error", stop).once("exit", code => {

@@ -13,7 +13,48 @@ export type Evidence = { path:string; version:string; before?:string; after?:str
 export function withoutComments(text:string) {
   return text.replace(/\/\*[\s\S]*?(?:\*\/|$)|<!--[\s\S]*?(?:-->|$)|\/\/[^\n]*|(?:^|\s)(?:#|-- )[^\n]*/gm," ");
 }
-const bodyDigest=(text:string)=>sha256Hex(withoutComments(text).replace(/\s+/g,""));
+// Only credit Python block-boundary edits for simple, unambiguous physical
+// lines. Ignore column widths. Multiline strings, continuations and nested
+// expressions retain the conservative text-only comparison.
+function blockShape(text:string) {
+  if (/'''|"""|\\[ \t]*\r?\n|^[ \t]*\t/m.test(text)) return;
+  const levels=[0],shape:number[]=[];
+  let header=false;
+  for (const raw of text.split(/\r?\n/)) {
+    const line=raw.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g,"S").split("#")[0]!.trimEnd();
+    if (!line) continue;
+    if (/['"]/.test(line)) return;
+    let balance=0;
+    for (const c of line) {
+      if ("([{".includes(c)) balance++;
+      if (")]}".includes(c) && --balance<0) return;
+    }
+    if (balance) return;
+    const column=line.length-line.trimStart().length;
+    if (column>levels.at(-1)!) {
+      if (!header) return;
+      levels.push(column);
+    }
+    while (column<levels.at(-1)!) levels.pop();
+    if (column!==levels.at(-1)) return;
+    shape.push(levels.length);
+    header=/^\s*(?:async\s+)?(?:def|class|if|elif|else|for|while|try|except|finally|with|match|case)\b.*:$/.test(line);
+  }
+  return shape.join(",");
+}
+
+export function repairBodies(path:string,before:string|undefined,after:string) {
+  const digest=(text:string)=>sha256Hex(withoutComments(text).replace(/\s+/g,""));
+  const originalBody=before===undefined ? undefined : digest(before);
+  const currentBody=digest(after);
+  if (path.endsWith(".py") && before!==undefined && originalBody===currentBody) {
+    const a=blockShape(before),b=blockShape(after);
+    if (a && b && a!==b && a.split(",").length===b.split(",").length &&
+        before.split(/\r?\n/).map(s=>s.trimStart()).join("\n")===after.split(/\r?\n/).map(s=>s.trimStart()).join("\n"))
+      return {originalBody:sha256Hex(originalBody+a),currentBody:sha256Hex(currentBody+b)};
+  }
+  return {originalBody,currentBody};
+}
 
 type Access = {
   root:string;
@@ -189,7 +230,7 @@ export function nativeFiles(access:Access, state={created:new Map<string,string>
             installed.set(key,version);
             pages.delete(key);
             access.record({path,version,before,after:sha256Hex(content),
-              originalBody:snapshot===undefined ? undefined : bodyDigest(snapshot),currentBody:bodyDigest(content)});
+              ...repairBodies(path,snapshot,content)});
           }
           return result;
         };

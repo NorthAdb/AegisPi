@@ -25,9 +25,9 @@ const goals:Record<string,string>={
   iterative:"找出项目验证失败的原因，逐步修复，保留原测试并核对最终结果。"
 };
 const subset=process.argv.slice(2);
-assert(subset.length===0 || (subset.length===1 && subset[0]==="--iterative-only"));
-if (subset.length) console.log("SUBSET iterative only");
-for (const group of subset.length ? ["iterative"] : ["iterative","association","environment","java","ts","docs","git","python","effects","only","blind","withdraw"]) {
+assert(subset.length===0 || (subset.length===1 && (subset[0]==="--iterative-only" || subset[0]==="--python-only")));
+if (subset.length) console.log("SUBSET",subset[0]);
+for (const group of subset.length ? [subset[0]==="--python-only"?"python":"iterative"] : ["iterative","association","environment","java","ts","docs","git","python","effects","only","blind","withdraw"]) {
   const dir=mkdtempSync(join(tmpdir(),"m76-"));
   const root=realpathSync.native(mkdtempSync(resolve(group==="docs" ? ".." : ".","aegis-projects-")));
   const win=process.platform==="win32";
@@ -65,7 +65,7 @@ for (const group of subset.length ? ["iterative"] : ["iterative","association","
       async function series(key:string, rounds:{name:string;arguments:Record<string,unknown>}[][]) {
         const scripts=rounds.map((round,i)=>({kind:"tool_call" as const,modelId:router,
           toolCalls:round.map((call,j)=>({...call,id:key+i+"x"+j}))}));
-        await fake.queue({watchMarkers:["CHECK_1_2","CHECK_4_3","CHECK_4_5","SYNTHETIC_","COGNITIVE_","CONSOLE","TS2322","ValueError","cannot find symbol","SYNTHETIC_DIAGNOSTIC_76"],scripts:[...scripts,{kind:"text",modelId:router,text:"checked"}]});
+        await fake.queue({watchMarkers:["CHECK_1_2","CHECK_4_3","CHECK_4_5","SYNTHETIC_","COGNITIVE_","CONSOLE","TS2322","SyntaxError","ValueError","cannot find symbol","SYNTHETIC_DIAGNOSTIC_76"],scripts:[...scripts,{kind:"text",modelId:router,text:"checked"}]});
         await withPulses(()=>post("projects/context",{conversationId,runtimeEpoch,
           selection:{mode:"directoryPulse",projectId,revision:3}}),async () => {
           await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey:key,content:goals[group] ?? "检查项目状态并核实结果。"});
@@ -87,8 +87,8 @@ for (const group of subset.length ? ["iterative"] : ["iterative","association","
         assert.equal(result!.failed,data.code!==0);
         return data;
       }
-      async function repair(key:string,command:string,cwd:string,path:string,oldText:string,newText:string,marker:string,verify:string[]=[]) {
-        const call={name:"shell",arguments:{command,cwd,verification:true}};
+      async function repair(key:string,command:string,cwd:string,path:string,oldText:string,newText:string,marker:string,verify:string[]=[],args?:string[]) {
+        const call={name:"shell",arguments:{command,cwd,verification:true,...(args ? {args} : {})}};
         const results=await series(key,[[call,shell("node unwanted.cjs"),change("unwanted.cjs","unwanted","changed")],
           [read(path)],[change(path,oldText,newText)],[call],...verify.map(cmd=>[shell(cmd,cwd)])]);
         assert.deepEqual(results.map(r=>r.failed),[true,true,true,false,false,false,...verify.map(()=>false)],JSON.stringify(results));
@@ -99,7 +99,7 @@ for (const group of subset.length ? ["iterative"] : ["iterative","association","
         assert((await fake.stats()).records.at(-1)?.markerHits?.[marker]);
         assert(results[3]!.text.includes(oldText) && get(path).includes(newText));
         assert.equal(JSON.parse(results[5]!.text).code,0);
-        return {fail,checks:results.slice(6).map(r=>JSON.parse(r.text))};
+        return {fail,success:JSON.parse(results[5]!.text),checks:results.slice(6).map(r=>JSON.parse(r.text))};
       }
       if (only) {
         const call=shell("node once.cjs");
@@ -451,9 +451,10 @@ for (const group of subset.length ? ["iterative"] : ["iterative","association","
           put("资料 甲/total.py", "from inputs import inputs\nfrom pathlib import Path\nvalues=[int(x) for f in inputs() for x in f.read_text().splitlines()]\nPath('out.txt').write_text(str(sum(values)))");
           const inputs=()=>["a.csv","b.csv","inputs.py"].map(name=>get("资料 甲/"+name));
           const saved=inputs();
-          const {fail:broken}=await repair("pyrepair",python+" -B total.py","资料 甲","资料 甲/total.py","splitlines()]","splitlines() if x.strip()]","ValueError");
+          const {fail:broken}=await repair("pyrepair",python+" total.py","资料 甲","资料 甲/total.py","splitlines()]","splitlines() if x.strip()]","ValueError");
           assert(broken.diagnostics.stderr.includes("ValueError"));
           assert.deepEqual(inputs(),saved);
+          assert(!existsSync(join(root,"资料 甲/__pycache__")));
           const rows=["a","b"].flatMap(f=>get("资料 甲/"+f+".csv").trim().split("\n").map(Number));
           assert.equal(rows.length,3);
           assert.equal(get("资料 甲/out.txt"),String(rows.reduce((a,b)=>a+b)));
@@ -475,7 +476,17 @@ for (const group of subset.length ? ["iterative"] : ["iterative","association","
           assert.equal((await run(python+" -m venv --without-pip --copies venv")).code,0);
           put("checkenv.py","import sys; print(sys.prefix != sys.base_prefix)");
           assert.equal((await run(win?".\\venv\\Scripts\\python.exe checkenv.py":"./venv/bin/python checkenv.py")).diagnostics.stdout.trim(),"True");
-          put("资料 甲/cache.py","import inputs\nraise ValueError('synthetic')");
+          const indent="资料 甲/计算 结果.py";
+          put(indent,"def main():\n    value = 42\nreturn value\nprint(main())\n");
+          const direct=await repair("pynest",python,".",indent,"return value","    return value","SyntaxError",[],[indent]);
+          assert.equal(direct.fail.code,1);
+          assert.equal(direct.success.diagnostics.stdout.trim(),"42");
+          put("literal.py","import sys\nassert sys.argv[1:]==['space here', '$x', 'a;b']\nprint('literal ok')");
+          const check=await series("literal",[[{name:"shell",arguments:{command:python,args:["literal.py","space here","$x","a;b"],verification:true}}]]);
+          assert.equal(JSON.parse(check[0]!.text).diagnostics.stdout.trim(),"literal ok");
+          assert(!existsSync(join(root,"资料 甲/__pycache__")));
+          console.log("PASS direct Python, literal args, indentation repair, cache-free package imports");
+          put("资料 甲/cache.py","import sys\nsys.dont_write_bytecode=False\nimport inputs\nraise ValueError('synthetic')");
           const cache=await series("cache",[[{name:"shell",arguments:{command:python+" cache.py",cwd:"资料 甲",verification:true}}],
             [read("资料 甲/cache.py")],[shell("node --version")]]);
           assert.deepEqual(cache.map(r=>r.failed),[true,false,true]);
