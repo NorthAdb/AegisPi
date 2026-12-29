@@ -447,11 +447,14 @@ for (const group of subset.length ? [subset[0]==="--python-only"?"python":"itera
         if (py.code===0) {
           mkdirSync(join(root,"资料 甲"));
           put("资料 甲/a.csv","3\n4\n"); put("资料 甲/b.csv","5\n\n");
-          put("资料 甲/inputs.py","from pathlib import Path\ndef inputs(): return [Path('a.csv'),Path('b.csv')]");
+          const counter=join(dir,"python-launches");
+          put("资料 甲/inputs.py","from pathlib import Path\nwith open("+JSON.stringify(counter)+",'ab') as f: f.write(b'x')\ndef inputs(): return [Path('a.csv'),Path('b.csv')]");
           put("资料 甲/total.py", "from inputs import inputs\nfrom pathlib import Path\nvalues=[int(x) for f in inputs() for x in f.read_text().splitlines()]\nPath('out.txt').write_text(str(sum(values)))");
           const inputs=()=>["a.csv","b.csv","inputs.py"].map(name=>get("资料 甲/"+name));
           const saved=inputs();
-          const {fail:broken}=await repair("pyrepair",python+" total.py","资料 甲","资料 甲/total.py","splitlines()]","splitlines() if x.strip()]","ValueError");
+          const evidence=()=>host.govDb.prepare("SELECT receipt,local_hash,action,recheck_of,projection FROM project_receipts WHERE project_id=? AND local_kind='shell' ORDER BY rowid").all(projectId);
+          const prior=evidence().length;
+          const {fail:broken,success:fixed}=await repair("pyrepair",python+" total.py","资料 甲","资料 甲/total.py","splitlines()]","splitlines() if x.strip()]","ValueError");
           assert(broken.diagnostics.stderr.includes("ValueError"));
           assert.deepEqual(inputs(),saved);
           assert(!existsSync(join(root,"资料 甲/__pycache__")));
@@ -462,6 +465,33 @@ for (const group of subset.length ? [subset[0]==="--python-only"?"python":"itera
           const actual=get("资料 甲/out.txt");
           assert(complete(rows,actual));
           assert(!complete(rows.slice(0,2),actual) && !complete(rows,actual.slice(0,1)) && !complete(rows,"7"));
+          const last=(await conv.context(ctx)).messages.at(-1);
+          const good={
+            originals:inputs(),artifact:readFileSync(join(root,"资料 甲/out.txt")),
+            launches:readFileSync(counter,"utf8"),receipts:evidence().slice(prior),
+            before:broken.code,after:fixed.code,
+            delivered:last?.role==="assistant" && last.content.some(p=>p.type==="text" && p.text==="checked")
+          };
+          function accepts(sample:typeof good) {
+            const [a,b]=sample.receipts;
+            return sample.delivered && sample.launches==="xx" && sample.before===1 && sample.after===0 &&
+              sample.originals.length===saved.length && saved.every((value,i)=>value===sample.originals[i]) &&
+              sample.artifact.equals(Buffer.from(String(rows.reduce((sum,n)=>sum+n)))) &&
+              sample.receipts.length===2 && !!a && !!b && !!a.local_hash && a.local_hash===b.local_hash &&
+              a.action==="local_exited_verified/1" && b.action==="local_exited_verified/0" &&
+              a.projection==="prepared" && b.projection==="prepared" && !!a.receipt && !!b.receipt &&
+              a.receipt!==b.receipt && a.recheck_of===null && b.recheck_of===a.receipt;
+          }
+          assert(accepts(good));
+          const [first,second]=good.receipts;
+          const mutations:Partial<typeof good>[]=[
+            {artifact:Buffer.alloc(0)},{artifact:Buffer.from("7")},{after:1},
+            {originals:["4\n3\n",...saved.slice(1)]},{launches:"xxx"},{delivered:false},
+            {receipts:[first!,{...second,recheck_of:null}]},
+            {receipts:[first!,{...second,local_hash:"different"}]}
+          ];
+          for (const bad of mutations) assert.equal(accepts({...good,...bad}),false);
+          console.log("PASS F08 Python fixture, one accepted and",mutations.length,"rejected, delivery to Pi context");
           // The shell splits a quoted path differently from the reference
           // scanner. The absolute Python frame must identify the edited file.
           const script="资料 甲/check data.py";

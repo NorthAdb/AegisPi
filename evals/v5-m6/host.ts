@@ -11,6 +11,7 @@ import { createProjectStore } from "../../src/governance/project-store.ts";
 
 import { projectSources } from "../../src/runtime/project-sources.ts";
 import { directoryPin, managedRecord } from "../../src/governance/managed-directory.ts";
+import { currentLocalSubmission } from "../../src/runtime/foreground/lease.ts";
 
 const dir = mkdtempSync(join(tmpdir(),"m6-host-"));
 const root = realpathSync.native(mkdtempSync(resolve("aegis-repair-")));
@@ -203,10 +204,10 @@ try {
       const { MinimalCdpClient } = await import("../../tests/support/cli-helpers.ts");
       const { clickConsole } = await import("../../tests/support/browser-evidence.ts");
       const endpoint = "http://127.0.0.1:"+browser.debugPort+"/json";
-      const target = await (await fetch(endpoint+"/new?about:blank",{method:"PUT"})).json();
-      const tab = await MinimalCdpClient.connect(target.webSocketDebuggerUrl);
-      await holdTest("close-tab");
-      try {
+      async function startTab(cut:string) {
+        const target = await (await fetch(endpoint+"/new?about:blank",{method:"PUT"})).json();
+        const tab = await MinimalCdpClient.connect(target.webSocketDebuggerUrl);
+        await holdTest(cut);
         await tab.send("Emulation.setDeviceMetricsOverride",{width:1280,height:860,deviceScaleFactor:1,mobile:false});
         await tab.send("Page.navigate",{url:app.origin});
         await tab.waitFor("!!document.querySelector('[data-nav-view=chat]')");
@@ -215,9 +216,13 @@ try {
         await tab.waitFor("document.querySelector('[data-managed-files] summary')?.textContent.includes('可信本机')");
         assert.equal(await tab.evalJs("document.visibilityState"),"visible");
         await clickConsole(tab,"[data-chat-input]");
-        await tab.send("Input.insertText",{text:"check after close"});
+        await tab.send("Input.insertText",{text:cut==="close-tab"?"check after close":"check after "+cut});
         await clickConsole(tab,"[data-action=send-chat]");
-        assert((await fake.waitBarrier("close-tab",10000)).arrived);
+        assert((await fake.waitBarrier(cut,10000)).arrived);
+        return {tab,target};
+      }
+      const {tab,target}=await startTab("close-tab");
+      try {
         const admitted = db.prepare("SELECT chat_key,submission_id FROM chat_commands WHERE conversation_id=? AND status='ADMITTED'").all(second);
         assert.equal(admitted.length,1);
         const count = (await fake.stats()).totalPhysicalRequests;
@@ -262,6 +267,40 @@ try {
       const page = browser.cdp;
       assert.equal(await page.evalJs("document.querySelector('[data-chat-input]')?.value"),"analysis draft");
       console.log("PASS closed tab, other draft retained, no dispatch");
+
+      // Keep the original document alive but unable to answer. A new
+      // document or a late answer must never revive the expired operation.
+      for (const cut of ["reload","offline","frozen"]) {
+        const {tab,target}=await startTab(cut);
+        try {
+          const id={...owner,runtimeEpoch,conversationId:second};
+          const lease=await eventually(async()=>currentLocalSubmission(db,id)?.owner?.waiting && currentLocalSubmission(db,id));
+          assert(lease && host.canUseTool(second,"shell"));
+          const network=(offline:boolean)=>tab.send("Network.emulateNetworkConditions",{
+            offline,latency:0,downloadThroughput:-1,uploadThroughput:-1});
+          if (cut==="reload") await tab.send("Page.reload");
+          if (cut==="offline") {await tab.send("Network.enable");await network(true)}
+          if (cut==="frozen") await tab.send("Page.setWebLifecycleState",{state:"frozen"});
+          const at=Date.now();
+          await eventually(async()=>!host.canUseTool(second,"shell"),15500);
+          // Allow for the sampling interval only. The actual expiry may
+          // never be extended by a query or by the other live document.
+          assert(lease.until<=at+15000);
+          const elapsed=Date.now()-at;
+          if (cut==="offline") await network(false);
+          if (cut==="frozen") await tab.send("Page.setWebLifecycleState",{state:"active"});
+          await tab.waitFor("!!document.querySelector('[data-nav-view=chat]')");
+          await new Promise(resolve=>setTimeout(resolve,3200));
+          assert(!currentLocalSubmission(db,id) && !host.canUseTool(second,"shell"));
+          console.log("PASS page loss",cut,"last lease remaining ms",lease.until-at,"observed loss ms",elapsed);
+        } finally {
+          await page.send("Target.closeTarget",{targetId:target.id});
+          tab.close();
+          await fake.releaseBarrier(cut);
+        }
+        await next.waitForIdle(ctx);
+        noLaunch();
+      }
 
       // A fresh explicit task on the remembered binding. Stop only after the child has actually run.
       const marker = join(root,"started");
