@@ -5,7 +5,7 @@ import { checkSchema } from "./db.ts";
 
 export const generationFile = ".aegis-generation.json";
 export const sdkGeneration = "1.12.0";
-export const generationLock = "7159dbd581f98fff0c3fe8fa03a8e030e28e776a402dc5ecb7025ef1ca459cef";
+export const generationLock = "5436f05ef51e8d3961894a14250874ebf66ce85e7e442c2ab4befdf26485724c";
 const program = path.resolve(import.meta.dirname, "../..");
 const databases = ["aegis-gov.sqlite", "pi-durable.sqlite"];
 
@@ -19,7 +19,7 @@ export function checkProgram() {
   requireMatch(createHash("sha256").update(lockBytes).digest("hex") === generationLock);
   const manifestBytes = bytes("package.json");
   requireMatch(createHash("sha256").update(manifestBytes).digest("hex") ===
-    "632298f6add538e32d20b6fb41b18b261b97bc472f0af85a26e477fbb1d7591c");
+    "1dabc6b2ed9b6744c056608ba2177dc4c57d2a02989cb5d15635ad8f9d244230");
   const manifest = JSON.parse(manifestBytes.toString());
   const lock = JSON.parse(lockBytes.toString());
   for (const name of ["chord", "pi-ai", "pi-codemode", "pi-durable", "pi-mcp", "pi-telemetry", "pi-schema"]) {
