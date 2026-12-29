@@ -176,3 +176,7 @@ node tests/sandbox/download-and-execute.ts
 当前构建单独运行 `node tests/performance/pi-host.ts`，核 33 次请求与创建、提交、等待空闲的分段耗时。`node tests/check.ts load --run` 先核流式结果跨块脱敏和撤权，再在同会话每 15 轮核请求与回复，至 60 轮，再跑当前构建空闲与 Docker 负载对照。使用本地测试镜像。治理库冷暖打开只记采样，首 Token 界面数值在 governance-console 另验。旧 SDK 升级及旧引擎比速已归档。真实图片探针 probe-deepseek-image-live 需另行授权，未加入本地自动组或 CI。
 
 性能对照输出 `performance-comparison.json`。按 [ADR-0017](../docs/adr/0017-performance-targets.md) 测量五轮暖沙箱，每轮 ≤60 秒。Watchdog 交替测量 60 对，每个会话恰好两次物理请求。按 [ADR-0031](../docs/adr/0031-watchdog-latency.md) 独立核对增量 p50 ≤250 毫秒且 p95 ≤1000 毫秒。历史报告使用对应提交的读取工具。
+
+**B01**　
+ode tests/governance/task-facts.ts 检查只读与授权，
+ode evals/v5-m6/projects.ts --iterative-only 仅核真实多轮修复和原任务查询。v5-ci 继续选择完整 projects。

@@ -1,4 +1,5 @@
 import { directConsole } from "./local-request.ts";
+import { readTaskFacts } from "../governance/task-facts.ts";
 import { directoryPin, managedRecord } from "../governance/managed-directory.ts";
 import { writeAuditEvent } from "../governance/db.ts";
 import { analysisOnly, restrictToAnalysis, setWorkspacePaused, workspacePaused } from "../governance/conversation-workspace.ts";
@@ -101,6 +102,28 @@ export function registerConversationWrites(app: WebApp, services: Pick<RouteServ
       runtimeEpoch: config.host.runtimeEpoch,
       budgetTaskId,
     });
+  });
+
+  // Keys are never carried in a URL. This is deliberately separate from
+  // admission/reconciliation, both of which can change durable state.
+  app.post("/api/conversations/:id/facts",bodyLimit({maxSize:2048}),async c=>{
+    c.header("cache-control","no-store");
+    const body=await c.req.json().catch(()=>null);
+    const principalId=c.get("authSession").principalId;
+    const conversationId=c.req.param("id");
+    const {govDb:db,runtimeEpoch}=config.host;
+    if (!body || typeof body.chatKey!=="string" || !body.chatKey.trim() ||
+        Object.keys(body).some(key=>!["runtimeEpoch","chatKey"].includes(key))) return c.json({ok:false},400);
+    if (runtimeEpoch!==body.runtimeEpoch) return c.json({ok:false},403);
+    try {
+      if (!verifyActiveEpochConversationAccess(conversationId,principalId)) return c.json({ok:false},403);
+      const scope=db.prepare("SELECT scope_id FROM conversation_scopes WHERE principal_id=? AND runtime_epoch=? AND conversation_id=?")
+        .get(principalId,runtimeEpoch,conversationId);
+      if (!scope) return c.json({ok:false},403);
+      const facts=readTaskFacts(db,{principalId,runtimeEpoch,conversationId,scopeId:String(scope.scope_id)},body.chatKey.trim());
+      if (!facts) return c.json({ok:false},403);
+      return c.json({ok:true,runtimeEpoch,conversationId,...facts});
+    } catch { return c.json({ok:false,code:"facts_unavailable"},503); }
   });
 
   // V04: Idempotent cross-DB chat admission requiring explicit runtimeEpoch and chatKey

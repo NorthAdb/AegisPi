@@ -24,7 +24,10 @@ const goals:Record<string,string>={
   python:"汇总所有数据，修复处理异常，核对输出。",
   iterative:"找出项目验证失败的原因，逐步修复，保留原测试并核对最终结果。"
 };
-for (const group of ["iterative","association","environment","java","ts","docs","git","python","effects","only","blind","withdraw"]) {
+const subset=process.argv.slice(2);
+assert(subset.length===0 || (subset.length===1 && subset[0]==="--iterative-only"));
+if (subset.length) console.log("SUBSET iterative only");
+for (const group of subset.length ? ["iterative"] : ["iterative","association","environment","java","ts","docs","git","python","effects","only","blind","withdraw"]) {
   const dir=mkdtempSync(join(tmpdir(),"m76-"));
   const root=realpathSync.native(mkdtempSync(resolve(group==="docs" ? ".." : ".","aegis-projects-")));
   const win=process.platform==="win32";
@@ -336,6 +339,28 @@ for (const group of ["iterative","association","environment","java","ts","docs",
         assert.deepEqual(chain.map(r=>r.recheck_of),[null,chain[0]!.receipt,chain[1]!.receipt]);
         assert(chain.every(r=>r.reviewed_at===null && r.projection==="prepared"));
         assert(!(await info()).review);
+        const query="conversations/"+conversationId+"/facts";
+        const input={runtimeEpoch,chatKey:"iterate"};
+        const counts=()=>host.govDb.prepare("SELECT (SELECT count(*) FROM budget_reservations) bills, (SELECT count(*) FROM project_receipts) operations, (SELECT count(*) FROM chat_commands) chats").get();
+        const prior=counts();
+        const facts=await post(query,input);
+        assert.equal(facts.admission,"ADMITTED");
+        assert.equal(facts.run?.inputs,1);
+        assert.equal(facts.run.delivery,"unknown");
+        assert.equal(facts.run.cost.requestCount,records.length);
+        assert.equal(facts.run.local.filter((op:{file:unknown})=>op.file).length,3);
+        assert.deepEqual(facts.run.local.filter((op:{kind:string})=>op.kind==="shell")
+          .map((op:{exit:number;recheckOf:string|null})=>[op.exit,op.recheckOf]),
+          rows.map(r=>[Number(String(r.action).split("/")[1]),r.recheck_of ? String(r.recheck_of).slice(-12) : null]));
+        assert(!JSON.stringify(facts).includes("check.cjs"));
+        assert.deepEqual(await post(query,input),facts);
+        assert.equal((await post(query,{...input,chatKey:"not-here"})).admission,"UNKNOWN");
+        await post(query,{...input,runtimeEpoch:"old"},403);
+        await post(query,{...input,content:"different"},400);
+        assert.deepEqual(counts(),prior);
+        assert.equal((await fake.stats()).records.length,12);
+        assert.equal(readFileSync(launches,"utf8"),"xxx");
+        console.log("PASS repeated receipt query: no new launches, reservations, requests or writes");
         console.log("PASS separate observations, two-file repair, independent command, 7/7/0 linked, no human review");
       }
       if (group==="git") {

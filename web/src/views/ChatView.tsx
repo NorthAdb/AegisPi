@@ -1,3 +1,4 @@
+import { TaskFacts } from "../components/TaskFacts";
 import { ProjectHighlight } from "./ProjectLinks";
 import { FirstChat, RecentProjects } from "./FirstChat";
 import { ChatProject } from "./ChatProject";
@@ -448,7 +449,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
           `提交失败：${res.data.message ?? "本机暂时无法受理，请重试。"}`);
       }
     } catch {
-      setChatError("提交结果待确认。请检查本机连接，再用同一条消息重试。");
+      setChatError("提交结果待确认。请先核对原任务，保留消息和附件，避免重复提交。");
     } finally {
       inFlight.current = false;
       setSending(false);
@@ -1089,6 +1090,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 <button type="button" className="mt-1 font-semibold underline" onClick={onOpenMemory}>管理记忆授权</button>
               </details>
             )}
+            {selectedConversationId && snapshot?.isActiveEpoch && snapshot.runtimeEpoch===activeRuntimeEpoch &&
+              snapshot.conversationId===selectedConversationId && !snapshot.revokedSourceCount && !modelTest &&
+              <TaskFacts key={projectKey} principal={principalId} epoch={activeRuntimeEpoch}
+                conversation={selectedConversationId} latest={snapshot.chatCommands.at(-1)?.chatKey}
+                refresh={JSON.stringify([runs[0]?.updatedAt,sending,chatError])}/>}
             {chatError && <p role="alert" className="mb-2 text-xs text-critical">{chatError}</p>}
             {foreground?.reviewLocal && <p role="status" data-local-review className="mb-2 text-xs text-muted">
               本机任务已中断。先核查项目回执和实际文件，结果不明时请勿重跑。已记住且仍有效的委托可发送新消息，一次性委托请另开对话重新授权。

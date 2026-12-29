@@ -3,6 +3,7 @@ import { hasConversationAccess } from "./access.ts";
 import { verifyProposalSourcesReadAuthorized } from "./policy.ts";
 import { isPrincipalAuthorizedForScope, type ScopeRow } from "./approvals.ts";
 import { mintId } from "./canonical.ts";
+import { operationKey } from "./local-operation.ts";
 import { withImmediateTx, writeAuditEvent } from "./db.ts";
 import { correctedBillSql, summarizePromptCache, type BudgetReservationRow } from "./budget.ts";
 import { REQUEST_AUTHORITY_ENTITY_TYPE, TOOL_ROUND_AUTHORITY_ENTITY_TYPE } from "./request-authority.ts";
@@ -85,6 +86,7 @@ export function startOrUpdateConversationRun(
     scopeId: string;
     piGenerationTaskId?: string | null;
     firstEntryId?: number | null;
+    submissionIds?: number[];
     status?: ConversationRunStatus;
     routineId?: string | null;
     triggerId?: string | null;
@@ -97,15 +99,22 @@ export function startOrUpdateConversationRun(
         | ConversationRunRow
         | undefined;
       if (existing) {
+        if (existing.runtime_epoch !== params.runtimeEpoch || existing.principal_id !== params.principalId ||
+            existing.conversation_id !== params.conversationId || existing.scope_id !== params.scopeId) throw Error("run_identity_changed");
+        const summary = JSON.parse(existing.summary_json);
+        // afterRun no longer has the placed inputs. Never erase earlier evidence.
+        if (params.submissionIds?.length) {
+          summary.inputs = [...new Set([...(summary.inputs ?? []), ...params.submissionIds])];
+        }
         db.prepare(
           `UPDATE conversation_runs
-              SET pi_generation_task_id = COALESCE(?, pi_generation_task_id),
+              SET summary_json = ?, pi_generation_task_id = COALESCE(?, pi_generation_task_id),
                   first_entry_id = COALESCE(?, first_entry_id),
                   status = COALESCE(?, status),
                   updated_at = ?
             WHERE run_id = ?`,
         ).run(
-          params.piGenerationTaskId ?? null,
+          JSON.stringify(summary), params.piGenerationTaskId ?? null,
           params.firstEntryId ?? null,
           params.status ?? null,
           params.now,
@@ -121,7 +130,7 @@ export function startOrUpdateConversationRun(
          pi_generation_task_id, first_entry_id, last_entry_id, answer_entry_id,
          status, failure_reason, started_at, ended_at, wait_ms,
          tool_calls_count, model_requests_count, routine_id, trigger_id, summary_json, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, ?, NULL, 0, 0, 0, ?, ?, '{}', ?)`,
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, ?, NULL, 0, 0, 0, ?, ?, ?, ?)`,
     ).run(
       runId,
       params.runtimeEpoch,
@@ -134,6 +143,7 @@ export function startOrUpdateConversationRun(
       params.now,
       params.routineId ?? null,
       params.triggerId ?? null,
+      JSON.stringify(params.submissionIds?.length ? {inputs:params.submissionIds} : {}),
       params.now,
     );
     return db.prepare("SELECT * FROM conversation_runs WHERE run_id = ?").get(runId) as unknown as ConversationRunRow;
@@ -222,6 +232,8 @@ export function recordConversationRunTool(
       entityType: "run_tool", entityId: params.toolTaskId,
       eventKey: `run-tool:${params.runtimeEpoch}:${params.toolTaskId}`,
       eventType: "run_tool_finished", occurredAt: params.now,
+      evidenceRef: ["shell","edit","write"].includes(params.step.name)
+        ? operationKey(params.runtimeEpoch,params.conversationId,params.toolTaskId,params.step.callId) : null,
       details: { runtimeEpoch: params.runtimeEpoch, conversationId: params.conversationId, piTaskId: params.toolTaskId },
     });
     if (!inserted) return;
@@ -273,7 +285,7 @@ export function summarizeLowCacheCost(rows: Array<Pick<BudgetReservationRow,
   return { chargedMu, lowHitMu, percent: chargedMu > 0 ? lowHitMu / chargedMu * 100 : null };
 }
 
-function computeRunLedgerCost(db: DatabaseSync, run: ConversationRunRow): RunCostLedgerBreakdown {
+export function computeRunLedgerCost(db: DatabaseSync, run: ConversationRunRow): RunCostLedgerBreakdown {
   // The Pi task ID in the reservation comes from the trusted budget wrapper.
   const rows = db
     .prepare(

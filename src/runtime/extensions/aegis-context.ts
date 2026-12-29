@@ -65,7 +65,7 @@ export interface AegisContextExtensionOptions {
 
 export function createAegisContextExtension(options: AegisContextExtensionOptions): Extension {
   const nowFn = options.now ?? (() => Date.now());
-  const trackRun = (conversationId: string, run: Pick<LiveRun, "first" | "taskId">): string | undefined => {
+  const trackRun = (conversationId: string, run: Pick<LiveRun, "first" | "taskId"> & Partial<Pick<LiveRun,"inputs">>): string | undefined => {
     if (run.first === undefined) return undefined;
     const runtimeEpoch = options.getRuntimeEpoch();
     const { principalId, scopeId } = options.resolveConversationAuth(conversationId);
@@ -79,6 +79,7 @@ export function createAegisContextExtension(options: AegisContextExtensionOption
       ).get(runtimeEpoch, conversationId) as { routine_id: string; trigger_id: string } | undefined;
       startOrUpdateConversationRun(options.govDb, {
         runId, runtimeEpoch, conversationId, principalId, scopeId, firstEntryId: Number(run.first),
+        submissionIds: run.inputs?.map(Number),
         piGenerationTaskId: String(run.taskId), routineId: trigger?.routine_id, triggerId: trigger?.trigger_id, now: nowFn(),
       });
     }

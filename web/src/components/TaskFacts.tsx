@@ -1,0 +1,71 @@
+import { useEffect, useState } from "react";
+import { reqJson } from "../client/request";
+import { draftKey,readDraft } from "../client/tab-drafts";
+import type { ConversationRunSummaryView } from "../client/api";
+
+type Facts = {
+  ok:boolean;runtimeEpoch:string;conversationId:string;admission:string;commandId:string|null;
+  run:null|{
+    id:string;status:string;inputs:number;toolCompletions:number;cost:ConversationRunSummaryView["cost"];
+    answer:"recorded"|"unknown";delivery:"unknown";
+    local:Array<{operation:string;kind:string;exit:number|null;reviewed:boolean;changesObserved:true|null;
+      file:null|{before:string|null;after:string};recheckOf:string|null;state:string}>;
+  };
+};
+
+const admission:Record<string,string>={REGISTERED:"登记中",PENDING_RECONCILE:"受理待核对",ADMITTED:"已受理",FAILED:"受理失败"};
+const charge=(mu:number)=>"$"+(mu/1e6).toFixed(6);
+
+// Mounted only for the active authorized conversation. Never resubmit a draft
+// when checking it. Discard stale responses even if abort races with JSON parsing.
+export function TaskFacts({principal,epoch,conversation,latest,refresh}:{
+  principal:string;epoch:string;conversation:string;latest?:string;refresh:string;
+}) {
+  const [version,setVersion]=useState(0);
+  const [state,setState]=useState<{key:string;data?:Facts}>();
+  const pending=["","steer"].map(mode=>readDraft<{key:string}>(draftKey(principal,epoch,conversation,"retry",mode))?.key)
+    .filter((key):key is string=>!!key);
+  const keys=[...new Set([...pending,...(latest?[latest]:[])])];
+  const [selected,setSelected]=useState<string>();
+  const chatKey=selected && keys.includes(selected) ? selected : keys[0];
+  const [open,setOpen]=useState(false);
+  const key=JSON.stringify([principal,epoch,conversation,chatKey,version,refresh]);
+  const load=open || !!pending.length;
+  useEffect(()=>{
+    if (!load || !chatKey) return;
+    const controller=new AbortController();
+    void reqJson<Facts>("/api/conversations/"+encodeURIComponent(conversation)+"/facts",{
+      method:"POST",cache:"no-store",signal:AbortSignal.any([controller.signal,AbortSignal.timeout(12000)]),
+      body:JSON.stringify({runtimeEpoch:epoch,chatKey}),
+    }).then(({data})=>{
+      if (controller.signal.aborted) return;
+      setState({key,data:data.ok && data.runtimeEpoch===epoch && data.conversationId===conversation ? data : undefined});
+    }).catch(()=>{if(!controller.signal.aborted)setState({key})});
+    return ()=>controller.abort();
+  },[key,epoch,conversation,chatKey,load]);
+  if (!chatKey) return null;
+  const current=state?.key===key ? state : undefined;
+  const run=current?.data?.run;
+  return <details className="mb-2 text-xs text-secondary" data-task-facts open={open}
+    onToggle={event=>setOpen(event.currentTarget.open)}>
+    <summary className="cursor-pointer">{pending.length?"上次提交待核对":"核对最近任务"}
+      {current?.data && " · "+(admission[current.data.admission] ?? "接纳未知")}</summary>
+    <div className="my-2 max-h-48 overflow-auto space-y-1" role="status">
+      {keys.length>1 && <select value={chatKey} aria-label="核对哪次提交" onChange={e=>setSelected(e.target.value)}>
+        {keys.map(k=><option key={k} value={k}>{pending.includes(k)?"待核实":"最近已登记"} · {k.slice(-8)}</option>)}
+      </select>}
+      {!current ? "正在核对…" : !current.data ? "暂时无法核对，请检查连接与权限。" : <>
+        <div>{admission[current.data.admission] ?? "未查到确切受理记录"} · {current.data.commandId?.slice(-8) ?? "保留原消息，请勿重复提交"}</div>
+        {run ? <>
+          <div>关联 {run.inputs} 次输入 · 工具记录 {run.toolCompletions} 条 · 本机回执 {run.local.length} 条</div>
+          {run.local.map((op,i)=><div key={i}>{op.operation} · {op.file ? "已核对写入 "+(op.file.before ?? "新文件")+" → "+op.file.after :
+            op.exit!==null ? "进程退出 "+op.exit : op.state==="local_denied_not_started"?"未启动":"结果待核实"}
+            {op.recheckOf && " · 复验 "+op.recheckOf}{op.changesObserved && " · 检测到变化"}{op.reviewed && " · 已人工核实"}</div>)}
+          <div>{run.cost.attributed ? "已结 "+charge(run.cost.settledMu)+" · 在途 "+charge(run.cost.heldMu)+" · 未核上界 "+charge(run.cost.conservativeMu) : "费用归属待核对"}</div>
+          <div>{run.answer==="recorded"?"已记录回答":"未确认回答"} · 送达未确认。回执仅列已关联的操作。</div>
+        </> : <div>执行、改动、复验、费用和送达均待核对。</div>}
+      </>}
+      <button type="button" className="block font-semibold text-ink" onClick={()=>setVersion(n=>n+1)}>重新核对原任务</button>
+    </div>
+  </details>;
+}

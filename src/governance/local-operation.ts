@@ -12,6 +12,10 @@ function prefix(epoch:string,conversation:string) {
   return "local/"+sha256Hex(canonicalJson([epoch,conversation]))+"/";
 }
 
+export function operationKey(epoch:string,conversation:string,taskId:string,callId:string) {
+  return prefix(epoch,conversation)+sha256Hex(canonicalJson([taskId,callId]));
+}
+
 // The status view reads the same receipt as dispatch. Never reconstruct
 // launch state from the latest message, PID or a completed model turn.
 export function latestLocalCommand(db:DatabaseSync,id:ProjectOwner & {runtimeEpoch:string;conversationId:string},projectId:string) {
@@ -83,7 +87,7 @@ export function localOperation(db:DatabaseSync, call:LocalCall, intent:object, r
   const {principalId,scopeId,projectId,runtimeEpoch,conversationId,taskId,callId} = call;
   if (![runtimeEpoch,conversationId,taskId,callId].every(Boolean) || db.isTransaction)
     throw Error("local_identity_missing");
-  const key = prefix(runtimeEpoch,conversationId)+sha256Hex(canonicalJson([taskId,callId]));
+  const key = operationKey(runtimeEpoch,conversationId,taskId,callId);
   const digest = sha256Hex(canonicalJson(intent));
   const fingerprint=repeat ? sha256Hex(canonicalJson(repeat)) : null;
   const {binding,name,evidence}=intent as {evidence?:{path:string;before?:string;after:string};binding?:{generation:number;id:string};name?:string};
