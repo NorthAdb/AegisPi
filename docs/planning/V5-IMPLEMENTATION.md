@@ -1,6 +1,6 @@
 # AegisPi v5.0 实施任务书
 
-**状态　[M0 技术对照](#m0-evidence)、[M1 打开保护与 SDK 升级](#m1-evidence)、[M2 前台命令保护](#m2-evidence)已通过专项验证，[M3a 治理迁移](#m3a-evidence)与 [M3b 持久选择及原依据](#m3b-evidence)已完成 Windows、WSL 隔离专项。[M4](#m4-evidence) 已接入工具复核和项目接续，[M5](#m5-evidence) 已接入受管目录、精确另存与默认纯计算，[M6](#m6-evidence) 已接入隔离范围的可信文本读改与 Node 测试，默认本机委托仍关闭，[M7](#m7-evidence) 已通过隔离专项验收，M7.5 [批 1](#m751-evidence)已完成清理前对照，[批 2](#m752d)已完成当前任务可靠性专项，[批 3](#m753a)与[批 4](#m754)已完成退役和安装专项，[批 5 和批 6](V5-M75-CLOSURE.md)已完成，V30 按本地范围签收。[M7.6](#m76) 已完成[本地签收](V5-M76-REVIEW.md#m76-final-b)，[M8 六批方案](V5-M8-ACCEPTANCE.md)已开始执行，见[候选记录](V5-M8-RESULTS.md)。** 验证分支 `codex/v5.0.0-m8`。本书安排后续实施和取证，不授权改代码、改锁、迁移数据、调整主机策略、调用真实模型或对外操作。开发、远程 PR 与 CI、合并、版本与标签、发布、正式数据切换和部署分别按当次授权执行。
+**状态　[M0 技术对照](#m0-evidence)、[M1 打开保护与 SDK 升级](#m1-evidence)、[M2 前台命令保护](#m2-evidence)已通过专项验证，[M3a 治理迁移](#m3a-evidence)与 [M3b 持久选择及原依据](#m3b-evidence)已完成 Windows、WSL 隔离专项。[M4](#m4-evidence) 已接入工具复核和项目接续，[M5](#m5-evidence) 已接入受管目录、精确另存与默认纯计算，[M6](#m6-evidence) 已接入隔离范围的可信文本读改与 Node 测试，默认本机委托仍关闭，[M7](#m7-evidence) 已通过隔离专项验收，M7.5 [批 1](#m751-evidence)已完成清理前对照，[批 2](#m752d)已完成当前任务可靠性专项，[批 3](#m753a)与[批 4](#m754)已完成退役和安装专项，[批 5 和批 6](V5-M75-CLOSURE.md)已完成，V30 按本地范围签收。[M7.6](#m76) 已完成[本地签收](V5-M76-REVIEW.md#m76-final-b)，[M8 六批方案](V5-M8-ACCEPTANCE.md)按调整后的范围收尾，见[候选结论](V5-M8-RESULTS.md#decision)。** 验证分支 `codex/v5.0.0-m8`。本书安排后续实施和取证，不授权改代码、改锁、迁移数据、调整主机策略、调用真实模型或对外操作。开发、远程 PR 与 CI、合并、版本与标签、发布、正式数据切换和部署分别按当次授权执行。
 
 **给接手开发者。** 从[边界与自主权](#latitude)开始，按[依赖表](#batches)找到获准批次，读对应 ADR 和[验收编号](#checks)。每个编号都要能回到具体的场景、观察值和本批证据。正文给出建议落点，实际符号以接手时的代码为准。无需重读整段历史会话。
 
@@ -887,6 +887,8 @@ Windows close-h9 `node tests/runtime/in-flight-revocation-batch3.ts` 同版中�
 
 ### 三项任务由独立证据判断
 
+**2026-12-29 用户裁决。** 以下 T2 原始条件保留用于追溯。仅 Python 真实模型自主复验移至 [v5.1](V5-PROPOSAL.md#v51-python)，结论为未验。Windows 和原生 Linux 的 T2-C 工程验收仍为必过项。见[最终范围](V5-M8-ACCEPTANCE.md#handoff)。
+
 须先满足 [M7.6 签收条件](#m76-exit)。H1 保留原可比题与原对照口径，新增通用能力按 [T2 取样范围](#m76-t2)另列。替身预排工具顺序只证接线。真实模型只给目标、材料和约束，自主发现入口、选择工具并复验。
 
 | 任务 | 操作与判定 | 必须抓住的反例 |
@@ -1073,6 +1075,7 @@ Windows close-h9 `node tests/runtime/in-flight-revocation-batch3.ts` 同版中�
 | M7.6 · 批 3 · V25–30 | eff50d2 增量复核，签收阻塞 | Windows v5-ci 27/27，WSL 聚合 1，失败及余项补验 0 | 两端各 60 对性能达标，WSL 缺 JDK | [平台、缺口和回退](V5-M76-REVIEW.md) | 缺原生 Linux 与部分保护取证，停在 M8 前 |
 | M7.6 · 最终 B1–B3 | 126a347 验证，fb69b26 本地签收 | [历次修正与最终证据](V5-M76-REVIEW.md#m76-final-b) | Windows、WSL 各 27/27 个脚本，WSL 缺 D | 两端浏览器、60 对性能、7/7/0 与四断点 | 原生 Linux 延至 Actions，M8 可另行启动 |
 | M8 · 交接 | A、B、C 已裁决，未启动 | [六批安排](V5-M8-ACCEPTANCE.md) | 未固定候选、未留样、无费用 | 无执行成绩 | [新会话交接](V5-M8-ACCEPTANCE.md#handoff) |
+| M8 · 收尾 | 69e8428 业务，2a198bd 测试 | [专项复核](V5-M8-RESULTS.md#python-review) | 双端 CI 12/12，短时 T3 通过 | Python 真实自主复验移至 v5.1，自然跨周移至发布后 | [调整后的三项结论](V5-M8-RESULTS.md#decision)，未正式发布 |
 
 <a id="m753a"></a>
 
