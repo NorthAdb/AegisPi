@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { FileReview } from "../components/FileReview";
 import { projectPost } from "../client/projects";
 
 export type FileRef = {path:string;version:string};
@@ -70,6 +71,7 @@ export function ProjectFiles({directory,identity,disabled,refresh,reference}:{
   const [write,setWrite] = useState(false);
   const [future,setFuture] = useState(false);
   const [preview,setPreview] = useState<Preview>();
+  const [review,setReview] = useState<FileRef>();
   const [page,setPage] = useState<Page>();
   const [error,setError] = useState(false);
   const [busy,setBusy] = useState(false);
@@ -126,15 +128,17 @@ export function ProjectFiles({directory,identity,disabled,refresh,reference}:{
       </> : directory.bound ? <>
         <p>{directory.future?"包括新增和修改的普通文件":"仅当前版本"}。撤销读取或模型使用后，请在新对话继续。</p>
         <div className="flex flex-wrap gap-3 text-accent">
-          {directory.active && <button type="button" onClick={()=>void choose("directoryFiles")}>查看文件和产物</button>}
+          {directory.active && <button type="button" data-list-files onClick={()=>void choose("directoryFiles")}>查看文件和产物</button>}
           {directory.write && <button type="button" onClick={()=>void choose("directoryStopWrite")}>撤销写入</button>}
           <button type="button" onClick={()=>void choose("directoryStopRead")}>撤销读取</button>
           <button type="button" onClick={()=>void choose("directoryStopDisclosure")}>撤销模型使用</button>
         </div>
         {directory.active && page && <>
+          {review && <FileReview key={review.version} identity={identity} file={review} others={page.hits} close={()=>setReview(undefined)}/>}
           {page.hits.map(({path,version,artifact})=><div key={version}>
             {artifact?"Agent 产物 · ":""}{path} · {version.slice(0,8)}
-            <button type="button" className="ml-2 text-accent" onClick={()=>reference({path,version})}>引用此版本</button>
+            <button type="button" className="ml-2 text-accent" data-preview-file={path} onClick={()=>setReview({path,version})}>预览</button>
+            <button type="button" className="ml-2 text-accent" data-reference-file={path} onClick={()=>reference({path,version})}>引用此版本</button>
           </div>)}
           {!page.hits.length && <p>本页没有可用文件。</p>}
           {!!page.skipped && <p>本页另有 {page.skipped} 项无法读取或内容受限。</p>}

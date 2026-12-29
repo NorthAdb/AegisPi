@@ -63,6 +63,18 @@ export function directoryConsole(host:AegisHostRuntime,store:ReturnType<typeof c
       const latest = latestLocalCommand(db,auth,projectId);
       return {active,lastCommand:observeLocalCommand(db,auth,session) ?? latest};
     }
+    if (request?.mode==="directoryInspect") {
+      const {selected}=request;
+      if (pin.linkId!==linkId || !Array.isArray(selected) || selected.length<1 || selected.length>2 ||
+          Object.keys(request).length!==4) return denied();
+      const {files}=currentFiles(host,auth);
+      try {
+        return {items:selected.map(row=>{
+          if (!row || Object.keys(row).length!==2) return denied();
+          return files.inspect(row.path,row.version);
+        })};
+      } catch {return denied()}
+    }
     if (request?.mode==="directoryFiles") {
       if (!host.canUseTool(conversationId,"managed_find")) return denied();
       const {files} = currentFiles(host,auth);

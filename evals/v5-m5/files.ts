@@ -1,3 +1,4 @@
+import { delimited, lineChanges } from "../../web/src/client/inspect.ts";
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, readFileSync, linkSync, readdirSync, rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -22,11 +23,21 @@ try {
   writeFileSync(original,"id,cents\nP1,300\nP2,400\n");
   const a = files.read("input.csv",1,2);
   assert.equal(a.nextLine,3);
+  assert.equal(files.inspect("input.csv",a.version).content,readFileSync(original,"utf8"));
+  assert.throws(()=>files.inspect("input.csv",""),/changed/);
+  assert.throws(()=>files.inspect("../input.csv",a.version));
+  assert.deepEqual(delimited('1,"a,\n""b"""\r\n=1+1,<img>,',","),[["1",'a,\n"b"'],["=1+1","<img>",""]]);
+  assert.equal(delimited('x,"y',","),undefined);
+  assert.equal(delimited('x\n'.repeat(1001),","),undefined);
+  assert.equal(delimited('x,'.repeat(101),","),undefined);
+  assert.equal(lineChanges("a\nb","a\nc"),"  a\n- b\n+ c");
+  assert.equal(lineChanges("a\n".repeat(751),"b\n".repeat(751)),undefined);
   assert.equal(files.read("input.csv",3,2,a.version).lines[0],"P2,400");
   assert.equal(files.search("P2").hits[0]?.line,3);
   const edit = { path:"input.csv", version:a.version, before:"P1,300", after:"P1,350" };
   assert.throws(()=>managedFiles(root,"binding:2",[]).read(edit.path,1,2,a.version),/changed/);
   writeFileSync(original,"B");
+  assert.throws(()=>files.inspect("input.csv",a.version),/changed/);
   await assert.rejects(files.create("C.csv",undefined,edit,()=>{}),/changed/);
   assert.equal(readFileSync(original,"utf8"),"B");
   await assert.rejects(files.create("input.csv","C",undefined,()=>{}),/exists/);
