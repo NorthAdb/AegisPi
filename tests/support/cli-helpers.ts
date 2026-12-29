@@ -1,7 +1,6 @@
 import { findHeadlessBrowser, killProcessForce } from "../fakes/platform-helpers.ts";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -194,6 +193,7 @@ export interface HeadlessBrowserHandle {
   debugPort: number;
   child: ChildProcessWithoutNullStreams;
   cdp: MinimalCdpClient;
+  restart: (pin:string) => Promise<HeadlessBrowserHandle>;
   close: () => Promise<void>;
 }
 
@@ -245,13 +245,18 @@ export async function waitForDevToolsTargets(
  * - Gracefully closes via CDP Browser.close, then taskkill /T /F, then retryable rmSync to avoid Windows EBUSY!
  */
 export async function launchReliableHeadlessBrowser(desktopPin?:string): Promise<HeadlessBrowserHandle> {
+  return startBrowser(desktopPin);
+}
+
+// A caller cannot supply a profile path. Only the creating handle can
+// transfer its synthetic profile to the next test process.
+async function startBrowser(desktopPin?:string, retained?:string): Promise<HeadlessBrowserHandle> {
   const exe = findHeadlessBrowser();
-  const modes = ["--headless=new", "--headless"];
+  const modes = retained ? ["--headless=new"] : ["--headless=new", "--headless"];
   let lastErr: Error | null = null;
 
   for (const headlessFlag of modes) {
-    const profileDir = path.join(os.tmpdir(), `agp-edge-${randomUUID().slice(0, 8)}`);
-    mkdirSync(profileDir, { recursive: true });
+    const profileDir = retained ?? mkdtempSync(path.join(os.tmpdir(), "agp-edge-"));
     const child = spawn(
       exe,
       [
@@ -288,35 +293,50 @@ export async function launchReliableHeadlessBrowser(desktopPin?:string): Promise
       await cdp.send("Runtime.enable");
       assert.ok(cdp, "CDP connected");
 
-      return {
-        exe,
-        profileDir,
-        debugPort,
-        child,
-        cdp,
-        close: async () => {
-          try {
-            await Promise.race([
-              cdp.send("Browser.close").catch(() => {}),
-              new Promise((r) => setTimeout(r, 1500).unref()),
-            ]);
-          } catch {
-            // ignore
-          }
-          cdp.close();
-          if (child.exitCode === null && child.signalCode === null && child.pid) {
+      let closed=false;
+      const shutdown=async () => {
+        try {
+          await Promise.race([
+            cdp.send("Browser.close").catch(() => {}),
+            new Promise((r) => setTimeout(r, 1500).unref()),
+          ]);
+        } catch {
+          // ignore
+        }
+        cdp.close();
+        if (child.exitCode === null && child.signalCode === null && child.pid) {
+          await Promise.race([
+            new Promise<void>((r) => child.once("exit", () => r())),
+            new Promise<void>((r) => setTimeout(r, 1500).unref()),
+          ]);
+          if (child.exitCode === null && child.signalCode === null) {
+            killProcessForce(child.pid, { tree: true });
             await Promise.race([
               new Promise<void>((r) => child.once("exit", () => r())),
-              new Promise<void>((r) => setTimeout(r, 1500).unref()),
+              new Promise<void>((r) => setTimeout(r, 2000).unref()),
             ]);
-            if (child.exitCode === null && child.signalCode === null) {
-              killProcessForce(child.pid, { tree: true });
-              await Promise.race([
-                new Promise<void>((r) => child.once("exit", () => r())),
-                new Promise<void>((r) => setTimeout(r, 2000).unref()),
-              ]);
-            }
           }
+        }
+      };
+      return {
+        exe, profileDir, debugPort, child, cdp,
+        restart: async pin => {
+          assert(!closed && desktopPin && pin);
+          closed=true;
+          try {
+            await shutdown();
+            assert(child.exitCode!==null || child.signalCode!==null);
+            rmSync(path.join(profileDir,"DevToolsActivePort"),{force:true});
+            return await startBrowser(pin,profileDir);
+          } catch(error) {
+            await rmDirWithRetry(profileDir);
+            throw error;
+          }
+        },
+        close: async () => {
+          if (closed) return;
+          closed=true;
+          await shutdown();
           await rmDirWithRetry(profileDir);
         },
       };

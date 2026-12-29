@@ -13,13 +13,15 @@ import { removeTestScratch } from "../support/scratch.ts";
 const root=mkdtempSync(join(tmpdir(),"aegis-desktop-"));
 const data=join(root,"data"),vault=join(root,"vault");
 mkdirSync(vault);
-const fixture=await openCognitiveFixture(data,vault,"http://127.0.0.1:9/v1");
-const {host}=fixture;
+const start=()=>openCognitiveFixture(data,vault,"http://127.0.0.1:9/v1");
+let fixture=await start();
+let {host}=fixture;
 let url="",pin="",opens=0;
 const token=randomBytes(32).toString("hex");
-const web=await startWebServer({host,operatorSettings:fixture.operatorSettings,port:0,consoleToken:token,managedDesktop:{open:async(directory,target,key)=>{
+const serve=()=>startWebServer({host,operatorSettings:fixture.operatorSettings,port:0,consoleToken:token,managedDesktop:{open:async(directory,target,key)=>{
   assert.equal(directory,data);url=target;pin=key;opens++;
 }}});
+let web=await serve();
 const open=async (target=data)=>{
   const child=spawn(process.execPath,["scripts/open-desktop.ts",target,String(web.port)],{stdio:"pipe",windowsHide:true});
   child.stdin.end(token);
@@ -35,7 +37,7 @@ try {
   assert.equal(opens,1);
   assert.equal((await fetch(web.baseUrl+"/desktop")).status,404);
   browser=await launchReliableHeadlessBrowser(pin);
-  const page=browser.cdp;
+  let page=browser.cdp;
   const visit=async ()=>{
     await page.send("Page.navigate",{url:"about:blank"});
     await page.waitFor("location.href==='about:blank'");
@@ -59,10 +61,25 @@ try {
   await visit();
   await page.waitFor("!!document.querySelector('[role=alert]')");
   assert.equal(count(),1);
+  const oldIdentity={pin,url,profile:browser.profileDir,pid:browser.child.pid};
+  await page.send("Page.navigate",{url:"about:blank"});
+  await page.waitFor("location.href==='about:blank'");
+  await web.close();
+  await fixture.close();
+  fixture=await start();
+  host=fixture.host;
+  web=await serve();
   assert.equal(await open(),0);
+  assert.equal(url,oldIdentity.url);
+  assert.notEqual(pin,oldIdentity.pin);
+  browser=await browser.restart(pin);
+  assert.equal(browser.profileDir,oldIdentity.profile);
+  assert.notEqual(browser.child.pid,oldIdentity.pid);
+  page=browser.cdp;
   await visit();
   await entered();
   assert.equal(count(),2);
+  console.log("PASS new runtime and browser process, new certificate, existing paired profile, fresh session");
   const readiness=await page.evalJs("fetch('/api/operator-settings/readiness',{method:'POST'}).then(r=>r.json()).then(v=>[v.ok,v.desktop,v.directory,v.active])");
   assert.deepEqual(readiness,[true,"paired",data,true]);
   assert.equal(await page.evalJs("fetch('/api/auth/logout',{method:'POST'}).then(r=>r.status)"),200);
