@@ -131,7 +131,12 @@ export function ChatProject({ conversationId, runtimeEpoch, open, nextPage, summ
   const active = disclosure?.active || continued?.active;
   const kinds: Record<string,string> = {constraint:"限制",decision:"决定",progress:"进展",pending:"待办",next:"下一步"};
   return <details className="border-b border-line px-4 py-1 text-xs shrink-0 max-h-[30vh] overflow-auto break-words" data-chat-project>
-    <summary className="cursor-pointer">{context ? (active ? "已带背景 · " : "仅关联 · ")+context.name : "关联项目 · 继续到新对话"}</summary>
+    <summary className="cursor-pointer">{context ? (active ? "已带背景 · " : "仅关联 · ")+context.name : "关联项目 · 继续到新对话"}
+      {context?.directory?.bound && <span data-directory-mode>
+        {context.directory.local ? " · 可信本机绑定" : " · 受管目录"}
+        {context.directory.active ? context.directory.local ? " · 任务文件访问中" : context.directory.write ? " · 可另存产物" : " · 文件只读" : " · 文件访问未生效"}
+      </span>}
+    </summary>
     <div className="flex flex-wrap gap-2 my-2">
       <Button hierarchy="primary" data-project-page disabled={busy || disabled}
         onClick={()=>nextPage(context?.projectId,context?.revision,context?.linkId)}>继续到新对话</Button>

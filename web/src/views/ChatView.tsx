@@ -65,7 +65,9 @@ function deriveNoteTitle(markdown: string, fallback: string): string {
   return firstLine.slice(0, 60);
 }
 
+type StartMode = "resume" | "home" | "blank";
 interface ChatViewProps {
+  start: {mode:StartMode;blank:boolean;inboxCount:number;reminders:number;inbox:()=>void;choose:(value:StartMode)=>void};
   principalId: string;
   activeRuntimeEpoch: string;
   conversations: ConversationItem[];
@@ -96,6 +98,7 @@ interface ChatViewProps {
 }
 
 export const ChatView: React.FC<ChatViewProps> = ({
+  start,
   principalId,
   activeRuntimeEpoch,
   conversations,
@@ -732,7 +735,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
           {!selectedConversationId && (
             <div className="chat-welcome max-w-lg mx-auto space-y-5">
               <div className="space-y-1.5">
-                <h2 className="text-lg font-bold text-ink">今天想一起处理什么？</h2>
+                <h2 className="text-lg font-bold text-ink">{start.blank?"空白普通对话":"今天想一起处理什么？"}</h2>
                 <p className="text-sm text-muted leading-relaxed">
                   直接提问，或把链接和摘录投递到知识收件箱。
                 </p>
@@ -775,8 +778,23 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   </Button>
                 )}
               </div>
-              <RecentProjects open={onProject} />
-              <ProjectHighlight open={onProject} />
+              {!start.blank && <>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted">
+                  <time>{new Intl.DateTimeFormat("zh-CN",{dateStyle:"full"}).format(new Date())} · {Intl.DateTimeFormat().resolvedOptions().timeZone}</time>
+                  <button type="button" className="min-h-10 text-accent" onClick={start.inbox}>
+                    等你处理 {start.inboxCount} · 含待办提醒 {start.reminders}
+                  </button>
+                </div>
+                <RecentProjects open={onProject} />
+                <ProjectHighlight open={onProject} />
+              </>}
+              <fieldset data-start-mode className="flex flex-wrap items-center gap-3 border-t border-line pt-2 text-xs text-muted">
+                <legend>下次打开控制台时（此浏览器）</legend>
+                {(["resume","home","blank"] as const).map((mode,i)=><label key={mode} className="flex min-h-10 items-center gap-1">
+                  <input type="radio" name="start-mode" value={mode} checked={start.mode===mode} onChange={()=>start.choose(mode)}/>
+                  {["上次获准位置","起始页","空白普通对话"][i]}
+                </label>)}
+              </fieldset>
             </div>
           )}
 

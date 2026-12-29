@@ -37,7 +37,39 @@ try {
     await page.send("Page.navigate",{url:origin});
     await page.waitFor("!!document.querySelector('[data-nav-view=chat]')");
     const click=(s:string)=>clickConsole(page,s);
-    await click('[data-conversation-item="'+conversationId+'"]');
+    const thread='[data-conversation-item="'+conversationId+'"]';
+    await click(thread);
+    await page.waitFor("!!document.querySelector('[data-chat-input]')");
+    await page.send("Emulation.setDeviceMetricsOverride",{width:390,height:800,deviceScaleFactor:1,mobile:false});
+    const drawer="[data-open-drawer=threads]";
+    await click(drawer);
+    await page.waitFor("document.querySelector('[data-recent-project]')?.innerText.includes('MySQL')");
+    await click("[data-open-start]");
+    await page.waitFor("!!document.querySelector('[data-start-mode]') && !document.querySelector('[data-mobile-drawer]')");
+    await click("[data-start-mode] input[value=blank]");
+    async function reopen() {
+      await page.send("Page.navigate",{url:"about:blank"});
+      await page.waitFor("location.href==='about:blank'");
+      await page.send("Page.navigate",{url:origin});
+    }
+    await reopen();
+    await page.waitFor("document.querySelector('.chat-welcome h2')?.innerText==='空白普通对话'");
+    assert.equal(await page.evalJs("document.querySelectorAll('.chat-welcome [aria-label=我的项目]').length"),0);
+    await click("[data-start-mode] input[value=home]");
+    await click(drawer);
+    await click(thread);
+    await page.waitFor("!!document.querySelector('[data-chat-input]')");
+    await reopen();
+    await page.waitFor("!!document.querySelector('.chat-welcome [aria-label=我的项目]')");
+    await click("[data-start-mode] input[value=resume]");
+    await click(drawer);
+    await click(thread);
+    await page.waitFor("!!document.querySelector('[data-chat-input]')");
+    await reopen();
+    await page.waitFor("document.querySelector('[data-chat-project] summary')?.innerText.includes('MySQL')");
+    assert.equal((await fake.stats()).totalPhysicalRequests,0);
+    await page.send("Emulation.setDeviceMetricsOverride",{width:1280,height:860,deviceScaleFactor:1,mobile:false});
+    console.log("PASS mobile drawer and three opening options, no automatic submissions");
     const submit=async(text:string)=>{
       await fake.queue({scripts:[{kind:"text",modelId:router,text:"收到"}]});
       await click("[data-chat-input]");

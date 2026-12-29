@@ -282,7 +282,7 @@ export function ProjectPanel({ vault, initialId, onSelect, openSource, returnLin
     </div>}
     {!hidden && ((mode === "create" || mode === "edit") ? <form onSubmit={e => { e.preventDefault(); void save(mode, { name: name.trim(), goal }); }}>
       <label>项目名称<input autoFocus required maxLength={120} data-project-name value={name} onChange={e => setName(e.target.value)} /></label>
-      <label>目标<textarea data-project-goal maxLength={2000} value={goal} onChange={e => setGoal(e.target.value)} /></label>
+      <label>目标（可选）<textarea data-project-goal maxLength={2000} value={goal} onChange={e => setGoal(e.target.value)} /></label>
       <div className="project-actions"><Button type="submit" data-project-save hierarchy="primary" disabled={!name.trim() || !!latest}>保存项目</Button>
         <Button type="button" hierarchy="tertiary" onClick={() => latest ? load(latest.projectId) : reset()}>取消</Button></div>
     </form> : project && <>

@@ -6,7 +6,7 @@ import { currentSession } from "../client/request";
 import { clearDraft, draftKey, readDraft, writeDraft } from "../client/tab-drafts";
 import { projectPost, useProjectRefresh, type Summary } from "../client/projects";
 
-export function RecentProjects({ open }: { open: (id: string) => void }) {
+export function RecentProjects({ open,compact }: { compact?:boolean;open: (id: string) => void }) {
   const [items, setItems] = useState<Summary[]>([]);
   const version = useRef(0);
   function hide() { version.current++; setItems([]); }
@@ -19,6 +19,10 @@ export function RecentProjects({ open }: { open: (id: string) => void }) {
   useEffect(() => { load(); return hide; }, []);
   useProjectRefresh(load, hide);
   if (!items.length) return null;
+  if (compact) return <div aria-label="最近项目">{items.map(p=>
+    <button type="button" className="thread-link" data-recent-project key={p.projectId} onClick={()=>open(p.projectId)}>
+      <small>项目</small><span>{p.name}</span>
+    </button>)}</div>;
   return <section aria-label="我的项目" className="grid gap-2 sm:grid-cols-2">
     {items.map(p => <button type="button" key={p.projectId} onClick={() => open(p.projectId)}
       className="btn-framed min-w-0 rounded-lg p-3 text-left hover:text-accent">
