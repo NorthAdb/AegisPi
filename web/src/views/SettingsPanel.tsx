@@ -515,6 +515,7 @@ export function SettingsPanel({ onWorkspaceSaved, onBudgetRefresh, onClose, dayL
                         setNotice("");
                         try {
                           const res = await api.savePersona({
+                            expectedVersion:personaVersion,
                             contentText: personaText,
                             authorizeDestination: personaDestAuthorized,
                           });

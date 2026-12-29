@@ -63,6 +63,7 @@ export function registerPersona(app: WebApp, services: Pick<RouteServices,
     const body = (await c.req.json().catch(() => ({}))) as {
       contentText?: string;
       authorizeDestination?: boolean;
+      expectedVersion?: number;
       scopeId?: string;
     };
     const scopeId = body.scopeId ?? config.host.config.defaultScopeId ?? "scope:default";
@@ -70,7 +71,11 @@ export function registerPersona(app: WebApp, services: Pick<RouteServices,
       return c.json({ ok: false, code: "scope_revoked", error: "Scope is unavailable" }, 403);
     }
     const now = nowFn();
+    if (body.expectedVersion!==undefined &&
+        body.expectedVersion!==(getAgentPersona(config.host.govDb,session.principalId)?.version ?? 0))
+      return c.json({ok:false,error:"persona_version_changed"},409);
     const persona = saveAgentPersona(config.host.govDb, {
+      expectedVersion:body.expectedVersion,
       principalId: session.principalId,
       contentText: typeof body.contentText === "string" ? body.contentText : "",
       now,

@@ -1,3 +1,4 @@
+import { StudyNote } from "../components/StudyNote";
 import { keepForeground } from "../client/foreground";
 import { TaskFacts } from "../components/TaskFacts";
 import { ProjectHighlight } from "./ProjectLinks";
@@ -803,6 +804,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   {!!turn.user.attachments?.length && <ChatAttachmentCards items={turn.user.attachments} />}
                   {turn.user.attachmentRedacted && <p className="attachment-warning">附件已脱敏</p>}
                 </div>
+                {turn.user===lastBranchable && !userRedacted && !turn.user.attachments?.length && !turn.user.attachmentRedacted &&
+                  selectedConversationId && snapshot?.isActiveEpoch && !snapshot.revokedSourceCount && !modelTest &&
+                  snapshot.conversationId===selectedConversationId && snapshot.runtimeEpoch===activeRuntimeEpoch &&
+                  snapshot.chatCommands.at(-1)?.status==="ADMITTED" && snapshot.chatCommands.at(-1)?.contentPreview===userPlainText &&
+                  userPlainText.length<=100 && /学完|完成|下一步|下次|以后|今后/.test(userPlainText) &&
+                  <StudyNote key={snapshot.chatCommands.at(-1)!.commandId} conversationId={selectedConversationId}
+                    runtimeEpoch={activeRuntimeEpoch} commandId={snapshot.chatCommands.at(-1)!.commandId}
+                    disabled={!!foreground?.running || sending}/>}
                 {turn.user === lastBranchable && turn.user.entryId !== undefined && (edit?.entryId === turn.user.entryId ? (
                   <form className="chat-message-edit" onSubmit={(event) => {
                     event.preventDefault();

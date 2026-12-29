@@ -64,6 +64,7 @@ export function saveAgentPersona(
   params: {
     principalId: string;
     contentText: string;
+    expectedVersion?: number;
     now: number;
   },
 ): AgentPersonaView {
@@ -74,6 +75,8 @@ export function saveAgentPersona(
       .prepare("SELECT * FROM agent_personas WHERE persona_id = ?")
       .get(DEFAULT_PERSONA_ID) as unknown as AgentPersonaRow | undefined;
 
+    if (params.expectedVersion!==undefined && params.expectedVersion!==(existing?.version ?? 0))
+      throw new Error("persona_version_changed");
     if (!existing) {
       db.prepare(
         `INSERT INTO agent_personas(

@@ -1287,7 +1287,7 @@ export const api = {
     );
   },
   getPersona: () => reqJson<PersonaResponse>("/api/persona"),
-  savePersona: (params: { contentText: string; authorizeDestination?: boolean }) =>
+  savePersona: (params: { expectedVersion?:number; contentText: string; authorizeDestination?: boolean }) =>
     reqJson<PersonaResponse & { error?: string }>("/api/persona", {
       method: "PUT",
       body: JSON.stringify(params),
