@@ -1,5 +1,5 @@
 {
-  "src/runtime/models.ts": "059a6b1f28736c59060242b4f647f4c9b1e788da1cc23eca15e88a2b90c8286c",
+  "src/runtime/models.ts": "047d211b7ce2b06487e220c0cd6c1e22968442dfbb6443ef4c23869cc255a1a2",
   "src/runtime/pi-sdk/stream-idle.ts": "0c4aff6bc3dc0a8be675c89fb6b237b9f4f612eb0bca7d3eadafc033a4a25cff",
   "src/runtime/pi-sdk/stream-pipeline.ts": "70d64071404331b3b18c5152edd2ff7bca5be7322ec0abbe6db5c6231498844d"
 }

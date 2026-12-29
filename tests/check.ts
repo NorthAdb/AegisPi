@@ -28,7 +28,7 @@ const groups = {
   "v5-m6": ["可信项目原生读改、命令回执与隔离前台",...m6],
   "v5-ci": ["v5 自足增量",
     "tests/runtime/work-baseline.ts", "tests/browser/launch-boundary.ts",
-    "tests/governance/task-facts.ts","tests/governance/learning-note.ts","tests/browser/learning-note.ts","tests/governance/desktop-device.ts","tests/browser/desktop.ts",
+    "tests/governance/task-facts.ts","tests/runtime/unsent-recovery.ts","tests/governance/learning-note.ts","tests/browser/learning-note.ts","tests/governance/desktop-device.ts","tests/browser/desktop.ts",
     "evals/v5-m1/catalog.ts", "evals/v5-m1/open.ts", "evals/v5-m1/missing-price.ts","evals/v5-m1/wire.ts",
     "evals/v5-m2/admission.ts","evals/v5-m2/check.ts","evals/v5-m3/choices.ts",
     "evals/v5-m5/files.ts","evals/v5-m5/report.ts",...m6,...m7,

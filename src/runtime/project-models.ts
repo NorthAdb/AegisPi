@@ -44,7 +44,8 @@ export function createProjectAwareEgress(config: HostModelsConfig & { requestGua
     slots.find(s => s.slotName==="router" && (s.pool ?? "prod")==="prod" && s.outboundAuthorized),
     config.now?.() ?? Date.now());
   const record = (id:string) => projectRecord(db,config.getRuntimeEpoch(),id);
-  let lastBound: BoundRequestHandle | null = null;
+  type Tracked = Parameters<NonNullable<HostModelsConfig["onRequestAuthorityBound"]>>[0];
+  let lastBound: Tracked | null = null;
   const { requestGuard, onRequestAuthorityBound: userOnBound, ...baseConfig } = config;
   // The original delta observer already rechecks authorization before SSE.
   const inner = createHostModelsEgress({
@@ -104,13 +105,20 @@ export function createProjectAwareEgress(config: HostModelsConfig & { requestGua
       let bound: BoundRequestHandle | null = null;
       try {
         stream = inner.models.streamSimple(model,p?.input ?? ctx,options);
-        bound = lastBound as BoundRequestHandle | null;
+        bound = lastBound as Tracked | null;
       } finally {
         lastBound = null;
       }
-      const cleanup = bound ? requestGuard?.onRequestBound(bound) : undefined;
-      if (cleanup) {
-        void stream.result().then(cleanup, cleanup);
+      if (bound && requestGuard) {
+        const active=bound as Tracked;
+        let cleanup=requestGuard.onRequestBound(active);
+        active.registerRenewal?.(next=>{
+          cleanup();
+          active.requestId=next.requestId;
+          active.binding=next;
+          cleanup=requestGuard.onRequestBound(active);
+        });
+        void stream.result().then(()=>cleanup(),()=>cleanup());
       }
       if (!p && !bound) return stream;
       const stillAllowed = () => (p ? p.allowed() : true) && (bound ? bound.isStillAuthorized() : true);

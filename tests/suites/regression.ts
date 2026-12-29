@@ -56,7 +56,8 @@ function integrityRecordsMatch() {
   const documents = JSON.parse(readFileSync("docs/adr/0012-integrity.json", "utf8"));
   const egress = JSON.parse(readFileSync("docs/adr/0020-integrity.json", "utf8"));
   const policies = ["src/capabilities/web/document.ts", "src/runtime/pi-sdk/vault-history.ts", "src/capabilities/cognitive/research-web.ts"];
-  return egress["src/runtime/pi-sdk/stream-pipeline.ts"] === createHash("sha256")
+  // ADR-0039 changes only models.ts. Require the complete frozen set.
+  return Object.keys(egress).length===3 && egress["src/runtime/pi-sdk/stream-pipeline.ts"] === createHash("sha256")
     .update(readFileSync("src/runtime/pi-sdk/stream-pipeline.ts", "utf8").replace(/\r\n/g, "\n")).digest("hex") &&
     egress["src/runtime/pi-sdk/stream-idle.ts"] === createHash("sha256")
     .update(readFileSync("src/runtime/pi-sdk/stream-idle.ts", "utf8").replace(/\r\n/g, "\n")).digest("hex") &&

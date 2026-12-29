@@ -1,3 +1,4 @@
+import { GenerationTask } from "@earendil-works/pi-durable";
 import { streamIdleGuard } from "./pi-sdk/stream-idle.ts";
 import type { DatabaseSync } from "node:sqlite";
 import {
@@ -108,6 +109,7 @@ export interface HostModelsConfig {
     purpose: BudgetPurpose;
   }) => { ok: true; parentRoundKey?: string; firstEntryId?: number; inheritedRequestIds?: string[] } | { ok: false; code: string; reason: string };
   onRequestAuthorityBound?: (info: {
+    registerRenewal?: (replace:(binding:RequestAuthorityBinding)=>void)=>void;
     requestId: string;
     binding: RequestAuthorityBinding;
     isStillAuthorized: () => boolean;
@@ -950,7 +952,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
   ): AssistantMessageEventStream => {
     const modelsForRequest = inner;
     const now = nowFn();
-    const requestId = mintId("mreq");
+    let requestId = mintId("mreq");
 
     // 1. Resolve unforgeable phase attribution from HostPhaseTelemetry WeakMap
     const attr = config.telemetry.resolve(options?.telemetry);
@@ -1228,10 +1230,9 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
     }
 
     // 4. Atomic dual-account reservation (T6) strictly BEFORE any physical send
-    try {
-      reserveBudget(config.govDb, {
+    const reserve = (now:number) => reserveBudget(config.govDb, {
         requestId,
-        runtimeEpoch: config.getRuntimeEpoch(),
+        runtimeEpoch,
         conversationId: owner.conversationId,
         ownerTaskId: owner.ownerTaskId,
         purpose: owner.purpose,
@@ -1254,12 +1255,14 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
         ...(boundAuthority ? { authorityBinding: boundAuthority } : {}),
         injectFaultAfterFirstAccount: config.injectFaultAfterFirstAccount,
       });
+    try {
+      reserve(now);
     } catch (err) {
       const errMsg = err instanceof BudgetDeniedError ? err.message : err instanceof Error ? err.message : String(err);
       return createImmediateErrorStream(model, errMsg, now);
     }
 
-    config.onReservationRecorded?.({
+    const recorded = () => config.onReservationRecorded?.({
       requestId,
       ownerTaskId: owner.ownerTaskId,
       conversationId: owner.conversationId,
@@ -1268,9 +1271,12 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
       method: entryMethod,
     });
 
+    recorded();
+
     // 5. Provable pre-transport failure check (B06): releases both holds with evidence, 0 HTTP sent!
     const preTransportErr = config.shouldFailBeforeTransport?.(requestId, owner);
-    if (preTransportErr) {
+    const simulateDns = preTransportErr==="fixture_temporary_dns" && model.provider==="fake-local" && isLoopbackHost(new URL(effectiveBaseUrl).hostname);
+    if (preTransportErr && !simulateDns) {
       releaseBudgetReservation(config.govDb, {
         requestId,
         reason: preTransportErr,
@@ -1411,8 +1417,10 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
     const requestAbort = new AbortController();
     const parentSignal = options?.signal ? AbortSignal.any([options.signal, requestAbort.signal]) : requestAbort.signal;
     const idle = streamIdleGuard(parentSignal);
+    let replaceActive: ((binding:RequestAuthorityBinding)=>void)|undefined;
     if (boundAuthority) {
       config.onRequestAuthorityBound?.({
+        registerRenewal: replace=>{replaceActive=replace},
         requestId,
         binding: boundAuthority,
         isStillAuthorized: authorized,
@@ -1451,9 +1459,49 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
         if (closedBeforeSend || idle.signal.aborted) throw new Error("cognitive_send_cancelled");
         if (attempted) throw new Error("model_duplicate_transport");
         attempted = true;
-        if (pinned) beforeSend();
+        if (pinned || simulateDns) beforeSend();
         else dispatch();
-        return transport(input, init);
+        // ADR-0039. The SDK receives one fetch and never retries. Only a failure
+        // before the pinned transport's synchronous socket gate can qualify.
+        if (!pinned && !simulateDns) return transport(input,init);
+        const pending=simulateDns ? Promise.reject<Response>(Object.assign(new Error("fixture"),{code:"EAI_AGAIN"}))
+          : transport(input,init);
+        return pending.catch(async (error:unknown)=>{
+          if (dispatched || closedBeforeSend || finished || idle.signal.aborted || !boundAuthority || !replaceActive ||
+              (error as NodeJS.ErrnoException)?.code!=="EAI_AGAIN" ||
+              attr.taskName!==GenerationTask.definition.name || entryMethod!=="streamSimple" ||
+              owner.purpose!=="router" || pool!=="prod" || research || cognitive ||
+              typeof init?.body!=="string" || input instanceof Request) throw error;
+          releaseUnsent();
+          await new Promise<void>(resolve=>setTimeout(resolve,250));
+          if (finished || idle.signal.aborted || init.signal?.aborted || !authorized() ||
+              findSlot(model,owner.purpose,pool)!==slot ||
+              config.vault.resolveSecretInMemory(slot.credentialSlotId)!==slotApiKey) throw error;
+          // Count the entire budget owner, including previous processes. Any
+          // other row (even a released one) disables recovery for this task.
+          const prior=config.govDb.prepare(`SELECT request_id,state,actual_mu FROM budget_reservations
+            WHERE runtime_epoch=? AND owner_task_id=? LIMIT 2`).all(runtimeEpoch,owner.ownerTaskId);
+          if (prior.length!==1 || prior[0]?.request_id!==requestId || prior[0].state!=="RELEASED" ||
+              prior[0].actual_mu!==0) throw error;
+          assertModelUrl(effectiveBaseUrl,egressPolicy);
+          const old=boundAuthority;
+          requestId=mintId("mreq");
+          boundAuthority={...old,requestId,inheritedRequestIds:[...old.inheritedRequestIds,old.requestId]};
+          try {reserve(nowFn())}
+          catch (denied) {
+            requestId=old.requestId;
+            boundAuthority=old;
+            throw denied;
+          }
+          closedBeforeSend=false;
+          replaceActive(boundAuthority);
+          recorded();
+          if (config.shouldFailBeforeTransport?.(requestId,owner)) throw error;
+          beforeSend();
+          config.onTransportDispatch?.({requestId,baseUrl:effectiveBaseUrl,provider:model.provider,modelId:model.id});
+          if (!pinned) dispatch();
+          return transport(input,init);
+        });
       },
       config.onHttpFetchAttempt,
       egressPolicy,
