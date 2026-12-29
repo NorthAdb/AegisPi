@@ -1,5 +1,6 @@
 import { type BigIntStats, lstatSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createEditTool, createReadTool, createWriteTool, type EditToolInput } from "@earendil-works/pi-durable/tools";
 import type { ToolRegistration } from "@earendil-works/pi-durable";
 import { checkOrdinaryText, ordinaryPath } from "../../capabilities/workspace/managed-files.ts";
@@ -172,11 +173,15 @@ export function nativeFiles(access:Access, state={created:new Map<string,string>
           requireExact(check(actual).version===current.version);
           access.beforeWrite?.({path,...(before ? {before} : {}),after:sha256Hex(content)});
           write.state = "unknown";
-          const result = await base.writeFile(actual,content,ctx);
+          requireExact(!ctx.abortSignal?.aborted && check(actual).version===current.version);
+          // Pi 1.12 forwards cancellation past the truncating open. Finish
+          // only this admitted write, then recheck the original authority.
+          const result = await base.writeFile(actual,content,BACKGROUND_CONTEXT);
           if (result.ok) {
             const written = inspect(access.root,path,false);
             requireExact(!current.entity || written.entity===current.entity);
             requireExact(readFileSync(actual).equals(Buffer.from(content)));
+            requireExact(!ctx.abortSignal?.aborted && check(actual).version===written.version);
             version = written.version;
             write.state = "verified";
             if (!current.entity || created.get(key)===current.version) created.set(key,version);

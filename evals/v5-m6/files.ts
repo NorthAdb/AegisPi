@@ -232,5 +232,32 @@ try {
   assert.match(await call("edit",{edits:[edit("ours","candidate")]},true),/unknown/);
   assert.equal(disk(),"after write");
   assert.equal(uncertain,1);
+  // The Pi file environment owns the write once dispatched. Cancelling
+  // its caller must withhold success without interrupting those bytes.
+  for (const [name,reason] of [["edit","cancel"],["write","cancel"],["edit","revoke"]] as const) {
+    const path = reason+"-"+name+".ts";
+    const target = join(root,path);
+    if (name==="edit") writeFileSync(target,"old");
+    const stop = new AbortController();
+    const ctx = Object.create(BACKGROUND_CONTEXT,{abortSignal:{value:stop.signal}});
+    const prior:number = uncertain;
+    let started = 0, recorded = 0;
+    trace = ()=>{recorded++;};
+    env.writeFile = (...args)=>{
+      started++;
+      const pending = write(...args);
+      if (reason==="cancel") stop.abort();
+      else allowed=false;
+      return pending;
+    };
+    const result = await call(name,{path,...(name==="edit" ? {edits:[edit("old","updated")]} : {content:"updated"})},true,ctx);
+    allowed=true;
+    assert.equal(started,1);
+    assert.equal(readFileSync(target,"utf8"),"updated");
+    assert.equal(recorded,0);
+    assert.equal(uncertain,prior+1);
+    assert(!result.includes("updated"));
+  }
+  console.log("PASS cancelled native edit and write retain complete bytes and withhold success");
   console.log("native Pi queue, bytes, identity, denial and revocation passed", {writes});
 } finally { rmSync(root,{recursive:true,force:true}); }
