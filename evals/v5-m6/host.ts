@@ -191,7 +191,7 @@ try {
     if (long || browser) writeFileSync(join(root,"blocked.test.cjs"),"require('node:fs').writeFileSync('unexpected-launch','1');");
     const holdTest = (cut:string)=>fake.queue({clear:true,scripts:[
       {kind:"tool_call",modelId:router,holdBarrierKey:cut,holdUntilRelease:true,
-        toolCall:{name:"shell",id:cut,arguments:{command:"node --test --test-reporter=tap blocked.test.cjs"}}},
+        toolCall:{name:"shell",id:cut,arguments:{verification:false,command:"node --test --test-reporter=tap blocked.test.cjs"}}},
       {kind:"text",modelId:router,text:"blocked"}]});
     const noLaunch = () => {
       assert(!existsSync(join(root,"unexpected-launch")));
@@ -251,7 +251,7 @@ try {
       writeFileSync(join(root,"slow.test.cjs"),"require('node:fs').appendFileSync('started','x'); setTimeout(()=>{},25000);");
       const beforeStop = (await fake.stats()).totalPhysicalRequests;
       await fake.queue({clear:true,scripts:[{kind:"tool_call",modelId:router,
-        toolCall:{name:"shell",id:"stop-now",arguments:{command:"node --test --test-reporter=tap slow.test.cjs"}}}]});
+        toolCall:{name:"shell",id:"stop-now",arguments:{verification:false,command:"node --test --test-reporter=tap slow.test.cjs"}}}]});
       // The second conversation was created directly by the host after this tab loaded.
       await page.send("Page.bringToFront");
       await page.send("Page.reload");
@@ -438,7 +438,7 @@ try {
       try {
         for (const [key,command] of [["escaped","unused"],["protected","node private-run.cjs "+secret],["withheld","node private-run.cjs"],["repeat-seven","node private-run.cjs"],["success-hidden","node zero.cjs"],["repeat-zero","node zero.cjs"]] as const) {
           await fake.queue({clear:true,watchMarkers:[hidden,secret],scripts:[
-            {kind:"tool_call",modelId:router,toolCall:{name:"shell",id:key,arguments:{command}},
+            {kind:"tool_call",modelId:router,toolCall:{name:"shell",id:key,arguments:{command,verification:false}},
               ...(key==="escaped" ? {argumentChunks:[escaped.slice(0,-9),escaped.slice(-9)],chunkDelayMs:500,firstChunkBarrierKey:key} : {})},
             {kind:"text",modelId:router,text:"stop"}]});
           await nextChat(key);
@@ -467,7 +467,7 @@ try {
         }
         for (const key of ["cut-1","cut-2"]) {
           await fake.queue({clear:true,watchMarkers:[hidden,secret],scripts:[{
-            kind:"tool_call",modelId:router,toolCall:{name:"shell",id:key,arguments:{}},
+            kind:"tool_call",modelId:router,toolCall:{name:"shell",id:key,arguments:{verification:false}},
             argumentChunks:[escaped.slice(0,-4),escaped.slice(-4)],chunkDelayMs:3000,firstChunkBarrierKey:key
           }]});
           await nextChat(key);
@@ -489,7 +489,7 @@ try {
       for (const [key,file] of [["path","../amount.test.cjs"],["guard","token.test.cjs"]] as const) {
         const before = app.host.govDb.prepare("SELECT max(rowid) n FROM project_receipts").get()!.n;
         await fake.queue({clear:true,scripts:[
-          {kind:"tool_call",modelId:router,toolCall:{name:"shell",id:key,arguments:{command:'node --test --test-reporter=tap '+file,...(key==='path'?{cwd:'..'}:{})}}},
+          {kind:"tool_call",modelId:router,toolCall:{name:"shell",id:key,arguments:{verification:false,command:'node --test --test-reporter=tap '+file,...(key==='path'?{cwd:'..'}:{})}}},
           {kind:"text",modelId:router,text:"blocked"}]});
         await nextChat(key);
         await reopened!.waitForIdle(ctx);

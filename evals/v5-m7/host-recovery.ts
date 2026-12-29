@@ -64,7 +64,7 @@ for (const phase of Object.keys(phases) as Phase[]) {
   try {
     writeFileSync(join(root,file),"require('node:fs').appendFileSync('ran','x');"+
       (phase === "started" ? "setTimeout(()=>{},2000);" : ""));
-    await fake.queue({ scripts:[{ kind:"tool_call",modelId:router,toolCall:{id:"cut",name:"shell",arguments:{command:'node --test --test-reporter=tap '+file}} }] });
+    await fake.queue({ scripts:[{ kind:"tool_call",modelId:router,toolCall:{id:"cut",name:"shell",arguments:{verification:false,command:'node --test --test-reporter=tap '+file}} }] });
     const child = fork(import.meta.filename,["--child"],{timeout:90000,windowsHide:true});
     const closed = once(child,"close");
     child.send({dir,root,phase,url:fake.baseUrl});

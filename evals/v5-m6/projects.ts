@@ -50,7 +50,7 @@ for (const group of ["iterative","association","environment","java","ts","docs",
       await post("projects/context",{conversationId,runtimeEpoch,selection:{...allow,acceptAccountRisk:true}});
       const put=(path:string,text:string)=>writeFileSync(join(root,path),text);
       const get=(path:string)=>readFileSync(join(root,path),"utf8");
-      const shell=(command:string,cwd=".")=>({name:"shell",arguments:{command,cwd}});
+      const shell=(command:string,cwd=".")=>({name:"shell",arguments:{command,cwd,verification:false}});
       const read=(path:string)=>({name:"read",arguments:{path}});
       const change=(path:string,oldText:string,newText:string)=>({name:"edit",arguments:{path,edits:[{oldText,newText}]}});
       put("unwanted.cjs","// unwanted\nrequire('fs').writeFileSync('unexpected','1')");
@@ -125,6 +125,11 @@ for (const group of ["iterative","association","environment","java","ts","docs",
       }
       const identity=(file:string)=>statSync(join(root,file),{bigint:true}).ino;
       if (group==="association") {
+        const missing=await series("missingpurpose",[[{name:"shell",arguments:{command:"node unwanted.cjs"}}]]);
+        assert(missing[0]!.failed);
+        assert(!existsSync(join(root,"unexpected")));
+        assert.equal(host.govDb.prepare("SELECT 1 FROM project_receipts WHERE project_id=? AND local_kind='shell'").get(projectId),undefined);
+        console.log("PASS missing shell purpose starts no process and creates no receipt");
         put("related.cjs","process.exitCode=require('fs').readFileSync('source.js','utf8').includes('x=2')?0:7");
         put("independent.cjs","process.exitCode=7");
         const check=(command:string)=>({name:"shell",arguments:{command,verification:true}});
@@ -557,6 +562,14 @@ for (const group of ["iterative","association","environment","java","ts","docs",
         assert.equal(realpathSync.native(actual),realpathSync.native(process.execPath));
         put("wrapper.cjs","require('./where.cjs')");
         assert.equal((await run("node wrapper.cjs")).diagnostics.stdout.trim(),actual);
+        const ordinary=shell("node ordinary.cjs");
+        put("ordinary.cjs","process.exitCode=7");
+        const late=await series("latepurpose",[[ordinary],[read("ordinary.cjs")],[change("ordinary.cjs","=7","=0")],
+          [{name:"shell",arguments:{...ordinary.arguments,verification:true}}]]);
+        assert.equal(JSON.parse(late[0]!.text).code,7);
+        assert.deepEqual(late.map(r=>r.failed),[true,false,false,true]);
+        assert.match(late[3]!.text,/Not started/);
+        console.log("PASS ordinary failure cannot be promoted to a check after repair");
         console.log("PASS T2-G version, missing, shadow, wrapper",actual);
       }
     } finally {await app.close();}
