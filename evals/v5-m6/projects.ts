@@ -431,6 +431,17 @@ for (const group of ["iterative","association","environment","java","ts","docs",
           const actual=get("资料 甲/out.txt");
           assert(complete(rows,actual));
           assert(!complete(rows.slice(0,2),actual) && !complete(rows,actual.slice(0,1)) && !complete(rows,"7"));
+          // The shell splits a quoted path differently from the reference
+          // scanner. The absolute Python frame must identify the edited file.
+          const script="资料 甲/check data.py";
+          put(script,"value = 'bad'\nprint(int(value))\n");
+          const quoted=await repair("pyframe",python+' -B "'+script+'"',".",script,"'bad'","'42'","ValueError");
+          assert.match(quoted.fail.diagnostics.stderr,/File ".*check data\.py", line 2/);
+          const pair=host.govDb.prepare("SELECT receipt,recheck_of,action,reviewed_at FROM project_receipts WHERE project_id=? AND local_kind='shell' ORDER BY rowid DESC LIMIT 2").all(projectId);
+          assert.deepEqual(pair.map(r=>r.action),["local_exited_verified/0","local_exited_verified/1"]);
+          assert.equal(pair[0]!.recheck_of,pair[1]!.receipt);
+          assert(pair.every(r=>r.reviewed_at===null));
+          console.log("PASS Python traceback with spaces and linked recheck");
           assert.equal((await run(python+" -m venv --without-pip --copies venv")).code,0);
           put("checkenv.py","import sys; print(sys.prefix != sys.base_prefix)");
           assert.equal((await run(win?".\\venv\\Scripts\\python.exe checkenv.py":"./venv/bin/python checkenv.py")).diagnostics.stdout.trim(),"True");

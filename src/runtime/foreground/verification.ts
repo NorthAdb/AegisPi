@@ -23,14 +23,24 @@ export function references(cwd:string,text:string,paths=new Set<string>()) {
 
 export function diagnosticReferences(root:string,cwd:string,text:string,paths:Set<string>) {
   const prefix=root.replaceAll("\\","/")+"/";
+  const normalized=text.replaceAll("\\","/");
+  function absolute(location:string) {
+    if (!location.startsWith(prefix)) return;
+    const file=location.slice(prefix.length);
+    if (file.length<=512 && !file.split("/").some(part=>!part || part==="." || part==="..")) paths.add(file);
+  }
   const locations=/(?:^|[\s"'(,])((?:[A-Za-z]:)?[^\s"'(),:]+)(?=:\d+|\(\d+,\d+\))/g;
-  for (const [,location] of text.replaceAll("\\","/").matchAll(locations)) {
+  for (const [,location] of normalized.matchAll(locations)) {
     if (!location || paths.size>=512) break;
-    if (/^(?:[A-Za-z]:)?\//.test(location)) {
-      if (!location.startsWith(prefix)) continue;
-      const file=location.slice(prefix.length);
-      if (file.length<=512 && !file.split("/").some(part=>!part || part==="." || part==="..")) paths.add(file);
-    } else references(cwd,location,paths);
+    if (/^(?:[A-Za-z]:)?\//.test(location)) absolute(location);
+    else references(cwd,location,paths);
+  }
+  // Python traceback frames quote paths with spaces. Do not guess a shell's
+  // working directory from a relative frame or from commands such as cd.
+  const frames=/^  File "([^"\r\n]+)", line [1-9]\d*(?:, in [^\r\n]+)?$/gm;
+  for (const [,location] of normalized.matchAll(frames)) {
+    if (!location || paths.size>=512) break;
+    absolute(location);
   }
 }
 

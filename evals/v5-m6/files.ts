@@ -64,6 +64,17 @@ try {
       dir+"/sub/../other.js:2","relative.ts(2,3)"
     ].join("\n"),paths);
     assert.deepEqual([...paths],["entry.js","sub/relative.ts"]);
+    const trace=new Set<string>();
+    const frame=(file:string,line="3")=>'  File "'+file+'", line '+line+', in <module>';
+    diagnosticReferences(dir,"sub",[
+      frame(dir+"/资料 甲/total.py"),frame(dir+"2/sibling.py"),frame(dir+"/../escape.py"),
+      frame(dir+"/sub/../other.py"),frame("relative.py"),frame(dir+"/zero.py","0"),
+      "log: "+frame(dir+"/embedded.py"),frame(dir+"/wrong.py","2x"),frame(dir+"/"+"x".repeat(513))
+    ].join("\r\n"),trace);
+    assert.deepEqual([...trace],["资料 甲/total.py"]);
+    const full=new Set(Array.from({length:512},(_,i)=>String(i)));
+    diagnosticReferences(dir,".",frame(dir+"/overflow.py"),full);
+    assert.equal(full.size,512);
   }
   for (const name of ["module.js","module","free.js","unused.js"]) writeFileSync(join(root,name),"");
   const modules=new Set<string>();
