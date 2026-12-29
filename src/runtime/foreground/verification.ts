@@ -21,6 +21,37 @@ export function references(cwd:string,text:string,paths=new Set<string>()) {
   return paths;
 }
 
+// Discovery can precede a failed check. Keep only explicit relative references,
+// never the file contents or a read credit for the subsequent repair.
+export type Discovery = Map<string,{version:string;links:Set<string>}>;
+export function rememberLinks(files:Discovery,{path,version}:Evidence,text:string) {
+  const links=new Set<string>();
+  for (const match of withoutComments(text).matchAll(/(["'])(\.\.?\/[\p{L}\p{N}_.\/-]{1,508})\1/gu)) {
+    const target=posix.join(posix.dirname(path),match[2]!);
+    if (target.length<=512 && !target.startsWith("../") && target!==path) links.add(target);
+    if (links.size>=64) break;
+  }
+  files.delete(path);
+  if (!links.size) return;
+  if (files.size>=32) files.delete(files.keys().next().value!);
+  files.set(path,{version,links});
+}
+
+export function entryLinks(files:Discovery,root:string,cwd:string,command:string,paths:Set<string>) {
+  // One literal entry after the program and optional flags. No shell expansion,
+  // diagnostic text, recursive imports or filesystem access here.
+  const arg=/^[\w./-]+(?:\s+--?[\w-]+)*\s+([\p{L}\p{N}_.\/-]+)$/u.exec(command.trim())?.[1];
+  if (!arg || arg.startsWith("/") || arg.startsWith("-")) return;
+  const entry=posix.join(cwd,arg);
+  const seen=files.get(entry);
+  if (!seen || !paths.has(entry)) return;
+  const absolute=join(root,entry);
+  return (file:string,version:string)=>{
+    if (file===absolute && seen.version===version)
+      for (const link of seen.links) if (paths.size<512) paths.add(link);
+  };
+}
+
 export function observeRepair(pending:Iterable<Repair>, name:string, seen:Evidence, request:string, text:string) {
   const {path,version,originalBody:before,currentBody:after}=seen;
   const candidates=Array.from(pending);
@@ -44,7 +75,8 @@ export function observeRepair(pending:Iterable<Repair>, name:string, seen:Eviden
 
 // Compare local metadata within the ordinary disclosure grant. Never send names or
 // contents to the model. No evidence about effects outside the observed tree.
-export async function verificationStamp(root:string, allowed:()=>boolean, repair?:Repair) {
+export async function verificationStamp(root:string, allowed:()=>boolean, repair?:Repair,
+  observeEntry?:(file:string,version:string)=>void) {
   // Reconstruct the previous stamp in memory, substituting only verified
   // edits whose post-write versions are still present. No file is reverted.
   const edits=new Map(Array.from(repair?.edits ?? [],([path,edit])=>[join(root,path),edit]));
@@ -68,6 +100,7 @@ export async function verificationStamp(root:string, allowed:()=>boolean, repair
         if (path.length>4096 || entry.name.includes("\uFFFD")) return;
         const s=lstatSync(path,{bigint:true});
         const {version}=fileVersion(s);
+        if (s.isFile() && s.nlink===1n) observeEntry?.(path,version);
         const leaf=(value:string)=>sha256Hex(JSON.stringify([path,value,String(s.mode)]));
         const current=leaf(version);
         entries.push(current);

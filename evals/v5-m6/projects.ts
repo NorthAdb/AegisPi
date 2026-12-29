@@ -139,7 +139,7 @@ for (const group of ["iterative","association","environment","java","ts","docs",
         console.log("PASS unrelated verification and comment do not acquire a successor");
         // Discovery reads predate the failure. A correct edit alone must not
         // grant a second launch, even if the model rereads after the edit.
-        put("fresh.cjs","process.exitCode=require('fs').readFileSync('source.js','utf8').includes('x=3')?0:7");
+        put("fresh.cjs","process.exitCode=require('fs').readFileSync('./source.js','utf8').includes('x=3')?0:7");
         const fresh=check("node fresh.cjs");
         const early=await series("early",[[read("fresh.cjs"),read(source)],[fresh],[edit("x=2","x=3")],
           [fresh],[read("fresh.cjs"),read(source)],[fresh]]);
@@ -150,6 +150,17 @@ for (const group of ["iterative","association","environment","java","ts","docs",
         const later=host.govDb.prepare("SELECT action FROM project_receipts WHERE project_id=? AND local_kind='shell' ORDER BY rowid").all(projectId);
         assert.deepEqual(later.map(r=>r.action),[7,7,0,7].map(code=>"local_exited_verified/"+code));
         console.log("PASS early read and late reread cannot unlock an unobserved repair");
+        put("entry.cjs","process.exitCode=require('fs').readFileSync('./source.js','utf8').includes('x=4')?0:7");
+        const entry=check("node entry.cjs");
+        const discovered=await series("discovered",[[read("entry.cjs"),read(source)],[entry],
+          [read(source)],[edit("x=3","x=4")],[entry]]);
+        assert.equal(JSON.parse(discovered[2]!.text).code,7);
+        assert(!discovered[5]!.failed,discovered[5]!.text);
+        assert.equal(JSON.parse(discovered[5]!.text).code,0);
+        const pair=host.govDb.prepare("SELECT receipt,recheck_of,action FROM project_receipts WHERE project_id=? AND local_kind='shell' ORDER BY rowid").all(projectId);
+        assert.deepEqual(pair.map(r=>r.action),[7,7,0,7,7,0].map(code=>"local_exited_verified/"+code));
+        assert.equal(pair[5]!.recheck_of,pair[4]!.receipt);
+        console.log("PASS unchanged discovered entry links a fresh source read and repair");
       }
       if (group==="effects") {
         for (const invalid of [{name:"edit",arguments:{path:source}},{name:"missing_tool",arguments:{}}]) {

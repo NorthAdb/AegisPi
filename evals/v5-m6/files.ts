@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { mkdirSync, existsSync, mkdtempSync, readFileSync, writeFileSync, realpathSync, linkSync, unlinkSync, rmSync, renameSync } from "node:fs";
+import { mkdirSync, existsSync, mkdtempSync, readFileSync, writeFileSync, realpathSync, linkSync, unlinkSync, rmSync, renameSync, statSync } from "node:fs";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import type { ToolExecutionApi } from "@earendil-works/pi-durable";
-import { verificationStamp, observeRepair, references, type Repair } from "../../src/runtime/foreground/verification.ts";
-import { nativeFiles } from "../../src/runtime/foreground/files.ts";
+import { entryLinks, rememberLinks, verificationStamp, observeRepair, references, type Discovery, type Repair } from "../../src/runtime/foreground/verification.ts";
+import { fileVersion, nativeFiles } from "../../src/runtime/foreground/files.ts";
 
 function gate() {
   let resolve!:()=>void;
@@ -41,6 +41,22 @@ try {
   const updated=await verificationStamp(root,()=>true);
   assert(updated && updated!==initial);
   assert.equal(await verificationStamp(root,()=>false),undefined);
+  const discovery:Discovery=new Map();
+  const entry=join(root,"test.cjs");
+  const body="require('./lib.js'); // require('./unused.js')";
+  writeFileSync(entry,body);
+  rememberLinks(discovery,{path:"test.cjs",version:fileVersion(statSync(entry,{bigint:true})).version},body);
+  async function inspect(command:string) {
+    const paths=references(".",command);
+    assert(await verificationStamp(root,()=>true,undefined,entryLinks(discovery,root,".",command,paths)));
+    assert(!paths.has("unused.js"));
+    return paths.has("lib.js");
+  }
+  assert(await inspect("node --test test.cjs"));
+  assert(!await inspect("node other.cjs"));
+  assert(!await inspect("node test.cjs | echo"));
+  writeFileSync(entry,"require('./other.js')");
+  assert(!await inspect("node --test test.cjs"));
   const repair:Repair={operation:"test",stamp:"initial",reads:new Map(),edits:new Map(),references:references(".","node entry.js")};
   const subject="entry.js";
   let turn=0;

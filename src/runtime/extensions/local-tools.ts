@@ -1,4 +1,4 @@
-import { observeRepair, references, verificationStamp } from "../foreground/verification.ts";
+import { entryLinks, observeRepair, references, rememberLinks, verificationStamp } from "../foreground/verification.ts";
 import { type ToolRegistration } from "@earendil-works/pi-durable";
 import { localOperation } from "../../governance/local-operation.ts";
 import { fileEnvironment } from "../foreground/exec.ts";
@@ -80,7 +80,10 @@ export function localTools(options:AegisPolicyExtensionOptions,resolve:ResolveAu
             const changes=repair && [...repair.edits.values()];
             if (changes && (!planned || !changes.some(edit=>edit.linked && edit.before!==edit.after) || changes.some(edit=>edit.request===request)))
               return {isError:true,output:[{type:"text",text:"Not started. A recheck needs verification=true and a linked repair. Use read after failure and before editing. If already edited without that read, stop and report the unverified change. Do not make extra edits to unlock a check."}]};
-            const before=observe() ? await verificationStamp(root,observe,repair) : undefined;
+            const cwd=input.cwd ?? ".";
+            const paths=references(cwd,input.command);
+            const inspect=planned ? entryLinks(lease.discovery,root,cwd,input.command,paths) : undefined;
+            const before=observe() ? await verificationStamp(root,observe,repair,inspect) : undefined;
             check();
             if (repair && !before) {
               lease.checkEffects=true;
@@ -130,8 +133,6 @@ export function localTools(options:AegisPolicyExtensionOptions,resolve:ResolveAu
             if (failed) lease.observedFailures.add(key);
             else lease.observedFailures.delete(key);
             if (failed && planned && before && !lease.checkEffects && receipt.disposition==="prepared") {
-              const cwd=input.cwd ?? ".";
-              const paths=references(cwd,input.command);
               const diagnostics=receipt.projection.diagnostics;
               if (diagnostics && "stdout" in diagnostics) {
                 const locations=(diagnostics.stdout+"\n"+diagnostics.stderr)
@@ -164,8 +165,11 @@ export function localTools(options:AegisPolicyExtensionOptions,resolve:ResolveAu
               write.finish(true,"local_file_verified");
               lease.halted=false;
             }
-            if (observed) observeRepair(lease.repairs.values(),name,observed,request,
-              (result.output ?? []).flatMap(part=>part.type==="text" ? [part.text] : []).join("\n"));
+            if (observed) {
+              const text=(result.output ?? []).flatMap(part=>part.type==="text" ? [part.text] : []).join("\n");
+              if (name==="read") rememberLinks(lease.discovery,observed,text);
+              observeRepair(lease.repairs.values(),name,observed,request,text);
+            }
             success.push(api.callId);
           }
           return result;
