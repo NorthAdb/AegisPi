@@ -1,4 +1,4 @@
-import { entryLinks, observeRepair, references, rememberLinks, verificationStamp } from "../foreground/verification.ts";
+import { diagnosticReferences, entryLinks, observeRepair, references, rememberLinks, verificationStamp } from "../foreground/verification.ts";
 import { type ToolRegistration } from "@earendil-works/pi-durable";
 import { localOperation } from "../../governance/local-operation.ts";
 import { fileEnvironment } from "../foreground/exec.ts";
@@ -83,7 +83,8 @@ export function localTools(options:AegisPolicyExtensionOptions,resolve:ResolveAu
             const cwd=input.cwd ?? ".";
             const paths=references(cwd,input.command);
             const inspect=planned ? entryLinks(lease.discovery,root,cwd,input.command,paths) : undefined;
-            const before=observe() ? await verificationStamp(root,observe,repair,inspect) : undefined;
+            const modules=planned ? new Set<string>() : undefined;
+            const before=observe() ? await verificationStamp(root,observe,repair,inspect,modules) : undefined;
             check();
             if (repair && !before) {
               lease.checkEffects=true;
@@ -134,12 +135,9 @@ export function localTools(options:AegisPolicyExtensionOptions,resolve:ResolveAu
             else lease.observedFailures.delete(key);
             if (failed && planned && before && !lease.checkEffects && receipt.disposition==="prepared") {
               const diagnostics=receipt.projection.diagnostics;
-              if (diagnostics && "stdout" in diagnostics) {
-                const locations=(diagnostics.stdout+"\n"+diagnostics.stderr)
-                  .match(/[^\s"'(),:]+(?=:\d+|\(\d+,\d+\))/g) ?? [];
-                references(cwd,locations.join("\n"),paths);
-              }
-              lease.repairs.set(key,{operation:receipt.operation,stamp:before,references:paths,reads:new Map(),edits:new Map()});
+              if (diagnostics && "stdout" in diagnostics)
+                diagnosticReferences(root,cwd,diagnostics.stdout+"\n"+diagnostics.stderr,paths);
+              lease.repairs.set(key,{operation:receipt.operation,stamp:before,references:paths,modules,reads:new Map(),edits:new Map()});
             }
             return {isError:failed,output:[{type:"text",text}]};
           }

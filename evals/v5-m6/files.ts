@@ -5,7 +5,7 @@ import { mkdirSync, existsSync, mkdtempSync, readFileSync, writeFileSync, realpa
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import type { ToolExecutionApi } from "@earendil-works/pi-durable";
-import { entryLinks, rememberLinks, verificationStamp, observeRepair, references, type Discovery, type Repair } from "../../src/runtime/foreground/verification.ts";
+import { diagnosticReferences, entryLinks, rememberLinks, verificationStamp, observeRepair, references, type Discovery, type Repair } from "../../src/runtime/foreground/verification.ts";
 import { fileVersion, nativeFiles } from "../../src/runtime/foreground/files.ts";
 
 function gate() {
@@ -57,6 +57,22 @@ try {
   assert(!await inspect("node test.cjs | echo"));
   writeFileSync(entry,"require('./other.js')");
   assert(!await inspect("node --test test.cjs"));
+  for (const dir of ["/tmp/root","D:\\project"]) {
+    const paths=new Set<string>();
+    diagnosticReferences(dir,"sub",[
+      "at run ("+dir+"/entry.js:12:3)",dir+"2/other.js:1",dir+"/../escape.js:1",
+      dir+"/sub/../other.js:2","relative.ts(2,3)"
+    ].join("\n"),paths);
+    assert.deepEqual([...paths],["entry.js","sub/relative.ts"]);
+  }
+  for (const name of ["module.js","module","free.js","unused.js"]) writeFileSync(join(root,name),"");
+  const modules=new Set<string>();
+  assert(await verificationStamp(root,()=>true,undefined,undefined,modules));
+  assert(!modules.has("module.js") && modules.has("free.js"));
+  const linked:Repair={operation:"probe",stamp:"test",references:new Set(["entry.js"]),modules,reads:new Map(),edits:new Map()};
+  observeRepair([linked],"read",{path:"entry.js",version:"first"},"read",
+    "require('./module'); require('./free'); // require('./unused')");
+  assert(linked.references.has("free.js") && !linked.references.has("module.js") && !linked.references.has("unused.js"));
   const repair:Repair={operation:"test",stamp:"initial",reads:new Map(),edits:new Map(),references:references(".","node entry.js")};
   const subject="entry.js";
   let turn=0;

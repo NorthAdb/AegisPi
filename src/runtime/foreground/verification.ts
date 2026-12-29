@@ -6,8 +6,8 @@ import { ordinaryPath } from "../../capabilities/workspace/managed-files.ts";
 import { sha256Hex } from "../../governance/canonical.ts";
 
 export type Repair = {
-  operation:string; stamp:string; references:Set<string>;
-  reads:Map<string,{request:string;version:string}>;
+  operation:string; stamp:string; references:Set<string>; modules?:Set<string>;
+  reads:Map<string,{request:string;version:string;imports?:Set<string>}>;
   edits:Map<string,{linked:boolean;original:string;current:string;before:string;after:string;request:string}>;
 };
 
@@ -19,6 +19,31 @@ export function references(cwd:string,text:string,paths=new Set<string>()) {
     if (token && token.length<=512 && !token.startsWith("/")) paths.add(posix.join(cwd,token));
   }
   return paths;
+}
+
+export function diagnosticReferences(root:string,cwd:string,text:string,paths:Set<string>) {
+  const prefix=root.replaceAll("\\","/")+"/";
+  const locations=/(?:^|[\s"'(,])((?:[A-Za-z]:)?[^\s"'(),:]+)(?=:\d+|\(\d+,\d+\))/g;
+  for (const [,location] of text.replaceAll("\\","/").matchAll(locations)) {
+    if (!location || paths.size>=512) break;
+    if (/^(?:[A-Za-z]:)?\//.test(location)) {
+      if (!location.startsWith(prefix)) continue;
+      const file=location.slice(prefix.length);
+      if (file.length<=512 && !file.split("/").some(part=>!part || part==="." || part==="..")) paths.add(file);
+    } else references(cwd,location,paths);
+  }
+}
+
+function imports(repair:Repair,path:string,source:string) {
+  const dir=posix.dirname(path);
+  if (!repair.modules?.size || !/\.[cm]?js$/.test(path)) return;
+  const links=new Set<string>();
+  for (const match of source.matchAll(/\brequire\s*\(\s*(["'])(\.\.?\/[\p{L}\p{N}_.\/-]{1,508})\1\s*\)/gu)) {
+    if (links.size>=64) break;
+    const target=posix.join(dir,match[2]!);
+    if (!posix.extname(target) && repair.modules.has(target+".js")) links.add(target+".js");
+  }
+  return links;
 }
 
 // Discovery can precede a failed check. Keep only explicit relative references,
@@ -58,8 +83,17 @@ export function observeRepair(pending:Iterable<Repair>, name:string, seen:Eviden
   const linked=candidates.filter(r=>r.references.has(path));
   for (const repair of candidates) {
     if (name==="read") {
-      repair.reads.set(path,{request,version});
-      if (linked.includes(repair)) references(posix.dirname(path),withoutComments(text),repair.references);
+      const source=withoutComments(text);
+      repair.reads.set(path,{request,version,imports:imports(repair,path,source)});
+      if (linked.includes(repair)) {
+        references(posix.dirname(path),source,repair.references);
+        // Reads in a single response may arrive in either order. Set iteration
+        // visits new targets once, including when the imports form a cycle.
+        for (const file of repair.references) {
+          for (const target of repair.reads.get(file)?.imports ?? [])
+            if (repair.references.size<512) repair.references.add(target);
+        }
+      }
       continue;
     }
     const read=repair.reads.get(path);
@@ -76,7 +110,7 @@ export function observeRepair(pending:Iterable<Repair>, name:string, seen:Eviden
 // Compare local metadata within the ordinary disclosure grant. Never send names or
 // contents to the model. No evidence about effects outside the observed tree.
 export async function verificationStamp(root:string, allowed:()=>boolean, repair?:Repair,
-  observeEntry?:(file:string,version:string)=>void) {
+  observeEntry?:(file:string,version:string)=>void, modules?:Set<string>) {
   // Reconstruct the previous stamp in memory, substituting only verified
   // edits whose post-write versions are still present. No file is reverted.
   const edits=new Map(Array.from(repair?.edits ?? [],([path,edit])=>[join(root,path),edit]));
@@ -93,12 +127,18 @@ export async function verificationStamp(root:string, allowed:()=>boolean, repair
         if (!allowed()) return;
         checked=performance.now();
       }
+      // Resolve only the omitted .js suffix, using names already observed by
+      // this scan. An exact sibling (including links) shadows the fallback.
+      const siblings=modules && new Set<string>();
+      const scripts:string[]=[];
       for await (const entry of await opendir(dir)) {
         if (entries.length>=20000 || performance.now()>deadline ||
             (entries.length%128===0 && !allowed())) return;
         const path=join(dir,entry.name);
         if (path.length>4096 || entry.name.includes("\uFFFD")) return;
         const s=lstatSync(path,{bigint:true});
+        siblings?.add(entry.name.toLowerCase());
+        if (modules && entry.name.endsWith(".js") && s.isFile() && s.nlink===1n) scripts.push(entry.name);
         const {version}=fileVersion(s);
         if (s.isFile() && s.nlink===1n) observeEntry?.(path,version);
         const leaf=(value:string)=>sha256Hex(JSON.stringify([path,value,String(s.mode)]));
@@ -119,6 +159,12 @@ export async function verificationStamp(root:string, allowed:()=>boolean, repair
           if (ordinaryPath(entry.name) || path===join(root,".git") ||
               /^\.(?:cache|gradle|pytest_cache|mypy_cache|next|turbo)$/i.test(entry.name)) queue.push(path);
         }
+      }
+      if (modules && siblings) for (const name of scripts) {
+        if (modules.size>=512) break;
+        if (siblings.has(name.slice(0,-3).toLowerCase())) continue;
+        const file=join(dir,name).slice(root.length+1).replaceAll("\\","/");
+        if (file.length<=512) modules.add(file);
       }
     }
     if (repair && (edits.size || sha256Hex(previous.sort().join(""))!==repair.stamp)) return;

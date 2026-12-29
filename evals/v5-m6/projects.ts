@@ -166,6 +166,24 @@ for (const group of ["iterative","association","environment","java","ts","docs",
         assert.deepEqual(pair.map(r=>r.action),[7,7,0,7,7,0].map(code=>"local_exited_verified/"+code));
         assert.equal(pair[5]!.recheck_of,pair[4]!.receipt);
         console.log("PASS unchanged discovered entry links a fresh source read and repair");
+        // A launcher with no source path in its arguments reports the absolute
+        // location of a different entry. Follow only references actually read.
+        put("launcher.cjs","require('./scenario')");
+        put("package.json",JSON.stringify({type:"commonjs"}));
+        put("scenario.js","require('node:assert/strict').equal(require('./library')(),42)");
+        put("library.js","module.exports=()=>require('./value')+1");
+        put("value.js","module.exports=40");
+        const run=check("node launcher.cjs");
+        const nested=await series("nested",[[run],[read("library.js"),read("value.js"),read("scenario.js")],
+          [change("value.js","=40","=41")],[run]]);
+        assert.equal(JSON.parse(nested[0]!.text).code,1);
+        assert.match(JSON.parse(nested[0]!.text).diagnostics.stderr,/41 !== 42/);
+        assert(!nested[5]!.failed,nested[5]!.text);
+        assert.equal(JSON.parse(nested[5]!.text).code,0);
+        const chain=host.govDb.prepare("SELECT receipt,recheck_of,action FROM project_receipts WHERE project_id=? AND local_kind='shell' ORDER BY rowid").all(projectId);
+        assert.deepEqual(chain.slice(pair.length).map(r=>r.action),["local_exited_verified/1","local_exited_verified/0"]);
+        assert.equal(chain.at(-1)!.recheck_of,chain.at(-2)!.receipt);
+        console.log("PASS project-local location, read module chain and one verified successor");
       }
       if (group==="effects") {
         for (const invalid of [{name:"edit",arguments:{path:source}},{name:"missing_tool",arguments:{}}]) {
