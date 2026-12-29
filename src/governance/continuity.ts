@@ -20,6 +20,7 @@ export type Choice =
   | { kind:"withdraw"; compressionOnly:boolean }
   | { kind: "bind"; root: string }
   | { kind: "detach"; id: string; generation: number }
+  | { kind: "revokeDirectory"; grantIds:string[] }
   | { kind: "revoke"; grantId: string }
   | (Scope & { kind: "grant"; includeFuture: boolean; expiresAt?: number });
 
@@ -76,6 +77,14 @@ export function changeChoice(db: DatabaseSync, owner: ProjectOwner, projectId: s
     requireValid(db.prepare(`UPDATE directory_bindings SET detached_at=?,generation=generation+1
       WHERE project_id=? AND binding_id=? AND generation=? AND detached_at IS NULL`)
       .run(now,projectId,choice.id,choice.generation).changes);
+    return;
+  }
+  if (choice.kind==="revokeDirectory") {
+    requireValid(choice.grantIds.length && choice.grantIds.length<=6);
+    requireValid(db.prepare(`UPDATE continuity_grants SET revoked_at=? WHERE principal_id=? AND scope_id=?
+      AND project_id=? AND binding_id IS NOT NULL AND revoked_at IS NULL AND operation NOT IN ('background','index')
+      AND grant_id IN (SELECT value FROM json_each(?))`)
+      .run(now,principalId,scopeId,projectId,JSON.stringify(choice.grantIds)).changes);
     return;
   }
   if (choice.kind === "revoke") {

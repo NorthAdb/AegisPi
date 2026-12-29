@@ -939,7 +939,7 @@ export const api = {
       { method: "PATCH", body: JSON.stringify({ runtimeEpoch, thinkingLevel }) },
     ),
   sendChat: (conversationId: string, params: { managedFile?:{path:string;version:string}; content: string; chatKey: string; runtimeEpoch: string; whenBusy?: "followUp" | "steer";
-    attachmentIds?: string[]; authorizeAttachments?: boolean; attachmentDestination?: string }) =>
+    attachmentIds?: string[]; authorizeAttachments?: boolean; attachmentDestination?: string }, pageProof?:string) =>
     reqJson<{
       ok: boolean;
       code?: string;
@@ -948,7 +948,7 @@ export const api = {
       chatKey?: string;
       message?: string;
     }>(`/api/conversations/${encodeURIComponent(conversationId)}/chat`, {
-      method: "POST",
+      method: "POST",headers:pageProof ? {"x-aegis-page":pageProof} : {},
       body: JSON.stringify(params),
     }),
   uploadChatAttachment: (conversationId: string, runtimeEpoch: string, file: File) =>

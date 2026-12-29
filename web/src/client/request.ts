@@ -16,7 +16,7 @@ export function hostPost<T>(path: `/api/v3/${string}`, body: unknown, signal?: A
   });
 }
 
-export async function reqJson<T>(url: string, init?: RequestInit): Promise<{ status: number; data: T }> {
+export async function reqJson<T>(url: string, init?: RequestInit): Promise<{ status: number; data: T; presence?:boolean }> {
   const started = currentSession();
   const res = await fetch(url, {
     credentials: "same-origin",
@@ -31,5 +31,5 @@ export async function reqJson<T>(url: string, init?: RequestInit): Promise<{ sta
     clearAllDrafts();
     window.dispatchEvent(new Event(AUTH_ENDED));
   }
-  return { status: res.status, data };
+  return { status: res.status, data, ...(res.headers.get("x-aegis-presence")==="1" ? {presence:true} : {}) };
 }

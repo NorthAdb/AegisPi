@@ -613,6 +613,11 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
   };
 
   if (!authChecked) return <div className="login-screen" role="status">正在校验本机会话…</div>;
+  if (!principalId && location.protocol==="https:" && /^ap-[a-f0-9]{24}\.localhost$/.test(location.hostname))
+    return <main className="login-screen"><Card className="login-card">
+      <h1>AegisPi · 桌面会话已结束</h1>
+      <p>请关闭此窗口，从本机快捷方式重新打开。主动注销或移除登记后，需要本机口令重新确认。</p>
+    </Card></main>;
   if (!principalId) return (
     <div className="login-screen">
       <Card className="login-card">

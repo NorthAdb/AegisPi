@@ -1,7 +1,7 @@
 import { rootBusy } from "./extensions/local-tools.ts";
 import { selectChoice } from "../governance/continuity.ts";
 import { pendingReview, acknowledgeLocal, latestLocalCommand } from "../governance/local-operation.ts";
-import { localGrant, authorizeOnce, localScope, pulse, currentLocalSubmission } from "./foreground/lease.ts";
+import { localGrant, authorizeOnce, localScope, pulse, observeLocalCommand } from "./foreground/lease.ts";
 import { localAccount } from "./foreground/shell.ts";
 import { interpreter } from "./foreground/environment.ts";
 import { userInfo } from "node:os";
@@ -61,7 +61,7 @@ export function directoryConsole(host:AegisHostRuntime,store:ReturnType<typeof c
       if (!localAvailable) return denied();
       const active = pulse(db,auth,session);
       const latest = latestLocalCommand(db,auth,projectId);
-      return {active,lastCommand:(active && currentLocalSubmission(db,auth)?.lastCommand) || latest};
+      return {active,lastCommand:observeLocalCommand(db,auth,session) ?? latest};
     }
     if (request?.mode==="directoryFiles") {
       if (!host.canUseTool(conversationId,"managed_find")) return denied();
@@ -72,6 +72,13 @@ export function directoryConsole(host:AegisHostRuntime,store:ReturnType<typeof c
         .get(runtimeEpoch,conversationId,hit.path,hit.version)}))};
     }
     if (request) {
+      if (request.mode==="directoryStopAll") {
+        if (pin.linkId!==linkId) return denied();
+        const grantIds=[pin.read,pin.write,pin.disclose,pin.local?.delegate,pin.local?.directory,pin.local?.result]
+          .filter((s):s is string=>!!s);
+        store.save(auth,{...base,choice:{kind:"revokeDirectory",grantIds}});
+        return;
+      }
       const grantId = request.mode==="directoryStopWrite" ? pin.write : request.mode==="directoryStopRead" ? pin.read :
         request.mode==="directoryStopDisclosure" ? pin.disclose :
         request.mode==="directoryStopDelegate" ? pin.local?.delegate :

@@ -1,3 +1,4 @@
+import { keepForeground } from "../client/foreground";
 import { TaskFacts } from "../components/TaskFacts";
 import { ProjectHighlight } from "./ProjectLinks";
 import { FirstChat, RecentProjects } from "./FirstChat";
@@ -415,6 +416,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
       const saved = readDraft<{ key: string; fingerprint: string }>(storageKey);
       const chatKey = saved?.fingerprint === fingerprint ? saved.key : "ui2-" + crypto.randomUUID();
       writeDraft(storageKey, { key: chatKey, fingerprint });
+      const page=keepForeground(selectedConversationId,epoch,chatKey);
       const res = await api.sendChat(selectedConversationId, {
         content,
         managedFile: continuation ? undefined : managedFile,
@@ -424,7 +426,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
         ...(attachmentIds.length ? {
           attachmentIds, authorizeAttachments: true, attachmentDestination: destinationFingerprint,
         } : {}),
-      });
+      },page.proof).catch(error=>{page.release();throw error});
+      if (res.presence && res.data.ok) void page.watch();
+      else page.release();
       if (res.status >= 500 || res.status === 202 || res.data.code === "local_admission_unconfirmed") {
         if (saved && res.data.code === "local_admission_unconfirmed" &&
             readDraft<{ key:string }>(storageKey)?.key === chatKey) writeDraft(storageKey,saved);

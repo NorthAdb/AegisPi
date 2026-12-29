@@ -110,6 +110,7 @@ try {
       if (await page.evalJs("document.querySelector('[data-chat-project]')?.open")) await clickConsole(page,"[data-chat-project] summary");
       assert.equal(await page.evalJs("document.querySelector('[data-chat-input]')?.value"),task);
       await clickConsole(page,"[data-action=send-chat]");
+      await eventually(async()=>names.every(can),15000);
       await page.waitFor("document.querySelector('[data-managed-files]')?.textContent.includes('测试报告通过 1')",60000);
     } else await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey,content:task});
     if (browser) await conv.waitForIdle(ctx);
@@ -132,7 +133,8 @@ try {
       for (const file of files) assert(!readFileSync(join(data,file)).includes(marker),file);
     }
     console.log("checked",events.length,records.length,files);
-    assert(names.every(can));
+    if (browser) await eventually(async()=>names.every(n=>!can(n)),15000);
+    else assert(names.every(can));
     for (const other of ["workspace_read_file","workspace_write_managed","managed_read","codemode","run_worker","bash"])
       assert(!can(other),other);
     const results = (await conv.context(ctx)).messages.filter(m=>m.role==="toolResult");
@@ -234,8 +236,23 @@ try {
         assert.equal((await fake.stats()).totalPhysicalRequests,count);
         console.log("PASS second tab, original submission, busy and invalid rejected");
         assert(host.canUseTool(second,"shell"));
+        await browser.cdp.send("Page.bringToFront");
+        await tab.waitFor("document.visibilityState==='hidden'");
+        const hiddenAt=Date.now();
+        const probe=await browser.cdp.evalJs(`fetch("/api/conversations/${second}/presence",{
+          method:"POST",headers:{"content-type":"application/json"},
+          body:JSON.stringify({runtimeEpoch:${JSON.stringify(runtimeEpoch)},chatKey:${JSON.stringify(admitted[0]!.chat_key)},
+            proof:"f".repeat(64),close:true})}).then(r=>r.json()).then(v=>v.ok)`);
+        assert.equal(probe,false);
+        await new Promise(resolve=>setTimeout(resolve,18000));
+        assert.equal(await tab.evalJs("document.visibilityState"),"hidden");
+        assert(host.canUseTool(second,"shell"));
+        console.log("PASS original hidden page still active, unrelated close ignored",Date.now()-hiddenAt);
         const closed = await browser.cdp.send<{success:boolean}>("Target.closeTarget",{targetId:target.id});
         assert(closed.success);
+        const closedAt=Date.now();
+        await eventually(async()=>!host.canUseTool(second,"shell"),15000);
+        console.log("PASS foreground lease lost after tab close",Date.now()-closedAt);
         await new Promise(resolve=>setTimeout(resolve,16000));
         assert(!(await (await fetch(endpoint+"/list")).json()).some((t:{id:string})=>t.id===target.id));
         assert(!host.canUseTool(second,"shell"));
@@ -328,6 +345,13 @@ try {
       store.save(owner,{action:"continuity",receipt:"stop",projectId,expectedRevision:store.get(owner,projectId).revision,
         choice:{kind:"revoke",grantId:one.local!.delegate}});
       assert(!can("shell"));
+      const stopAll={mode:"directoryStopAll",projectId,revision:store.get(owner,projectId).revision};
+      await context(stopAll);
+      const revoked=(grant:string)=>db.prepare("SELECT revoked_at FROM continuity_grants WHERE grant_id=?").get(grant)?.revoked_at;
+      for (const grant of [two.read,two.write,two.disclose,two.local!.directory,two.local!.delegate])
+        assert(revoked(grant!));
+      assert.equal(revoked(one.read!),null);
+      console.log("PASS withdraw this directory only, other binding grants unchanged");
     } else {
       await post("auth/logout",{});
       assert(!can("read"));

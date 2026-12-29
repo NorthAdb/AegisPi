@@ -93,8 +93,11 @@ export function ProjectFiles({directory,identity,disabled,refresh,reference}:{
   return <details className="my-2" data-managed-files>
     <summary className="cursor-pointer">{local ? "可信本机 · 项目任务" : <>受管目录 · {directory.bound ? (directory.active ? directory.write ? "可读和另存" : "只读" : "不可用") : "未授权"}</>}</summary>
     <fieldset disabled={(!local && disabled)||busy} className="min-w-0 space-y-2 py-2 [overflow-wrap:anywhere]">
+      {directory.bound && <button data-withdraw-directory type="button" className="underline text-critical" onClick={()=>{
+        if (window.confirm("撤销本次目录绑定的全部许可？已执行的操作仍须核对，项目背景另行管理。")) void choose("directoryStopAll");
+      }}>撤销本次目录的全部许可</button>}
       {directory.bound && directory.local ? <>
-        <p>{directory.remember?"记住本项目，最多 7 天":"仅一次任务"}。关闭或隐藏页面超过 15 秒会失去前台许可。已发生的修改无法追回。仅分析请另开受管对话。</p>
+        <p>{directory.remember?"记住本项目，最多 7 天":"仅一次任务"}。可以切窗，保留发起页并保持连接。刷新、关闭或失联会停止任务，无法证明存活时最迟 15 秒失去前台许可。已发生的修改无法追回。仅分析请另开受管对话。</p>
         <p>账户委托{directory.delegateUntil ? (directory.remember?"凭证有效至 ":"只供下一次接纳，消费或重启即不可复用，凭证最迟到 ")+new Date(directory.delegateUntil).toLocaleString() : "已失效"}。
           命令诊断{directory.results && directory.resultUntil ? "限本次选择的任务范围，凭证最迟到 "+new Date(directory.resultUntil).toLocaleString() : "未授权或已失效"}。
           {directory.active ? "当前任务可访问项目文件" : "当前没有可用的前台文件访问"}。</p>
