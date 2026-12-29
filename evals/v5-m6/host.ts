@@ -434,7 +434,7 @@ try {
           observed.push(part.value);
         }
       })();
-      const escaped=JSON.stringify({command:"node private-run.cjs "+secret}).replace("SYNTHETIC","\\u0053YNTHETIC");
+      const escaped=JSON.stringify({verification:false,command:"node private-run.cjs "+secret}).replace("SYNTHETIC","\\u0053YNTHETIC");
       try {
         for (const [key,command] of [["escaped","unused"],["protected","node private-run.cjs "+secret],["withheld","node private-run.cjs"],["repeat-seven","node private-run.cjs"],["success-hidden","node zero.cjs"],["repeat-zero","node zero.cjs"]] as const) {
           await fake.queue({clear:true,watchMarkers:[hidden,secret],scripts:[
