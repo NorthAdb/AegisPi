@@ -84,7 +84,7 @@ export function LocalReview({identity}:{identity:Identity}) {
       <button type="button" data-review-git className={button} onClick={()=>reset("directoryGit")}>审阅 Git 变化</button>
       <button type="button" data-review-pictures className={button} onClick={()=>reset("directoryPictures")}>查看本机图片</button>
     </div>
-    <p className="text-xs">仅在你主动审阅时，受支持的 Linux 环境会调用只读 Git 读取打包对象。Windows 仅支持松散对象。</p>
+    <p className="text-xs">仅在你主动审阅时，支持的 Windows 和 Linux 环境才会调用本机 Git 只读检查打包对象。</p>
     {mode && createPortal(<dialog ref={dialog} data-local-review onCancel={e=>{e.preventDefault();reset()}}
       className="m-auto h-[94dvh] w-[96vw] max-w-5xl rounded-xl border border-line bg-surface p-0 text-sm text-ink backdrop:bg-black/40">
       <div className="flex h-full flex-col">

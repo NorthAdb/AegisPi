@@ -73,7 +73,7 @@ huge.writeUInt16LE(4000,6);
 put("huge.gif",huge);
 put("large.png",Buffer.alloc(1024*1024+1));
 console.log("PASS unborn branch, unresolved index stages and corrupt index refused");
-if(process.platform==="linux") {
+if(process.platform==="linux" || process.platform==="win32") {
   git("repack","-ad");
   assert(!existsSync(join(dir,".git/objects",commit.slice(0,2),commit.slice(2))));
   assert.deepEqual(readFileSync(join(dir,".git/index")),originalIndex);

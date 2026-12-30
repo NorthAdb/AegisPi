@@ -91,7 +91,7 @@ export function directoryConsole(host:AegisHostRuntime,store:ReturnType<typeof c
       const secrets=[...config.vault.registeredSecretMarkersForAudit(),...consoleSecrets,...(config.consoleCredentials?.values() ?? [])];
       if (!pulse) reviewing=true;
       const binding=JSON.stringify([source.record_id,source.content_digest]);
-      const review=request.mode==="directoryGit" && process.platform==="linux"
+      const review=request.mode==="directoryGit" && (process.platform==="linux" || process.platform==="win32")
         ? explicitGitReview(initial.root,binding,secrets,request.selected,valid)
         : localReview(initial.root,binding,secrets,request.mode==="directoryPictures"?"pictures":"git",request.selected,pulse,valid);
       return review.catch(denied).finally(()=>{if (!pulse) reviewing=false});

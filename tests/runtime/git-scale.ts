@@ -99,6 +99,22 @@ try {
           assert.throws(()=>probe.read(root,()=>true),/Git ls-tree exited [1-9]/);
         } finally {writeFileSync(object,saved)}
         assert.deepEqual(snapshot(),original);
+      } else if (supported) {
+        const store=join(root,".git","objects","pack");
+        const packs=readdirSync(store).filter(name=>name.endsWith(".pack"));
+        assert.equal(packs.length,1);
+        const pack=join(store,packs[0]!);
+        const bytes=readFileSync(pack);
+        try {
+          unlinkSync(pack);
+          await assert.rejects(packedReview(),/unsupported_git_pack/);
+          writeFileSync(pack,bytes.subarray(0,12),{flag:"wx"});
+          const broken=snapshot();
+          await assert.rejects(packedReview(),/unsupported_git_pack/);
+          assert.deepEqual(snapshot(),broken);
+        } finally {writeFileSync(pack,bytes)}
+        assert.deepEqual(snapshot(),original);
+        console.log("PASS missing pair and truncated pack rejected, no fallback or mutation");
       }
     }
     // A malformed repo config must never reach the system Git process.
