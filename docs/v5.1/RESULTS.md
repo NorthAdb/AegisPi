@@ -2,7 +2,7 @@
 
 [任务书](../planning/V5.1-IMPLEMENTATION.md) · [矩阵](../planning/V5.1-ACCEPTANCE.md) · [决策](../adr/0037-v51-evidence.md)
 
-**接续见 [S3.4](#s34)，正在实施 [S3.4](../planning/V5.1-IMPLEMENTATION.md#s3)。** 历史候选见 [candidate03](#candidate03)。下列各批描述当时的提交、授权和实测状态，较早的待测或零费用记录只限原时点。
+**接续见 [S3.5](#s35)，正在实施 [S3.5](../planning/V5.1-IMPLEMENTATION.md#s3)。** 历史候选见 [candidate03](#candidate03)。下列各批描述当时的提交、授权和实测状态，较早的待测或零费用记录只限原时点。
 
 **B00 开始时**　仅本地开发。未接入正式资料，未授权真实模型费用，实际支出 0。没有消费留出题、推送、CI 或发行。本轮证据根为仓库外 `v51-implementation`。每批用 Git 提交、测试时的源码树及构建身份关联，追加记录不覆盖首败。英文 PASS 只适用于表中实际范围。
 
@@ -414,3 +414,13 @@ Windows 同上。S3.3/6b9f81b/Windows/20261230-*。使用独占实例目录下 f
 Windows 同上。S3.4/26f4085/Windows/20261230-*。164459 与 164521 的 node tests/runtime/writeback-races.ts 均退出 0。两种操作分别在真实文件版本核对后由独立进程完成手改、同名替换、硬链接和改后还原。版本核对能发现变化，但不能阻止核对和实际写入之间出现新写者。没有调用覆盖原件的实现。
 
 164521 的 node evals/v5-m6/host.ts、node node_modules/typescript/bin/tsc --noEmit 与 npm.cmd --prefix web run build 均退出 0。两类模拟确认分别重复请求两次均被拒绝，核原字节、任务证据、模型笔数不变。按 0046 独立关闭撤销和轻量保存，保留只读比较，界面及试用说明披露。未证明任一平台具备提交临界区的保护条件。下一项 S3.5。
+
+<a id="s35"></a>
+
+## S3.5 · 原提交定位、命令面板和日常路径
+
+Windows 同上。S3.5/a704ef7/Windows/20261230-*。164818 的 node tests/browser/usage.ts 虽退出 0，但可选另一项不足以证明能定位旧任务。收紧为刷新后按原始键查找，164935 退出 1。164843 的 node tests/browser/search-interactions.ts 退出 1，输入法组合中方向键误选唯一结果。
+
+- 任务面板使用已有授权快照最近 64 次登记及全部未决键，按原键只读核对。搜索面板隔离组合按键，失去对应能力时不显示旧结果。165014 的 npm.cmd --prefix web run build、node tests/browser/usage.ts、node tests/browser/search-interactions.ts、node tests/browser/learning-note.ts、node tests/browser/todo-draft.ts 均退出 0。
+- 真实浏览器核对打开、登录过期、草稿、原键、键盘定位与焦点恢复、触屏双倍缩放、项目学习与纠正、时区、例程草稿取消。检索冷开聊天 643 ms、工作区 220 ms，纯键盘定位零指针操作。原键切换保持两笔请求，学习五笔，取消例程无调度和模型。开发路径见 S3.1、S3.3。组合事件为注入，未覆盖系统中文输入法、v5.0 同口径点击对照和全部实机条件。
+- 已核草稿 PR 13 开放，head 6b48b90，base 3f246d5，尚未推送。下一项 S4 工程检查。S3.2 打包产品能力与双平台证明等缺口仍阻塞最终验收。

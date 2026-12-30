@@ -1138,7 +1138,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             {selectedConversationId && snapshot?.isActiveEpoch && snapshot.runtimeEpoch===activeRuntimeEpoch &&
               snapshot.conversationId===selectedConversationId && !snapshot.revokedSourceCount && !modelTest &&
               <TaskFacts key={projectKey} principal={principalId} epoch={activeRuntimeEpoch}
-                conversation={selectedConversationId} latest={snapshot.chatCommands.at(-1)?.chatKey}
+                conversation={selectedConversationId} commands={snapshot.chatCommands}
                 refresh={JSON.stringify([runs[0]?.updatedAt,sending,chatError])}/>}
             {chatError && <p role="alert" className="mb-2 text-xs text-critical">{chatError}</p>}
             {foreground?.reviewLocal && <p role="status" data-local-review className="mb-2 text-xs text-muted">

@@ -217,6 +217,7 @@ try {
     console.log("PASS lost acknowledgement, matching replay and delayed 200", first?"first":"existing");
   };
   await lostThenLate(true,1);
+  const firstTask=await page.evalJs<string>("window.receipts[0].chatKey");
   await clickConsole(page,"[data-conversation-item]");
   await page.waitFor("document.querySelector('[data-chat-stream]')?.innerText.includes('收到合成测试')",15000);
   assert.equal((await fake.stats()).totalPhysicalRequests,1);
@@ -266,6 +267,22 @@ try {
   await clickConsole(page,"[data-nav-view=chat]");
   await fake.queue({scripts:[{kind:"text",modelId:router,chunks:["第二次合成回复"],usage:{prompt_tokens:30,completion_tokens:5}}]});
   await lostThenLate(false,2);
+  await page.send("Page.reload");
+  await page.waitFor("!!document.querySelector('[data-task-facts]')");
+  await page.evalJs("document.querySelector('[data-task-facts]').open=true");
+  await page.waitFor("!!document.querySelector('[data-task-facts][open] button')");
+  assert(await page.evalJs(`Array.from(document.querySelectorAll('[data-task-facts] option')).some(o=>o.value===${JSON.stringify(firstTask)})`));
+  const old=await page.evalJs<string>(`(() => {
+    const select=document.querySelector('[data-task-facts] select');
+    const option=Array.from(select.options).find(o=>o.value===${JSON.stringify(firstTask)});
+    select.value=option.value;
+    select.dispatchEvent(new Event('change',{bubbles:true}));
+    return option.value;
+  })()`);
+  await page.waitFor("document.querySelector('[data-task-facts]')?.innerText.includes('已记录回答')");
+  assert.equal(await page.evalJs("document.querySelector('[data-task-facts] select').value"),old);
+  assert.equal((await fake.stats()).totalPhysicalRequests,2);
+  console.log("PASS earlier accepted task selected without replay");
   await clickConsole(page, "[data-action=logout]");
   await page.waitFor("!!document.querySelector('[data-login-token]')");
   assert.equal(await page.evalJs("!!document.querySelector('[data-testid=usage-summary]')"),false);

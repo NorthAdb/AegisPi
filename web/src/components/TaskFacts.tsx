@@ -23,13 +23,15 @@ const charge=(mu:number)=>"$"+(mu/1e6).toFixed(6);
 
 // Mounted only for the active authorized conversation. Never resubmit a draft
 // when checking it. Discard stale responses even if abort races with JSON parsing.
-export function TaskFacts({principal,epoch,conversation,latest,refresh}:{
+export function TaskFacts({principal,epoch,conversation,latest,commands=[],refresh}:{
   principal:string;epoch:string;conversation:string;latest?:string;refresh:string;
+  commands?:readonly {chatKey:string;createdAt:number;contentPreview:string;uiStatusLabel:string}[];
 }) {
   const [version,setVersion]=useState(0);
   const [state,setState]=useState<{key:string;data?:Facts}>();
   const pending=["","steer"].flatMap(mode=>retries(draftKey(principal,epoch,conversation,"retry",mode)).map(r=>r.key));
-  const keys=[...new Set([...pending,...(latest?[latest]:[])])];
+  const recent=new Map(commands.slice(-64).reverse().map(c=>[c.chatKey,c]));
+  const keys=[...new Set([...pending,...(latest?[latest]:[]),...recent.keys()])];
   const [selected,setSelected]=useState<string>();
   const chatKey=selected && keys.includes(selected) ? selected : keys[0];
   const [open,setOpen]=useState(false);
@@ -57,7 +59,12 @@ export function TaskFacts({principal,epoch,conversation,latest,refresh}:{
       {current?.data && " · "+(admission[current.data.admission] ?? "接纳未知")}</summary>
     <div className="my-2 max-h-48 overflow-auto space-y-1" role="status">
       {keys.length>1 && <select value={chatKey} aria-label="核对哪次提交" onChange={e=>setSelected(e.target.value)}>
-        {keys.map(k=><option key={k} value={k}>{pending.includes(k)?"待核实":"最近已登记"} · {k.slice(-8)}</option>)}
+        {keys.map(k=>{
+          const row=recent.get(k);
+          return <option key={k} value={k}>{pending.includes(k)?"待核实":row?.uiStatusLabel ?? "已登记"}
+            {row && " · "+new Date(row.createdAt).toLocaleString()+" · "+Array.from(row.contentPreview).slice(0,32).join("")}
+            {" · "+k.slice(-8)}</option>;
+        })}
       </select>}
       {!current ? "正在核对…" : !current.data ? "暂时无法核对，请检查连接与权限。" : <>
         <div>{admission[current.data.admission] ?? "未查到确切受理记录"} · {current.data.commandId?.slice(-8) ?? "保留原消息，请勿重复提交"}</div>
