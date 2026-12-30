@@ -11,7 +11,7 @@ import { startFakeModelServer } from "../../tests/fakes/client.ts";
 import { checkSchema } from "../../src/governance/db.ts";
 import { localOperation } from "../../src/governance/local-operation.ts";
 import { owner, openCognitiveFixture, router, tokens } from "../../tests/fakes/cognitive-fixture.ts";
-import { prepareProject, withPresence } from "./prepare.ts";
+import { pageHeaders, prepareProject, withPresence } from "./prepare.ts";
 
 // Separate independent projects also keep request lineage realistic: an
 // unrelated language fixture must not contribute history or grants.
@@ -26,10 +26,12 @@ const goals:Record<string,string>={
 };
 const subset=process.argv.slice(2);
 const checks=["single","singleRef","dualA","dualB","reverseA","reverseB"];
-assert(subset.length===0 || (subset.length===1 && ["--iterative-only","--python-only","--checks-only","--association-only"].includes(subset[0]!)));
+assert(subset.length===0 || (subset.length===1 && ["--iterative-only","--python-only","--checks-only","--association-only","--effects-only","--withdraw-only"].includes(subset[0]!)));
 if (subset.length) console.log("SUBSET",subset[0]);
 for (const group of subset[0]==="--checks-only" ? checks : subset.length ? [subset[0]!.slice(2,-5)] : [...checks,"iterative","association","environment","java","ts","docs","git","python","effects","only","blind","withdraw"]) {
   const dir=mkdtempSync(join(tmpdir(),"m76-"));
+  delete process.env.AEGISPI_MASTER_KEY;
+  process.env.XDG_CONFIG_HOME=join(dir,"config");
   const root=realpathSync.native(mkdtempSync(resolve(group==="docs" ? ".." : ".","aegis-projects-")));
   const win=process.platform==="win32";
   const vault=join(dir,"vault");
@@ -163,7 +165,7 @@ for (const group of subset[0]==="--checks-only" ? checks : subset.length ? [subs
         await post("projects/context",{conversationId,runtimeEpoch,selection:{mode:"directoryStopDisclosure",projectId,revision:3}});
         const state=await info();
         assert(state.results && state.delegateUntil && !state.active);
-        await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey:"after-file-stop",content:"continue"},403);
+        await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey:"after-file-stop",content:"continue"},403,pageHeaders());
         assert.equal((await fake.stats()).totalPhysicalRequests,before);
         console.log("PASS native history revoked, account and diagnostic choices retained");
         continue;
@@ -340,7 +342,7 @@ for (const group of subset[0]==="--checks-only" ? checks : subset.length ? [subs
         const before=(await fake.stats()).totalPhysicalRequests;
         await post("projects/context",{conversationId,runtimeEpoch,selection:{mode:"directoryStopResult",projectId,revision:3}});
         assert.equal((await info()).results,false);
-        await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey:"after-stop",content:"continue"},403);
+        await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey:"after-stop",content:"continue"},403,pageHeaders());
         assert.equal((await fake.stats()).totalPhysicalRequests,before);
         // Keep the live pair intact for the independent schema check on shutdown.
         const clean=join(dir,"clean.sqlite");
@@ -369,6 +371,10 @@ for (const group of subset[0]==="--checks-only" ? checks : subset.length ? [subs
         console.log("PASS missing native, command and unprojected receipts block admission and cold open");
       }
       if (group==="iterative") {
+        const history=async(action:string,selected?:string,status=200)=>(await post("projects/context",{
+          conversationId,runtimeEpoch,selection:{mode:"directoryHistory",projectId,revision:allow.revision+1,action,selected}
+        },status)).directory;
+        assert((await history("enable")).status.enabled);
         put("left.cjs","module.exports=1");
         put("right.cjs","module.exports=2");
         const launches=join(dir,"iterative-launches");
@@ -416,6 +422,22 @@ for (const group of subset[0]==="--checks-only" ? checks : subset.length ? [subs
           rows.map(r=>[Number(String(r.action).split("/")[1]),r.recheck_of ? String(r.recheck_of).slice(-12) : null]));
         assert(!JSON.stringify(facts).includes("check.cjs"));
         assert.deepEqual(await post(query,input),facts);
+        const list=await history("list");
+        const right=list.items.filter((row:{path:string})=>row.path==="right.cjs");
+        assert.equal(right.length,2);
+        assert(!JSON.stringify(list).includes("module.exports"));
+        const compare=()=>history("read",right[0].version);
+        const detail=(await compare()).detail;
+        assert.equal(detail.before,"module.exports=3");
+        assert.equal(detail.after,"module.exports=5");
+        assert.deepEqual(detail.net,{before:"module.exports=2",count:2,task:true});
+        assert.equal((await history("read",right[1].version)).detail.net,undefined);
+        put("right.cjs","// user later");
+        assert.deepEqual((await compare()).detail,detail);
+        assert.equal(get("right.cjs"),"// user later");
+        await history("clear");
+        await history("read",right[0].version,409);
+        console.log("PASS verified task endpoints, direct edit and later user bytes stay separate");
         assert.equal((await post(query,{...input,chatKey:"not-here"})).admission,"UNKNOWN");
         await post(query,{...input,runtimeEpoch:"old"},403);
         await post(query,{...input,content:"different"},400);
@@ -424,6 +446,25 @@ for (const group of subset[0]==="--checks-only" ? checks : subset.length ? [subs
         assert.equal(readFileSync(launches,"utf8"),"xxx");
         console.log("PASS repeated receipt query: no new launches, reservations, requests or writes");
         console.log("PASS separate observations, two-file repair, independent command, 7/7/0 linked, no human review");
+        put("old.txt","initial");
+        put("move.cjs","require('fs').renameSync('old.txt','new.txt')");
+        const [move]=await series("moved",[[shell("node move.cjs")]]);
+        assert(move && !move.failed);
+        const movedInput={...input,chatKey:"moved",files:true};
+        assert.equal((await post(query,{...input,chatKey:"moved"})).files,undefined);
+        assert.equal((await post(query,movedInput,200,{"x-forwarded-for":"127.0.0.1"})).files,undefined);
+        const moved=async()=> (await post(query,movedInput)).files.rows;
+        const changes=await moved();
+        const old=changes.find((r:{path:string})=>r.path==="old.txt");
+        const added=changes.find((r:{path:string})=>r.path==="new.txt");
+        assert(old.start && old.absentAtEnd && old.absentNow && !old.changedSince);
+        assert(added.end===old.start && added.current===old.start && added.size===7);
+        assert([old,added].every(r=>r.command && !r.segments.length));
+        put("old.txt","later");
+        const later=(await moved()).find((r:{path:string})=>r.path==="old.txt");
+        assert(later.absentAtEnd && !later.absentNow && later.changedSince && later.size===5);
+        assert.equal(get("new.txt"),"initial");
+        console.log("PASS observed disappearance, addition and subsequent recreation without authorship inference");
       }
       if (group==="git") {
         const git=(...args:string[])=>execFileSync("git",args,{cwd:root,encoding:"utf8",

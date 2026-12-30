@@ -79,7 +79,7 @@ export function localTools(options:AegisPolicyExtensionOptions,resolve:ResolveAu
         const check = ()=>{ if (!current()) throw Error("local_authority_lost"); };
         check();
         const {pin,root} = access;
-        const review=observeWrites(db,source.record_id,lease.chatKey);
+        const review=observeWrites(db,id,source.record_id,lease.chatKey);
         const record = (sourceType:string,sourceId:string,versionRef:string,contentDigest:string)=>{
           check();
           recordConversationSource(db,{...id,sourceType,sourceId,versionRef,contentDigest,
@@ -147,14 +147,17 @@ export function localTools(options:AegisPolicyExtensionOptions,resolve:ResolveAu
             lease.lastCommand = {status:"pending"};
             const receipt = await runCommand(db,{...id,projectId:source.source_id,taskId,callId:api.callId},{
               root,secrets,binding:pin.binding,recheck:repair?.operation,
-              checkChanges:async()=>{
+              checkChanges:async needsEffectCheck=>{
+                // Successful commands can produce files too. Observe them without
+                // turning a normal result into an unresolved effect.
+                if (!needsEffectCheck && !review) return false;
                 const differences:string[]=[];
                 const after=before && await verificationStamp(root,observe,undefined,review ? (file,version)=>{
                   if (versions.get(file)!==version) differences.push(file);
                   versions.delete(file);
                 } : undefined);
-                if (review) review.command(root,after ? differences : [],!after || versions.size>0);
-                const changed=!!before && after!==before;
+                if (review) review.command(root,after ? differences.concat([...versions.keys()]) : [],!after);
+                const changed=needsEffectCheck && !!before && after!==before;
                 if (changed) lease.checkEffects=true;
                 return changed;
               },

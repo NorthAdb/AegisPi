@@ -2,7 +2,8 @@ import {useEffect,useState} from "react";
 import {projectPost,useProjectRefresh} from "../client/projects";
 
 export type FileChanges={first:number;limited:boolean;ended:boolean;rows:Array<{
-  path:string;command:boolean;start?:string;end?:string;current:string;changedSince?:boolean;
+  path:string;command:boolean;start?:string;end?:string;current?:string;changedSince?:boolean;
+  absentAtEnd?:boolean;absentNow?:boolean;size?:number;
   segments:{from?:string;to:string;count:number}[];
 }>};
 const short=(value?:string)=>value?.slice(0,12) ?? "未观察";
@@ -11,7 +12,7 @@ export function TaskFileChanges({files}:{files:FileChanges}) {
     <strong>任务文件 · 起始记录 {files.first}</strong>
     {files.rows.map(row=><div key={row.path} className="space-y-1">
       <strong>{row.path}</strong>
-      <div>任务开始 {short(row.start)} → {files.ended?"任务结束":"尚无结束证据"} {short(row.end)}
+      <div>任务开始 {short(row.start)} → {files.ended?"任务结束":"尚无结束证据"} {row.absentAtEnd?"路径不存在":short(row.end)}
         {row.start && row.end && (row.start===row.end?" · 两端字节相同":" · 两端字节不同")}</div>
       {row.command && <div>命令执行期间观察到变化，作者未确认</div>}
       {row.segments.map((segment,i)=><div key={i}>
@@ -19,7 +20,8 @@ export function TaskFileChanges({files}:{files:FileChanges}) {
         {segment.from===segment.to && " · 净变化为零"}
         {i>0 && " · 与上一段不连续"}
       </div>)}
-      <div>当前 {short(row.current)} · {row.changedSince===undefined?"缺少结束版本":
+      <div>当前 {row.absentNow?"路径不存在":short(row.current)}
+        {row.size!==undefined && " · "+row.size+" 字节"} · {row.changedSince===undefined?"缺少结束版本":
         row.changedSince?"结束后版本已变化，旧验证不代表当前结果":"与结束时版本一致"}</div>
     </div>)}
     {!files.rows.length && <div>未取得可显示的文件变化。</div>}

@@ -8,7 +8,7 @@ import type {Identity} from "../../governance/project-disclosure.ts";
 import {localDirectory,localGrant,currentLocalSubmission,localScope} from "./lease.ts";
 import {inspect} from "./files.ts";
 
-type Point={version:string;digest:string};
+type Point={version:string;digest:string;size:number}|{version:"";digest:undefined;size:0};
 type Change={receipt:string;before?:string;from:string;after:string;to:string};
 type Observations={id:Identity;source:string;key:string;first:number;start:Map<string,Point>;end?:Map<string,Point>;
   writes:Map<string,Change[]>;command:Set<string>;limited:boolean};
@@ -22,9 +22,12 @@ function allowed(db:DatabaseSync,id:Identity) {
   if (access?.pin.local) return {root:access.root,source:source.record_id};
 }
 
-function point(root:string,path:string,secrets:readonly string[]) {
+function point(root:string,path:string,secrets:readonly string[],known=false):Point {
   checkOrdinaryText(path,secrets);
-  const {version}=inspect(root,path,false);
+  // Only report an absent path if the same task already observed safe text.
+  // Invalid entities, denied reads and links must remain unknown.
+  const {version}=inspect(root,path,known);
+  if (!version) return {version:"",digest:undefined,size:0};
   const file=readReviewBytes(root,path,262144);
   checkOrdinaryText(new TextDecoder("utf8",{fatal:true,ignoreBOM:true}).decode(file.bytes),secrets);
   if (version!==inspect(root,path,false).version) throw Error("file_version_changed");
@@ -44,7 +47,7 @@ function capture(task:Observations,root:string,secrets:readonly string[],end:boo
   for (const path of names) {
     if (performance.now()>deadline || items.size>=limit || remaining<=0) {task.limited=true;break}
     try {
-      const item=point(root,path,secrets);
+      const item=point(root,path,secrets,end && task.start.has(path));
       remaining-=item.size;
       items.set(path,item);
     } catch {task.limited=true}
@@ -76,8 +79,8 @@ export function sampleTask(db:DatabaseSync,id:Identity,first:number,secrets:()=>
   } catch { /* Observation must never replay or modify the task. */ }
 }
 
-export function observeWrites(db:DatabaseSync,source:string,key:string) {
-  const task=Array.from(tasks.get(db)?.values() ?? []).findLast(t=>t.key===key && t.source===source && !t.end);
+export function observeWrites(db:DatabaseSync,id:Identity,source:string,key:string) {
+  const task=Array.from(tasks.get(db)?.values() ?? []).findLast(t=>t.key===key && sameContext(t,id,source) && !t.end);
   if (!task) return;
   return {
     direct(path:string,change:Change) {
@@ -97,12 +100,38 @@ export function observeWrites(db:DatabaseSync,source:string,key:string) {
   };
 }
 
+function sameContext(t:Observations,id:Identity,source:string) {
+  return t.source===source && t.id.principalId===id.principalId && t.id.scopeId===id.scopeId &&
+    t.id.runtimeEpoch===id.runtimeEpoch && t.id.conversationId===id.conversationId;
+}
+
+function continuous(prior:{version:string;to?:string},write:Change) {
+  return prior.version===write.from && prior.to===write.before;
+}
+
+// Only the last receipt can anchor a complete comparison. Replacing a file
+// with identical bytes still breaks continuity when its identity changes.
+export function editSpan(db:DatabaseSync,id:Identity,source:string,path:string,receipt:string) {
+  for (const task of tasks.get(db)?.values() ?? []) {
+    if (!sameContext(task,id,source) || !task.end || task.command.has(path)) continue;
+    const writes=task.writes.get(path);
+    if (!writes || writes.length>16 || writes.at(-1)?.receipt!==receipt) continue;
+    const first=writes[0]!,last=writes.at(-1)!;
+    const start=task.start.get(path),end=task.end.get(path);
+    if (!first.before || !end || end.digest!==last.after || end.version!==last.to) return;
+    for (let i=1;i<writes.length;i++) {
+      const prior=writes[i-1]!;
+      if (!continuous({version:prior.to,to:prior.after},writes[i]!)) return;
+    }
+    return {writes,task:start?.version===first.from && start.digest===first.before};
+  }
+}
+
 export function taskReview(db:DatabaseSync,id:Identity,secrets:readonly string[],key?:string) {
   const access=allowed(db,id);
   if (!access) return;
-  const task=Array.from(tasks.get(db)?.values() ?? []).findLast(t=>t.source===access.source &&
-    t.id.principalId===id.principalId && t.id.scopeId===id.scopeId && t.id.runtimeEpoch===id.runtimeEpoch &&
-    t.id.conversationId===id.conversationId && (key===undefined || t.key===key));
+  const task=Array.from(tasks.get(db)?.values() ?? []).findLast(t=>sameContext(t,id,access.source) &&
+    (key===undefined || t.key===key));
   if (!task) return;
   let limited=task.limited;
   const rows=[];
@@ -110,18 +139,19 @@ export function taskReview(db:DatabaseSync,id:Identity,secrets:readonly string[]
   for (const path of new Set([...task.writes.keys(),...task.command])) {
     if (performance.now()>deadline || rows.length>=limit) {limited=true;break}
     try {
-      const current=point(access.root,path,secrets);
       const start=task.start.get(path),end=task.end?.get(path);
+      const current=point(access.root,path,secrets,!!start || !!end?.digest);
       const writes=task.writes.get(path) ?? [];
       if (writes.some(w=>!db.prepare("SELECT 1 FROM project_receipts WHERE principal_id=? AND scope_id=? AND receipt=? AND local_object=? AND action='local_file_verified'").get(id.principalId,id.scopeId,w.receipt,path))) {limited=true;continue}
       const segments:Array<{from?:string;to:string;count:number;version:string}>=[];
       for (const write of writes) {
         const prior=segments.at(-1);
-        if (prior && prior.version===write.from && prior.to===write.before) {
+        if (prior && continuous(prior,write)) {
           prior.to=write.after;prior.version=write.to;prior.count++;
         } else segments.push({from:write.before,to:write.after,version:write.to,count:1});
       }
       rows.push({path,command:task.command.has(path),start:start?.digest,end:end?.digest,
+        absentAtEnd:end?.version==="",absentNow:current.version==="",size:current.digest ? current.size : undefined,
         current:current.digest,changedSince:end ? current.version!==end.version || current.digest!==end.digest : undefined,
         segments:segments.map(({from,to,count})=>({from,to,count}))});
     } catch {limited=true}

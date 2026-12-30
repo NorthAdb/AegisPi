@@ -95,10 +95,21 @@ try {
     while (!(Test-Path -LiteralPath $env:TEST_RELEASE)) { Start-Sleep -Milliseconds 50 }
   `), { env: { ...env, TEST_NAV: nav, TEST_RELEASE: release }, windowsHide: true, timeout: 60_000 });
   const closed = once(first, "close");
+  const waitingSince=performance.now();
+  let notReady=false;
+  first.stdout.resume();
+  first.stderr.on("data",(chunk:Buffer)=>{if (chunk.includes("Console not ready")) notReady=true});
   try {
-    await until(() => existsSync(nav));
+    await until(() => {
+      if (existsSync(nav)) return true;
+      assert(first.exitCode===null && first.signalCode===null,
+        `Hot open exited before navigation: code=${first.exitCode} signal=${first.signalCode} notReady=${notReady}`);
+      return false;
+    });
     rejectOpen("concurrentOpen", port);
   } finally {
+    console.log("Hot open probe", {navigation:existsSync(nav),elapsedMs:Math.round(performance.now()-waitingSince),
+      code:first.exitCode,signal:first.signalCode,notReady});
     writeFileSync(release, "");
     [commands.hotOpen] = await closed;
   }

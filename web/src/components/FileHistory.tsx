@@ -5,7 +5,20 @@ import {lineChanges} from "../client/inspect";
 
 type History={status:{enabled:boolean;halted:boolean;count:number;used:number;capacity:number};
   items:{version:string;path:string;at:number}[];
-  detail?:{path:string;version:string;before:string;after:string}};
+  detail?:{path:string;version:string;before:string;after:string;
+    net?:{before:string;count:number;task:boolean}}};
+function format(text:string) {
+  const crlf=text.match(/\r\n/g)?.length ?? 0;
+  const lf=(text.match(/\n/g)?.length ?? 0)-crlf;
+  return `${text.startsWith("\ufeff")?"有":"无"} BOM，CRLF ${crlf}，LF ${lf}`;
+}
+function Comparison({before,after}:{before:string;after:string}) {
+  if (before===after) return <p>两端字节一致，净变化为零。</p>;
+  return <>
+    <p>{format(before)} → {format(after)}</p>
+    <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-all">{lineChanges(before,after) ?? "差异过长，无法安全显示。"}</pre>
+  </>;
+}
 type Identity={runtimeEpoch:string;conversationId:string;projectId:string;revision:number};
 export function FileHistory({identity,manageOnly=false}:{identity:Identity;manageOnly?:boolean}) {
   const [history,set]=useState<History>();
@@ -59,8 +72,14 @@ export function FileHistory({identity,manageOnly=false}:{identity:Identity;manag
       <p>{manageOnly?"管理占用无需授予目录权限。开启和查看差异需要当前目录读权。":"当前授权下最近 32 次直接编辑中可核实的记录"}</p>
       {history.items.map(item=><button key={item.version} type="button" className="block break-all underline"
         onClick={()=>void load("read",item.version)}>{item.path} · {new Date(item.at).toLocaleString()}</button>)}
-      {detail && <section><strong>{detail.path} · 本次编辑前后</strong>
-        <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-all">{lineChanges(detail.before,detail.after) ?? "差异过长，无法安全显示。"}</pre>
+      {detail && <section><strong>{detail.path} · {detail.net ?
+        (detail.net.task?"任务开始至结束":"首次编辑前至任务结束")+" · 连续编辑 "+detail.net.count+" 次" :
+        "仅核实本次编辑前后"}</strong>
+        <Comparison before={detail.net?.before ?? detail.before} after={detail.after}/>
+        {detail.net && detail.net.count>1 && <details>
+          <summary>单独查看最后一次编辑</summary>
+          <Comparison {...detail}/>
+        </details>}
         <button type="button" onClick={()=>void load("list")}>收起差异</button>
       </section>}
     </div> : <p role="status">{busy?"正在核对…":"无法核实权限或历史内容，请重新打开。"}</p>}

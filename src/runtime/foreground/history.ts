@@ -7,6 +7,7 @@ import {managedAccess} from "../../governance/policy.ts";
 import {analysisOnly,workspacePaused} from "../../governance/conversation-workspace.ts";
 import {checkOrdinaryText,ordinaryPath} from "../../capabilities/workspace/managed-files.ts";
 import {localDirectory,localGrant,localScope} from "./lease.ts";
+import {editSpan} from "./task-review.ts";
 
 const stores=new WeakMap<DatabaseSync,{owner:string;history:ReturnType<typeof fileHistory>}>();
 const halted=new WeakSet<DatabaseSync>();
@@ -64,6 +65,25 @@ export function historyConsole(db:DatabaseSync,id:Identity,action:unknown,select
     AND action='local_file_verified' AND local_kind='edit' ORDER BY created_at DESC,rowid DESC LIMIT 32`)
     .all(scope.principalId,scope.scopeId,scope.projectId,scope.directory,scope.generation);
   const items=[];
+  const comparison=(binding:HistoryBinding,selectedText:{before:string;after:string})=>{
+    const span=editSpan(db,id,scope.source,binding.path,binding.receipt);
+    if (!span) return;
+    let first:string|undefined,previous:string|undefined;
+    for (const write of span.writes) {
+      const row=rows.find(r=>r.receipt===write.receipt);
+      if (!write.before || !row || row.local_object!==binding.path ||
+          row.local_before!==write.before.slice(0,12) || row.local_after!==write.after.slice(0,12)) return;
+      const bytes=write.receipt===binding.receipt ? selectedText : store.read({...binding,
+        receipt:write.receipt,before:String(row.local_before),after:String(row.local_after)});
+      if (sha256Hex(bytes.before)!==write.before || sha256Hex(bytes.after)!==write.after ||
+          (previous!==undefined && previous!==bytes.before)) return;
+      first??=bytes.before;
+      previous=bytes.after;
+    }
+    if (first===undefined) return;
+    checkOrdinaryText(first.replace(/^\ufeff/u,""),secrets);
+    return {before:first,count:span.writes.length,task:span.task};
+  };
   let detail;
   for(const row of rows) {
     const path=String(row.local_object);
@@ -76,7 +96,9 @@ export function historyConsole(db:DatabaseSync,id:Identity,action:unknown,select
       if (action==="read" && version===selected) {
         const text=store.read(binding);
         for (const value of [text.before,text.after]) checkOrdinaryText(value.replace(/^\ufeff/u,""),secrets);
-        detail={...text,path,version};
+        let net;
+        try {net=comparison(binding,text)} catch { /* Only the selected edit is proven. */ }
+        detail={...text,path,version,net};
       }
       items.push({version,path,at:Number(row.created_at)});
     } catch {continue}
