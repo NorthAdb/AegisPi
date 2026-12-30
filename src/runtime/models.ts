@@ -6,6 +6,7 @@ import {
   createModels,
   clampThinkingLevel,
   getSupportedThinkingLevels,
+  retryDelayMs,
   createProvider,
   type Api,
   type AssistantMessage,
@@ -58,6 +59,8 @@ import { createPinnedModelFetch, parseWebUrl } from "../capabilities/web/http.ts
 import { validateAttachmentImage } from "../capabilities/attachments/images.ts";
 import { withImmediateTx, writeAuditEvent } from "../governance/db.ts";
 import { evaluateConversationModelDisclosure, listConversationSources } from "../governance/policy.ts";
+import { canRetryUnsent } from "./unsent-recovery.ts";
+import { setTimeout as delay } from "node:timers/promises";
 import { verifyRequestAuthorityBinding, type RequestAuthorityBinding } from "../governance/request-authority.ts";
 import type { HostPhaseTelemetry, PhaseAttribution } from "./telemetry.ts";
 import { prepareVaultHistory } from "./pi-sdk/vault-history.ts";
@@ -122,6 +125,7 @@ export interface HostModelsConfig {
   defaultDayLimitMu?: number;
   settleTimeoutMs?: number;
   /** Test seam for B06: simulates provable pre-transport failure after reservation and before HTTP send. */
+  retryAfter?:()=>number|undefined;
   shouldFailBeforeTransport?: (requestId: string, owner: ResolvedBudgetOwner) => string | null;
   /** Test seam for B07: injected into reserveBudget after first account update. */
   injectFaultAfterFirstAccount?: () => void;
@@ -1429,17 +1433,22 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
     }
     const pinned = !config.fetchImpl && slot.standardCatalog;
     let attempted = false;
+    let retrySince:number|undefined;
     let closedBeforeSend = false;
     const dispatch = () => {
+      if (retrySince!==undefined && config.retryAfter?.()!==retrySince) throw Error('recovery_disabled');
       if (closedBeforeSend || idle.signal.aborted || dispatched) throw new Error("model_send_cancelled");
       beforeSend();
       dispatched = true;
     };
     // Pinned transports resolve DNS and buffer the body before their final
     // synchronous send gate. An abort during that preparation is provably unsent.
-    const transport = config.fetchImpl ?? (pinned
+    const transportFor = (id:string) => config.fetchImpl ?? (pinned
       ? createPinnedModelFetch(new URL(effectiveBaseUrl).origin, slot.allowLoopback === true,
-        slot.allowLoopback === true && slotApiKey === LOCAL_MODEL_CREDENTIAL, dispatch) : globalThis.fetch);
+        slot.allowLoopback === true && slotApiKey === LOCAL_MODEL_CREDENTIAL, () => {
+          if (id!==requestId) throw Error("model_attempt_expired");
+          dispatch();
+        }) : globalThis.fetch);
     // Seal the fetch gate before releasing. A deferred SDK fetch must never
     // be able to spend a reservation after its terminal callback.
     const releaseUnsent = () => {
@@ -1461,47 +1470,51 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
         attempted = true;
         if (pinned || simulateDns) beforeSend();
         else dispatch();
-        // ADR-0039. The SDK receives one fetch and never retries. Only a failure
-        // before the pinned transport's synchronous socket gate can qualify.
-        if (!pinned && !simulateDns) return transport(input,init);
-        const pending=simulateDns ? Promise.reject<Response>(Object.assign(new Error("fixture"),{code:"EAI_AGAIN"}))
-          : transport(input,init);
-        return pending.catch(async (error:unknown)=>{
-          if (dispatched || closedBeforeSend || finished || idle.signal.aborted || !boundAuthority || !replaceActive ||
-              (error as NodeJS.ErrnoException)?.code!=="EAI_AGAIN" ||
-              attr.taskName!==GenerationTask.definition.name || entryMethod!=="streamSimple" ||
-              owner.purpose!=="router" || pool!=="prod" || research || cognitive ||
-              typeof init?.body!=="string" || input instanceof Request) throw error;
-          releaseUnsent();
-          await new Promise<void>(resolve=>setTimeout(resolve,250));
-          if (finished || idle.signal.aborted || init.signal?.aborted || !authorized() ||
-              findSlot(model,owner.purpose,pool)!==slot ||
-              config.vault.resolveSecretInMemory(slot.credentialSlotId)!==slotApiKey) throw error;
-          // Count the entire budget owner, including previous processes. Any
-          // other row (even a released one) disables recovery for this task.
-          const prior=config.govDb.prepare(`SELECT request_id,state,actual_mu FROM budget_reservations
-            WHERE runtime_epoch=? AND owner_task_id=? LIMIT 2`).all(runtimeEpoch,owner.ownerTaskId);
-          if (prior.length!==1 || prior[0]?.request_id!==requestId || prior[0].state!=="RELEASED" ||
-              prior[0].actual_mu!==0) throw error;
-          assertModelUrl(effectiveBaseUrl,egressPolicy);
-          const old=boundAuthority;
-          requestId=mintId("mreq");
-          boundAuthority={...old,requestId,inheritedRequestIds:[...old.inheritedRequestIds,old.requestId]};
-          try {reserve(nowFn())}
-          catch (denied) {
-            requestId=old.requestId;
-            boundAuthority=old;
-            throw denied;
+        // ADR-0043. One SDK fetch. Only the pinned pre-socket DNS failure
+        // may receive a fresh reservation. Each transport closes over its own ID.
+        if (!pinned && !simulateDns) return transportFor(requestId)(input,init);
+        const send = async (attempt:number,fixture:boolean):Promise<Response> => {
+          try {
+            if (fixture) throw Object.assign(new Error("fixture"),{code:"EAI_AGAIN"});
+            return await transportFor(requestId)(input,init);
+          } catch (error) {
+            if (dispatched || closedBeforeSend || finished || idle.signal.aborted || !boundAuthority || !replaceActive ||
+                (error as NodeJS.ErrnoException)?.code!=="EAI_AGAIN" ||
+                attr.taskName!==GenerationTask.definition.name || entryMethod!=="streamSimple" ||
+                owner.purpose!=="router" || pool!=="prod" || research || cognitive ||
+                typeof init?.body!=="string" || input instanceof Request) throw error;
+            releaseUnsent();
+            const old:RequestAuthorityBinding=boundAuthority;
+            const next=attempt+1;
+            const since=config.retryAfter?.();
+            if (since===undefined || !canRetryUnsent(config.govDb,old,next,since)) throw error;
+            await delay(retryDelayMs({baseDelayMs:2000},next),undefined,{signal:idle.signal});
+            if (finished || idle.signal.aborted || init.signal?.aborted || !authorized() ||
+                requestId!==old.requestId || findSlot(model,owner.purpose,pool)!==slot ||
+                config.vault.resolveSecretInMemory(slot.credentialSlotId)!==slotApiKey ||
+                config.retryAfter?.()!==since || !canRetryUnsent(config.govDb,old,next,since)) throw error;
+            retrySince=since;
+            assertModelUrl(effectiveBaseUrl,egressPolicy);
+            requestId=mintId("mreq");
+            boundAuthority={...old,requestId,inheritedRequestIds:[...old.inheritedRequestIds,old.requestId]};
+            try {reserve(nowFn())}
+            catch (denied) {
+              requestId=old.requestId;
+              boundAuthority=old;
+              throw denied;
+            }
+            closedBeforeSend=false;
+            replaceActive(boundAuthority);
+            recorded();
+            const fault=config.shouldFailBeforeTransport?.(requestId,owner);
+            if (fault && (!simulateDns || fault!=="fixture_temporary_dns")) throw error;
+            beforeSend();
+            config.onTransportDispatch?.({requestId,baseUrl:effectiveBaseUrl,provider:model.provider,modelId:model.id});
+            if (!pinned && !fault) dispatch();
+            return send(next,!!fault);
           }
-          closedBeforeSend=false;
-          replaceActive(boundAuthority);
-          recorded();
-          if (config.shouldFailBeforeTransport?.(requestId,owner)) throw error;
-          beforeSend();
-          config.onTransportDispatch?.({requestId,baseUrl:effectiveBaseUrl,provider:model.provider,modelId:model.id});
-          if (!pinned) dispatch();
-          return transport(input,init);
-        });
+        };
+        return send(0,simulateDns);
       },
       config.onHttpFetchAttempt,
       egressPolicy,

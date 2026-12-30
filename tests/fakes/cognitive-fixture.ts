@@ -58,7 +58,7 @@ export async function openCognitiveFixture(dataDir: string, vaultRoot: string, b
   const cognitive = createCognitivePipeline({ host: () => host, vault: workspace, ...owner });
   ensureVaultStructure(vaultRoot, dataDir);
   const operatorSettings = openOperatorSettings(dataDir, {
-    defaults: { routerModelId: roles[0][1], workerModelId: roles[1][1], routerMaxTokens: 4096, workerMaxTokens: 4096,
+    defaults: {retryUnsent:!!radar?.temporaryDns, routerModelId: roles[0][1], workerModelId: roles[1][1], routerMaxTokens: 4096, workerMaxTokens: 4096,
       gmailMailbox: null, githubWritesEnabled: false, vaultRoot },
     modelChoices: roles.map(([, id]) => id), outputLimits: { router: 4096, worker: 4096 },
     gmailMailboxes: [], githubWritesAvailable: false,
@@ -70,6 +70,7 @@ export async function openCognitiveFixture(dataDir: string, vaultRoot: string, b
   });
   host = await AegisHostRuntime.start({
     ...(radar ? { now: () => time!, zone: "UTC", imapEndpoint: imap } : {}),
+    retryAfter:operatorSettings.retryAfter,
     shouldFailBeforeTransport: !live && radar?.temporaryDns ? ()=>radar.temporaryDns!()?"fixture_temporary_dns":null : undefined,
     dataDir, vault, egressPolicy, onReservationRecorded: radar?.onReservationRecorded,
     durableExtensions: [cognitive.extension], vaultWorkspace: workspace,

@@ -833,6 +833,7 @@ const vaultWorkspace = operatorSettings ? createVaultWorkspace({
 }) : undefined;
 const cognitive = vaultWorkspace && createCognitivePipeline({ host: () => hostRef!, vault: vaultWorkspace, ...workspaceOwner });
 const host = await AegisHostRuntime.start({
+  retryAfter:operatorSettings.retryAfter,
   initializeOnly,
   dataDir,
   vault,

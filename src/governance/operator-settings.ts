@@ -21,6 +21,7 @@ export interface OperatorPreferences {
   routerMaxTokens: number;
   workerMaxTokens: number;
   gmailMailbox: string | null;
+  retryUnsent?: boolean;
   githubWritesEnabled: boolean;
 }
 
@@ -76,6 +77,7 @@ export function openOperatorSettings(dataDir: string, policy: OperatorSettingsPo
     routerMaxTokens: validLimit(stored.routerMaxTokens, outputLimits.router) ? stored.routerMaxTokens : defaults.routerMaxTokens,
     workerMaxTokens: validLimit(stored.workerMaxTokens, outputLimits.worker) ? stored.workerMaxTokens : defaults.workerMaxTokens,
     gmailMailbox: stored.gmailMailbox && gmailMailboxes.includes(stored.gmailMailbox) ? stored.gmailMailbox : defaults.gmailMailbox,
+    retryUnsent: (stored.retryUnsent===undefined ? defaults.retryUnsent : stored.retryUnsent)===true,
     githubWritesEnabled: githubWritesAvailable && (stored.githubWritesEnabled ?? defaults.githubWritesEnabled) === true,
   };
   let vaultWarning: "invalid_vault_root" | undefined;
@@ -99,6 +101,7 @@ export function openOperatorSettings(dataDir: string, policy: OperatorSettingsPo
     active.taskLimitMu = validLimit(stored.taskLimitMu, Number.MAX_SAFE_INTEGER) ? stored.taskLimitMu : defaults.taskLimitMu;
     active.dayLimitMu = validLimit(stored.dayLimitMu, Number.MAX_SAFE_INTEGER) ? stored.dayLimitMu : defaults.dayLimitMu;
   }
+  let retrySince=Date.now();
   let saved = active;
   const budgetKeys = ["taskLimitMu", "dayLimitMu"] as const;
   const hasBudgetOverride = (key: typeof budgetKeys[number]) => Object.hasOwn(stored, key);
@@ -129,6 +132,7 @@ export function openOperatorSettings(dataDir: string, policy: OperatorSettingsPo
     if ("routerMaxTokens" in patch && !validLimit(patch.routerMaxTokens, outputLimits.router)) return false;
     if ("workerMaxTokens" in patch && !validLimit(patch.workerMaxTokens, outputLimits.worker)) return false;
     if ("gmailMailbox" in patch && (typeof patch.gmailMailbox !== "string" || !gmailMailboxes.includes(patch.gmailMailbox))) return false;
+    if ("retryUnsent" in patch && (keys.length!==1 || typeof patch.retryUnsent!=="boolean")) return false;
     if ("githubWritesEnabled" in patch && (typeof patch.githubWritesEnabled !== "boolean" || (patch.githubWritesEnabled && !githubWritesAvailable))) return false;
 
     const next = { ...saved, ...patch } as OperatorPreferences;
@@ -181,6 +185,10 @@ export function openOperatorSettings(dataDir: string, policy: OperatorSettingsPo
     else applyModelSettings();
     if ("workspace" in patch) workspaceWarning = undefined;
     if ("vaultRoot" in patch) vaultWarning = undefined;
+    if (next.retryUnsent!==active.retryUnsent) {
+      running.retryUnsent=next.retryUnsent;
+      retrySince=Date.now();
+    }
     active = running;
     saved = next;
     return true;
@@ -201,5 +209,5 @@ export function openOperatorSettings(dataDir: string, policy: OperatorSettingsPo
     }
   }
 
-  return { get, update, hasBudgetOverride, activateModel };
+  return { get, update, hasBudgetOverride, activateModel, retryAfter:()=>active.retryUnsent ? retrySince : undefined };
 }

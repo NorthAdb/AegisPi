@@ -426,6 +426,7 @@ export interface OperatorPreferences {
   routerMaxTokens: number;
   workerMaxTokens: number;
   gmailMailbox: string | null;
+  retryUnsent?: boolean;
   githubWritesEnabled: boolean;
 }
 

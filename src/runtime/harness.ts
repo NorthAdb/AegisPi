@@ -258,6 +258,7 @@ export interface AegisHostConfig {
     payload: EmailSubmissionPayload,
   ) => { payload: EmailSubmissionPayload; target?: string } | null;
   /** Test seam for B06 */
+  retryAfter?:()=>number|undefined;
   shouldFailBeforeTransport?: (requestId: string, owner: ResolvedBudgetOwner) => string | null;
   /** Test seam for B07 */
   injectFaultAfterFirstAccount?: () => void;
@@ -1051,6 +1052,7 @@ export class AegisHostRuntime {
         get defaultTaskLimitMu() { return config.defaultTaskLimitMu; },
         get defaultDayLimitMu() { return config.defaultDayLimitMu; },
         settleTimeoutMs: config.settleTimeoutMs,
+        retryAfter:config.retryAfter,
         shouldFailBeforeTransport: config.shouldFailBeforeTransport,
         injectFaultAfterFirstAccount: config.injectFaultAfterFirstAccount,
         onTransportDispatch: config.onTransportDispatch,
