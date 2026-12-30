@@ -549,3 +549,19 @@ f91e333cfe577b9b84311a265fcac757cfe19c05，合并测试 a87c05109c1ed54ddd86f904
 - WSL Ubuntu 24.04 的 20261230-222428、222509、222613 分别因测试工作目录、依赖链接和离线缓存不足未完成。222643 空目录 npm ci 后，新增打包用例在旧入口 projects/context 得到 409，期望 200。223420 在独立目录使用 git archive 和当次差异，npm ci --prefer-offline --fetch-retries=1 --fetch-timeout=20000 --ignore-scripts --no-audit --no-fund、node tests/browser/local-review.ts --http-only 和 node tests/runtime/git-scale.ts 退出 0。三份内容、代理拒绝、核权不返回正文、索引不变、零模型请求及 44 个跟踪事件通过。WSL 未计真实浏览器。
 - Windows 222806，Docker Desktop 状态命令异常，现有引擎 29.9.2 能启动隔离只读、无网络、自动移除的 Node 探针，退出 0，无残留。未修改服务。
 - Windows 223520，npm.cmd run typecheck、npm.cmd run build --prefix web、node tests/browser/local-review.ts、node tests/runtime/git-scale.ts、node tests/suites/regression.ts --check-foundation 均退出 0。实测松散对象浏览器入口、失权清屏、无派发、冲突和索引损坏拒绝。820 条索引与 820 个文件的打包对照仅属隔离夹具。
+
+### S4 第九轮工程候选
+
+399dde74698ebf37094772a029a7bef31cf71707，树 0925cdbe4a0bfdb06ec31883fed5f7493affc437，src 8932f25f6ae10d6d9b6c6aece7f54f89c23d36b8，web/src f03dbbf45fd0a720a40cc1987c36ca1358972937。独立干净检出 checkProgram 通过，构建 211c75e9ec2ee9790bc919366a17cd0a318ae3e803c7404444f292003e6461d3。PR 13 保持草稿，合并测试 d313ce4ca9d118614f3c5f257b6750c788a7cd79 双亲为 3f246d5 与本候选，同树。证据 S4/399dde7/Windows，Node 22.23.5、SQLite 3.54.1、npm 10.9.9。
+
+- [Run 52772104824](https://github.com/NorthAdb/AegisPi/actions/runs/52772104824) attempt 1 通过 12/12。逐作业核对检出、工具链和步骤。CI52772104824-attempt1 留存 steps、subchecks、watchdog 原始数组和独立复算。Windows 163339243818、Ubuntu 163339242975 各 60 对，每会话两次请求，增量 p50/p95 分别 1.7691/10.0787 和 1.0236/6.8944 ms，额外请求 0。
+- Windows 163339243453、原生 Ubuntu 163339243554 的 v5-m0 1/1、v41 29/29、v5-ci 43/43。双端 single、singleRef、dualA、dualB、reverseA、reverseB 分别 AA、AA、ABA、ABB、BAA、BAB，独立 Node 7/7/0 及 T2-B–G 通过。双端实际浏览器及撤权中断组通过。
+- Linux 真实浏览器确认移除松散提交后普通预览拒绝，显式审阅显示 HEAD、暂存和工作区，失权清屏、零派发、索引不变。独立观测 50 个事件、单进程、无网络及外部数据，解压限制通过。复核调用方仅 directory-console 的 Linux directoryGit 进入 explicitGitReview，LocalReview 轮询使用 directoryGitAccess。Windows 无合格的系统调用观测，未接入打包读取，FR09–10、FR18、X08 不作双端签收。
+- 中断验收反查 host-recovery.ts 的启动标记与两端日志。before、pending、started、delivery 各两轮均通过，物理启动 0/0/1/1，每轮重开两次。联合恢复六处重开未改变回执、文件、启动或请求次数。
+- Windows 20261230-223950 独立检出，npm.cmd run build --prefix web、node tests/check.ts quick --run、node tests/suites/regression.ts --evidence-dir 指向该次 regression，均退出 0。quick 3/3，regression-summary.json 为本提交 PASS，逐行核 55/55，含上次超时的 chat.ts（8011 ms）、workspace、stream-audit、双锁、冻结路径和分层。Watchdog 本地 60 对独立复算 1.9201/13.0792 ms，额外请求 0。安装拒绝 7 处身份错配、3 处中断和交换轨迹通过。强停 WAL 37112/49472，配对备份 0/0，模型请求 0。Docker 获取与执行两处强杀后无容器、网络或卷残留，执行无网络。
+- Windows 231033，node tests/check.ts docker --run 退出 0，生命周期及清理隔离 2/2。231120 依次 node tests/performance/pi-host.ts、node tests/performance/session-audit.ts、node tests/performance/compare.ts，均退出 0。33 笔合成请求，长会话 60 轮 60 请求 60 回复，末轮 RSS 158 MiB。空闲与容器负载各 30 次首 Token，p95 199/229 ms，取消后 4138 ms 清理完成，残留 0。五次双阶段热启动达标。原始 performance-comparison.json 已另存，SHA-256 ada1ba64ace01c295199e76643a6ee208be883feaeb96623cd9f6837b38a95c4。
+
+**交付复核。** 此轮补齐 Linux 打包审阅产品路径、窗口最小化及候选完整回归。保留上文各轮首败。B04 合成及真实进程通过不等于 LIVE01 自主通过。B05 未发送、续写、已发送未知与工具中断分开判定。B07 不将 Git 工作区变化当作助手归属。沿用 Pi 生命周期、原生命令与宿主现有权限和费用治理，未更改 SDK、依赖、运行调度或费用账本。未扩大模型权限。
+
+- V、M、FR、UI、E、F、X 按分项证据，未整组签收。仍缺 Windows 受控 Git 证明与入口、物理双击、操作系统重启与睡眠、系统中文输入法、四条路径对照等实机证据。FR11、FR12 仍各自关闭。未擅自重启、休眠、提权或接触正式数据。
+- S5 付费门槛未满足。UI03 真实部分和 LIVE01–09 均 NOT_RUN，本轮新增真实请求、Token 和费用均 0。历史 199 笔、峰时复算 85621 微美元不代替实际账单，余额和预留未重核。功能验收、正式发行和个人环境切换均不放行。
