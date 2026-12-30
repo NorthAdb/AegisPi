@@ -572,3 +572,7 @@ f993093 加本次差异，S4/f993093/Windows，Node 22.23.5、SQLite 3.54.1、np
 
 - 20261230-233240，node tests/runtime/git-scale.ts 退出 1。job-233345 对照直接读取正常，监督进程未结束。重定向后 job-233400 关闭输入可返回，但 job-233408 保持输入开放时超时。改为逐块刷新双向管道，job-233421 正常退出 0。
 - 233429，node tests/runtime/git-scale.ts 退出 0，820 文件两种存储结果相同，撤权、过期、外部库、解压上限与字节盘点通过。新增观测对照动态导入 once 类型错误，npm.cmd run typecheck 退出 2。改静态导入后 233644 类型检查与 node tests/suites/regression.ts --check-foundation 均退出 0。独立 ETW 验证仅用于托管合成 Windows 运行器，不在个人电脑采集。
+
+### S4 Windows 跨应用与真人验证准备
+
+ddbcd81 加测试差异。S4/ddbcd81/Windows，工具链同上。233917 指定 Chrome 为 AEGISPI_BROWSER_EXE，node evals/v5-m6/host.ts --browser --switch-app 退出 0。默认 Edge 使用不同程序和独立临时资料，半秒采样双方焦点，切换 18236 ms 后原权限仍在，请求未增加。隐藏 18029 ms，关闭、刷新、离线、冻结和进程退出分别在 115/114/86/14619/120 ms 观察失权，未启动受阻命令。日志 synthetic lost admission 为故意注入。234222 的 npm.cmd run typecheck、node tests/check-infrastructure.ts 均退出 0。增加本人操作的 --hands-on 和 --sleep-only 入口，仅做静态检查，未据此确认系统输入法、系统睡眠或整机重启。

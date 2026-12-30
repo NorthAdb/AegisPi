@@ -181,6 +181,9 @@ node tests/sandbox/download-and-execute.ts
 
 **桌面窗口**　有交互式桌面时可单独运行 `node evals/v5-m6/host.ts --browser --minimize`。测试会打开专用浏览器，最小化 18 秒，核对窗口状态、原页租约、模型请求计数，恢复后再测隐藏和关闭。不要在测试窗口输入个人信息。此项与系统睡眠、整机重启分列。
 
+- Windows 已有两个不同的 Chromium 浏览器时，将 AEGISPI_BROWSER_EXE 指向非默认测试浏览器，运行 `node evals/v5-m6/host.ts --browser --switch-app`，在两个独立资料目录间实测焦点和原页权限。观察期间不要操作窗口。
+- 需要真人参与时，在隔离测试环境运行 `node evals/v5-m6/host.ts --browser --hands-on`。仅在测试页提示时用系统中文输入法输入“学习”，用空格选词，不发送。第二个提示出现后由本人自行选择系统睡眠，至少 20 秒后唤醒。程序不会操作电源。只补睡眠用 `--sleep-only` 替换 `--hands-on`。同时核实系统电源事件、唤醒首次核权、旧租约不复活与未派发。系统无对应事件时不能签收。请先保存其他工作，避免另有任务正在运行。
+
 **B01**　`node tests/governance/task-facts.ts` 检查只读与授权，`node evals/v5-m6/projects.ts --iterative-only` 仅核真实多轮修复和原任务查询。v5-ci 继续选择完整 projects。
 
 **B02**　`node tests/governance/desktop-device.ts` 验签、并发、过期及撤销，`node tests/browser/desktop.ts` 从合成启动凭据走独立 TLS、浏览器签名、手工登记、自动进入与移除。需先构建 Web。用临时浏览器替代实际桌面弹窗。Windows 管理专项只在临时目录创建快捷方式。

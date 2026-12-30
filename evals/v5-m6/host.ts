@@ -54,7 +54,10 @@ try {
     const { projectId, conv, conversationId, runtimeEpoch, id, can, names, chatKey, selection, allow } = await prepareProject(host, root, post);
     const store = createProjectStore(db,()=>true,projectSources(host,owner));
     const minimize=process.argv.includes("--minimize");
-    const browser = minimize ? await (await import("../../tests/support/cli-helpers.ts")).launchWindowBrowser() :
+    const switchApp=process.argv.includes("--switch-app");
+    const handsOn=process.argv.includes("--hands-on") || process.argv.includes("--sleep-only");
+    if(handsOn) assert.equal(process.platform,"win32");
+    const browser = minimize || switchApp || handsOn ? await (await import("../../tests/support/cli-helpers.ts")).launchWindowBrowser() :
       process.argv.includes("--browser") ? await (await import("../../tests/support/cli-helpers.ts")).launchReliableHeadlessBrowser() : undefined;
     try {
     const history=(action:string,selected?:string,status=200)=>post("projects/context",{conversationId,runtimeEpoch,
@@ -107,6 +110,28 @@ try {
         await clickConsole(page,"[data-nav-view=chat]");
       await clickConsole(page,'[data-conversation-item="'+conversationId+'"]');
       await clickConsole(page,"[data-chat-input]");
+      if(process.argv.includes("--hands-on")) {
+        const sent=await fake.stats();
+        const commands=()=>db.prepare("SELECT count(*) n FROM chat_commands").get()!.n;
+        const before=commands();
+        await page.evalJs(`(()=>{
+          const input=document.querySelector('[data-chat-input]');
+          const tip=document.createElement('aside');
+          tip.style='position:fixed;top:8px;left:10%;z-index:9999;padding:16px;background:#10233b;color:white';
+          tip.id='manual-check';
+          tip.textContent='请用系统中文输入法在聊天框输入「学习」，用空格选词，不要发送。';
+          document.body.append(tip);
+          input.addEventListener('compositionstart',e=>{if(e.isTrusted) tip.dataset.started='1'});
+          input.addEventListener('compositionend',e=>{if(e.isTrusted && tip.dataset.started) tip.dataset.composed='1'});
+          input.focus();
+        })()`);
+        await page.waitFor("document.querySelector('#manual-check')?.dataset.composed==='1' && document.querySelector('[data-chat-input]')?.value==='学习'",120000);
+        await new Promise(resolve=>setTimeout(resolve,800));
+        assert.equal(commands(),before);
+        assert.equal((await fake.stats()).totalPhysicalRequests,sent.totalPhysicalRequests);
+        await page.evalJs("document.querySelector('#manual-check').remove();document.querySelector('[data-chat-input]').select()");
+        console.log("PASS human IME composition, no admission or request");
+      }
       await page.send("Input.insertText",{text:task});
       await clickConsole(page,"[data-chat-project] summary");
       const panel = "[data-managed-files]";
@@ -131,7 +156,7 @@ try {
       await page.waitFor("document.querySelector('[data-managed-files] summary')?.innerText.includes('可信本机')");
       await page.send("Emulation.setDeviceMetricsOverride",{width:1280,height:860,deviceScaleFactor:1,mobile:false});
       assert((await history("enable")).directory.status.enabled);
-      console.log("before send",await page.evalJs("JSON.stringify([document.querySelector('[data-chat-input]')?.value,document.querySelector('[data-action=send-chat]')?.disabled, document.querySelector('[data-chat-project]')?.open])"));
+      assert.equal(await page.evalJs("document.querySelector('[data-chat-input]')?.value==="+JSON.stringify(task)),true);
       if (await page.evalJs("document.querySelector('[data-chat-project]')?.open")) await clickConsole(page,"[data-chat-project] summary");
       assert.equal(await page.evalJs("document.querySelector('[data-chat-input]')?.value"),task);
       await page.waitFor("!!document.querySelector('[data-local-binding]') && document.body.innerText.includes('可信本机 · 仅原页任务')");
@@ -329,6 +354,32 @@ try {
         assert.equal((await fake.stats()).totalPhysicalRequests,count);
         console.log("PASS second tab, original submission, busy and invalid rejected");
         assert(host.canUseTool(second,"shell"));
+        if(switchApp) {
+          // Distinct installed applications with independent synthetic profiles.
+          const original=process.env.AEGISPI_BROWSER_EXE;
+          assert(original);
+          const {launchWindowBrowser}=await import("../../tests/support/cli-helpers.ts");
+          await tab.waitFor("document.hasFocus()");
+          delete process.env.AEGISPI_BROWSER_EXE;
+          const other=await launchWindowBrowser().finally(()=>{process.env.AEGISPI_BROWSER_EXE=original});
+          try {
+            assert.notEqual(realpathSync.native(other.exe).toLowerCase(),realpathSync.native(browser.exe).toLowerCase());
+            await other.cdp.send("Page.bringToFront");
+            await other.cdp.waitFor("document.hasFocus()");
+            await tab.waitFor("!document.hasFocus()");
+            const started=performance.now();
+            do {
+              await new Promise(resolve=>setTimeout(resolve,500));
+              assert.equal(await other.cdp.evalJs("document.hasFocus()"),true);
+              assert.equal(await tab.evalJs("document.hasFocus()"),false);
+              assert(host.canUseTool(second,"shell"));
+            } while(performance.now()-started<18000);
+            assert.equal((await fake.stats()).totalPhysicalRequests,count);
+            console.log("PASS application switch, original lease and unchanged requests",performance.now()-started);
+          } finally {await other.close()}
+          await tab.send("Page.bringToFront");
+          await tab.waitFor("document.hasFocus()");
+        }
         if(minimize) {
           const {windowId}=await tab.send<{windowId:number}>("Browser.getWindowForTarget",{targetId:target.id});
           const state=async()=> (await tab.send<{bounds:{windowState:string}}>("Browser.getWindowBounds",{windowId})).bounds.windowState;
@@ -375,7 +426,7 @@ try {
 
       // Keep the original document alive but unable to answer. A new
       // document or a late answer must never revive the expired operation.
-      for (const cut of ["reload","offline","frozen"]) {
+      for (const cut of handsOn ? ["sleep"] : ["reload","offline","frozen"]) {
         const {tab,target}=await startTab(cut);
         try {
           const id={...owner,runtimeEpoch,conversationId:second};
@@ -385,7 +436,34 @@ try {
           // of the time it takes the browser to acknowledge the CDP command.
           await new Promise(resolve=>setTimeout(resolve,250));
           assert(lease.owner?.waiting && host.canUseTool(second,"shell"));
-          const until=lease.until;
+          let until=lease.until;
+          if(cut==="sleep") {
+            await tab.evalJs(`(()=>{
+              const tip=document.createElement("aside");
+              tip.style='position:fixed;top:8px;left:10%;z-index:9999;padding:16px;background:#10233b;color:white';
+              tip.textContent='现在请从开始菜单让电脑睡眠，至少 20 秒后唤醒。测试不会主动控制电源。';
+              document.body.append(tip);
+            })()`);
+            const begin=Date.now();
+            let sleepAt=begin;
+            do {
+              assert(Date.now()-begin<90000 && host.canUseTool(second,"shell"));
+              sleepAt=Date.now();
+              until=lease.until;
+              await new Promise(resolve=>setTimeout(resolve,100));
+            } while (Date.now()-sleepAt<16000);
+            const wake=Date.now();
+            assert(!host.canUseTool(second,"shell") && lease.until===until && until<=sleepAt+15000);
+            // A scheduler pause or a wall-clock jump alone is not sleep evidence.
+            await new Promise(resolve=>setTimeout(resolve,2000));
+            const events=execFileSync(join(process.env.SystemRoot!,"System32/WindowsPowerShell/v1.0/powershell.exe"),
+              ["-NoProfile","-NonInteractive","-Command",
+                "$from=[DateTimeOffset]::FromUnixTimeMilliseconds("+begin+").LocalDateTime; "+
+                "Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Microsoft-Windows-Kernel-Power';Id=42,107,506,507;StartTime=$from} -Oldest | ForEach-Object { $_.Id }"],
+              {windowsHide:true,timeout:10000,encoding:"utf8"});
+            assert.match(events.trim(),/^(42|506)\s+(107|507)$/);
+            console.log("PASS system sleep and resume, first check denied",wake-sleepAt,"ms",events.trim().split(/\s+/));
+          }
           const network=(offline:boolean)=>tab.send("Network.emulateNetworkConditions",{
             offline,latency:0,downloadThroughput:-1,uploadThroughput:-1});
           if (cut==="reload") await tab.send("Page.reload");
@@ -404,7 +482,7 @@ try {
           await tab.waitFor("!!document.querySelector('[data-nav-view=chat]')");
           await new Promise(resolve=>setTimeout(resolve,3200));
           assert(!currentLocalSubmission(db,id) && !host.canUseTool(second,"shell"));
-          console.log("PASS page loss",cut,"last lease remaining ms",lease.until-at,"observed loss ms",elapsed);
+          if(cut!=="sleep") console.log("PASS page loss",cut,"last lease remaining ms",lease.until-at,"observed loss ms",elapsed);
         } finally {
           await page.send("Target.closeTarget",{targetId:target.id});
           tab.close();
