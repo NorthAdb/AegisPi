@@ -459,6 +459,13 @@ for (const group of subset.length ? [subset[0]==="--python-only"?"python":"itera
           const literal=await step("shell",{command:python,args:["-c","import sys; print(sys.argv[1])",win?"; echo $LASTEXITCODE":"; echo $?"],verification:false});
           assert.equal(JSON.parse(literal).code,0);
           console.log("PASS status suffix stopped before launch, literal argv unaffected");
+          // A variable name can trip the conservative protected-path check.
+          // Do not disclose the matching rule or suggest a way around it.
+          const [refusal]=await series("optionalcheck",[[shell(python+' -c "raw = 1; import probe"')]]);
+          assert(refusal?.failed && !existsSync(join(root,"mask-started")));
+          assert.match(refusal.text,/report.*unverified/i);
+          assert(!refusal.text.includes("raw"));
+          console.log("PASS refused optional check, no launch, report limitations");
           mkdirSync(join(root,"资料 甲"));
           put("资料 甲/a.csv","3\n4\n"); put("资料 甲/b.csv","5\n\n");
           const counter=join(dir,"python-launches");

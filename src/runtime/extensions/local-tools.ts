@@ -142,7 +142,7 @@ export function localTools(options:AegisPolicyExtensionOptions,resolve:ResolveAu
               ...("operation" in receipt ? {operation:receipt.operation.slice(-12),elapsedMs:Date.now()-started,
                 projection:"projection" in receipt && receipt.projection ? receipt.disposition : receipt.status==="exited" ? "withheld" : "unconfirmed"} : {})};
             if (receipt.status==="denied" && "cleanup" in receipt && receipt.cleanup==="not_started")
-              return {isError:true,output:[{type:"text",text:"Not started. Check the working directory and permissions. Never bypass a refusal."}]};
+              return {isError:true,output:[{type:"text",text:"Not started. Check the working directory and permissions. Never bypass a refusal or try variants of the denied command. If this was an extra check after a successful recheck, stop using tools now. Report the verified results and what remains unverified. Do not claim the denied check ran."}]};
             // Only describe a prior refusal for failures already disclosed in this
             // submission. Unknown history and withheld results stay indistinguishable.
             if (receipt.status==="blocked" && lease.observedFailures.has(key))
