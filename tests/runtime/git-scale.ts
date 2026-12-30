@@ -42,6 +42,7 @@ try {
   try {
     for(const packed of [false,true]){
       if(packed) git("gc","--prune=now");
+      const prior=probe.stats();
       const original=snapshot();
       const index=readFileSync(join(root,".git/index"));
       const start=performance.now();
@@ -61,7 +62,25 @@ try {
       assert.deepEqual(readFileSync(join(root,".git/index")),index);
       assert.equal(readFileSync(join(root,path),"utf8"),"working");
       assert.deepEqual(snapshot(),original);
-      console.log({packed,stats,ms:performance.now()-start,peakKiB:process.resourceUsage().maxRSS});
+      const launches=stats.count-prior.count;
+      assert.equal(launches,8);
+      console.log({packed,launches,stdoutBytes:stats.bytes-prior.bytes,
+        objectReadBytes:stats.objectReadBytes-prior.objectReadBytes,indexReadBytes:stats.indexReadBytes-prior.indexReadBytes,
+        ms:performance.now()-start,hostPeakKiB:process.resourceUsage().maxRSS});
+      if (!packed) {
+        // Neither the earlier snapshot nor a worktree file can stand in for a missing or damaged commit.
+        const id=result.commit!;
+        assert.match(id,/^[0-9a-f]{40}$/);
+        const object=join(root,".git/objects",id.slice(0,2),id.slice(2));
+        const saved=readFileSync(object);
+        try {
+          unlinkSync(object);
+          assert.throws(()=>probe.read(root,()=>true),/Git ls-tree exited [1-9]/);
+          writeFileSync(object,"invalid fixture",{flag:"wx"});
+          assert.throws(()=>probe.read(root,()=>true),/Git ls-tree exited [1-9]/);
+        } finally {writeFileSync(object,saved)}
+        assert.deepEqual(snapshot(),original);
+      }
     }
     // A malformed repo config must never reach the system Git process.
     put(".git/config","[broken fixture");

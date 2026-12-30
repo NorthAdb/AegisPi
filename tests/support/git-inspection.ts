@@ -44,7 +44,7 @@ function fixtureObjects(root:string,dir:string) {
     } finally {listing.closeSync()}
   }
   visit("");
-  return target;
+  return {target,readBytes:8*1024*1024-remaining};
 }
 
 export function isolatedGit(root:string) {
@@ -61,7 +61,7 @@ export function isolatedGit(root:string) {
     GIT_TERMINAL_PROMPT:"0",GIT_OPTIONAL_LOCKS:"0",GIT_NO_REPLACE_OBJECTS:"1",
     GIT_NO_LAZY_FETCH:"1",GIT_ALLOW_PROTOCOL:"",GIT_EXEC_PATH:dir,LC_ALL:"C"
   };
-  let count=0,bytes=0;
+  let count=0,bytes=0,objectReadBytes=0,indexReadBytes=0;
   function run(args:string[],input?:string) {
     count++;
     const result=spawnSync(exe,["--no-pager","--no-replace-objects","-c","core.fsmonitor=false",
@@ -79,7 +79,10 @@ export function isolatedGit(root:string) {
     assert.equal(source,root);
     const {file,commit,branch,confirm,stamp}=gitMetadata(root);
     assert(file && commit && /^[a-f0-9]{40}$/.test(commit));
-    env.GIT_OBJECT_DIRECTORY=fixtureObjects(root,dir);
+    const snapshot=fixtureObjects(root,dir);
+    env.GIT_OBJECT_DIRECTORY=snapshot.target;
+    objectReadBytes+=snapshot.readBytes;
+    indexReadBytes+=file.sizeBytes;
     writeFileSync(join(dir,"index"),file.bytes);
     const base=new Map<string,string>(),index=new Map<string,string>(),conflicts=new Set<string>();
     let skipped=0;
@@ -107,5 +110,5 @@ export function isolatedGit(root:string) {
     }
     return {stamp,confirm,branch,commit,base,index,conflicts,skipped,indexVersion:file.contentDigest,blob};
   };
-  return {read,stats:()=>({count,bytes}),close:()=>rmSync(dir,{recursive:true,force:true,maxRetries:5})};
+  return {read,stats:()=>({count,bytes,objectReadBytes,indexReadBytes}),close:()=>rmSync(dir,{recursive:true,force:true,maxRetries:5})};
 }
