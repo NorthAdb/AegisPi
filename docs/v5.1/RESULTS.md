@@ -505,3 +505,23 @@ Run 52716029835 attempt 1 最终 6 成功、3 失败、3 跳过。另两项失�
 - Windows 20261230-205107，npm.cmd run build --prefix web 退出 0。node tests/suites/regression.ts --evidence-dir 指向该次 regression。本机 Watchdog 60 对，独立复算增量 1.9124 / 15.6986 ms，额外请求 0。operations 强停 WAL 37112 / 49472，备份后 0 / 0，零请求。chat.ts:162 首败，点击父对话后 15 秒内未出现 Markdown 表格。download-and-execute 两强杀点各清理一项，容器、卷、网络余量 0，执行阶段无网络。
 - 完整回归退出 1，功能 44/45、工作流演示 1/1、兼容 9/9，共 54/55。原失败保留。212128 加工作区测试差异，node tests/runtime/chat.ts --evidence-dir 指向 shots、node tests/browser/local-review.ts、node tests/runtime/git-scale.ts、npm.cmd run typecheck、node tests/suites/regression.ts --check-foundation 均退出 0。两个浏览器用例先等聊天面板挂载，再单击并核对目标选中，原表格和快照控件时限 15/20 秒。未确认远端根因。
 - Git 820 索引及树文件，松散和打包隔离实验分别 15992 / 9999 ms，宿主峰值 73472 / 77088 KiB，采集副本对象读取 52384 / 31354 字节，各读索引 136810 字节、输出 223951 字节、启动 8 次。空闲核权不新增启动，移除或损坏合成提交对象均拒绝。宿主峰值不含 Git 子进程，未满足 ADR-0044 独立观测条件。
+
+### S4 第七轮工程检出
+
+审查两提交七文件，普通推送 ad55d6273a36cdef34fdd9befa5286482210d314。草稿 PR 13 合并测试 0af9a2fcf8581ec126b997facc2bdfc583d4a71f，双亲 3f246d5 与 ad55d62，树 83922a39c6e806e89fd339da20c0887616939675 与 head 一致。src、web/src 同 04e1294，独立检出 checkProgram 通过，构建仍为 f3cb704355e60c6cbba21225fe09db3d757ce63acede7d0c2977f0950d77af61。S4/ad55d62/Windows，工具链同上。
+
+- 20261230-212410，node tests/check-infrastructure.ts、node tests/check.ts quick --run（3/3）、node tests/governance/desktop-shortcut.ts --occupied、node tests/runtime/code-mode.ts --limits、Chrome 下 node tests/runtime/chat.ts --evidence-dir 指向 screens 与 node tests/browser/local-review.ts 均退出 0。占用端口无替代数据，堆限、取消和 30126 ms 超时实测。仅复验变更影响，不重标 04e1294 的回归成绩。
+- 212627，node evals/v5-m7/joint-recovery.ts、node evals/v5-m7/host-recovery.ts --browser、node tests/runtime/unsent-recovery.ts、node tests/runtime/text-continuation.ts、node evals/v5-m6/repair.ts 均退出 0。四切点两轮启动 0/0/1/1，重开不重发，未知效果保留草稿，截断续写不递归，异常工具响应停止。
+- Run 52759081033，Windows 163294908942 与 Ubuntu 163294909116 各 60 对，每会话两次物理请求，额外请求 0。独立复算 p50 / p95 分别 0.3752 / 8.8495、1.4375 / 6.0420 ms，原始数组在 CI52759081033-attempt1。
+- 213004，Docker Desktop 服务端 29.9.2，node tests/check.ts docker --run 退出 0，2/2。占用时删除失败可检测，对照运行未被回收，最终残留 0。清理隔离检查含 Created 容器、卷、网络、独立对照及幂等。
+- 对同构建 04e1294 的 205107/regression/screenshots 手工复核 conversation-390-light.png 与 commands-390-dark.png，对话输入、任务核对、搜索焦点和菜单可见。仅为窄屏抽查。
+- [Run 52759081033](https://github.com/NorthAdb/AegisPi/actions/runs/52759081033) attempt 1 结束，pull_request，12/12 通过。逐作业核实 0af9a2f 检出、Node 22.23.5、SQLite 3.54.1、npm 10.9.9。steps.json 保存分平台步骤与条件跳过，subchecks-*.json 为项目日志脱敏摘录。Windows 163294909402、Ubuntu 163294908996 的 v5-m0 1/1、v41 29/29、v5-ci 43/43。上轮 Linux 中断位置已通过，后续 39 项均执行，未重试旧 run。尚不能从旧日志唯一确定超时原因。
+- 两端均核实 single、singleRef、dualA、dualB、reverseA、reverseB 实际启动 AA、AA、ABA、ABB、BAA、BAB。Node 命令 7/7/0、无关修改拒绝及 T2-B–G 各组通过。两端安装均拒绝 7 项身份错配，验证 3 处中断和交换轨迹。文件审阅显示 Git 暂存、工作区、改名、原件变化及撤权，未派发。合成 Git 松散、打包各 8 次启动，副本读取对象 52386 / 31352 字节，各读索引 136810 字节。系统 Git 仍未进入产品。
+- Windows、Ubuntu 分别隐藏 18043、18037 ms 保持，关闭标签、刷新、断网、冻结、杀浏览器后分别在 116/79/80/14661/107 和 103/79/77/14654/105 ms 观察失权。实机休眠不在此证据内。四条显式浏览器均完成，重开和回执联合复查通过。未另跑 WSL。
+
+### S4 未签收项
+
+- **BLOCKED**　FR09–10、FR18、X08 涉及打包 Git 的产品路径。当前只能证明合成隔离副本及松散对象产品入口。仍需按 0044 在两端独立观测进程树、网络、越界读取及写入，证明异常解压和资源上限。未获准提权、调整系统安全策略或安装常驻服务。下一步在具备上述观测能力的隔离环境补证，满足条件后再接用户入口。
+- **关闭**　FR11、FR12 按 0046 分别关闭原件撤销和轻量保存，竞争反例见 S3.4。普通查看、对比及可选加密历史独立保留。
+- **部分验证**　V01–16、M01–20、FR01–18、UI01–10、E01–10、F01–08、X01–12 按前述分项证据使用，不整组签收。UI01–02、E03–04、F02、V12、X01/X03/X11 仍缺系统重启、真实睡眠及最小化、物理双击、系统中文输入法和四条路径与 v5.0 同口径操作记录。还需最终候选完整回归与独立交付复核。Windows 04e1294 首败和其后单项通过分列。
+- **NOT_RUN**　S5 UI03 真实取样、LIVE01–06 和扩展 LIVE07–09。未重新读取凭据或核实供应商余额，新增真实请求、Token 和费用均 0。沿用历史 199 笔与峰时复算 85621 微美元，实际账单、预留、未知及剩余授权待进入 S5 前独立核实。未启用正式实例，未合并、打标签、发布、部署或切换个人数据。功能、发行及个人环境切换均不放行。
