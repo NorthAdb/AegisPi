@@ -14,6 +14,9 @@ import { directoryPin, managedRecord } from "../../src/governance/managed-direct
 import { currentLocalSubmission } from "../../src/runtime/foreground/lease.ts";
 
 const dir = mkdtempSync(join(tmpdir(),"m6-host-"));
+// The history test owns a fresh wrapping key. Never use personal Linux credentials.
+delete process.env.AEGISPI_MASTER_KEY;
+process.env.XDG_CONFIG_HOME=join(dir,"config");
 const root = realpathSync.native(mkdtempSync(resolve("aegis-repair-")));
 const vault = join(dir,"vault");
 mkdirSync(vault);
