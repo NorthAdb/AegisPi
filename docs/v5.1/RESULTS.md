@@ -473,3 +473,4 @@ Run 52716029835 attempt 1 最终 6 成功、3 失败、3 跳过。另两项失�
 
 - Windows 163252387305 在 operations.ts:48 失败，长参数问题与本机同，后续 v5 增量、撤权与浏览器跳过。修复提交 c7c640cf05e379e3fd864f7ae8ee6fb6820e64ec，独立检出构建不变。S4/c7c640c/Windows/20261230-201005，node tests/runtime/operations.ts 及 node evals/v5-m6/projects.ts 分别 --effects-only、--iterative-only、--checks-only 均退出 0。热开及并发检查 7240 ms，两轮回执故障防重、任务净差异、成功改名、原路径重建，AA、AA、ABA、ABB、BAA、BAB 均通过。
 - 201448，node tests/runtime/git-scale.ts 与 npm.cmd run typecheck 退出 0。自建仓库对象副本仅用于隔离实验，Git 不指向源仓库对象路径。820 索引、820 文件，松散和打包三端详情相符，逐文件前后字节及目录清单相同。各 8 次 Git 调用，223951 字节输出，16257 / 10117 ms。无效仓库配置不影响基线。外部对象库、本机目录链接和部分克隆标记在调用前拒绝。尚未证明独立进程树、网络、越界访问和异常解压边界，系统 Git 继续仅用于合成测试。
+- Windows 163252387218，Chrome 在 tests/follow/browser.ts:258 等待提案卡片超时。201448 使用 AEGISPI_BROWSER_EXE 选择 Chrome 159，FOLLOW_SCREENSHOTS 指向该次 screens，node tests/follow/browser.ts 退出 0。201727 加入待处理数量和选中状态分别核验，同命令及 node tests/suites/regression.ts --check-foundation 退出 0。每轮 32 张截图、6 个焦点位置，保持单次真实点击。远程首败具体时序未确定。
