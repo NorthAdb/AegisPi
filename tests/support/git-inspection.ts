@@ -5,7 +5,7 @@ import {mkdirSync,mkdtempSync,writeFileSync,rmSync,lstatSync,realpathSync,opendi
 import {join} from "node:path";
 import {tmpdir} from "node:os";
 import assert from "node:assert/strict";
-import {blobId,gitMetadata,type gitReview} from "../../src/capabilities/workspace/git-review.ts";
+import {blobId,gitMetadata} from "../../src/capabilities/workspace/git-review.ts";
 import {readReviewBytes} from "../../src/capabilities/workspace/reader.ts";
 
 // Synthetic inputs only. Keep Git away from the source object directory,
@@ -75,7 +75,7 @@ export function isolatedGit(root:string) {
     bytes+=result.stdout.length;
     return new TextDecoder("utf8",{fatal:true,ignoreBOM:true}).decode(result.stdout);
   }
-  const read:typeof gitReview=(source,eligible)=>{
+  const read=(source:string,eligible:(path:string)=>boolean)=>{
     assert.equal(source,root);
     const {file,commit,branch,confirm,stamp}=gitMetadata(root);
     assert(file && commit && /^[a-f0-9]{40}$/.test(commit));

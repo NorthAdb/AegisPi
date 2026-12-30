@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { inflateSync } from "node:zlib";
 import { readReviewBytes, WorkspaceReadError } from "./reader.ts";
+import type { PackRead } from "./git-pack.ts";
 
 function requireGit(value:unknown):asserts value {
   if (!value) throw Error("unsupported_git_snapshot");
@@ -24,7 +25,10 @@ export function gitMetadata(root:string) {
       if (!path.startsWith("objects/")) metadata.set(path,file.contentDigest);
       return file;
     } catch(error) {
-      if (optional && error instanceof WorkspaceReadError && error.code==="workspace_file_missing") {metadata.set(path,undefined);return}
+      if (optional && error instanceof WorkspaceReadError && error.code==="workspace_file_missing") {
+        if (!path.startsWith("objects/")) metadata.set(path,undefined);
+        return;
+      }
       throw error;
     }
   }
@@ -49,9 +53,16 @@ export function gitMetadata(root:string) {
   function confirm() {
     for (const [path,digest] of [...metadata]) requireGit(read(path,true)?.contentDigest===digest);
   }
-  function object(id:string,type:string) {
+  async function object(id:string,type:string,packed?:PackRead) {
     requireGit(/^[a-f0-9]{40}$/.test(id) && ++objects<=512 && remaining>0);
-    const raw=read("objects/"+id.slice(0,2)+"/"+id.slice(2))!;
+    const raw=read("objects/"+id.slice(0,2)+"/"+id.slice(2),!!packed);
+    if (!raw) {
+      requireGit(packed);
+      const body=await packed(id,type,Math.min(remaining,256*1024));
+      remaining-=body.length;
+      requireGit(remaining>=0 && sha1(Buffer.concat([Buffer.from(type+" "+body.length+"\0"),body]))===id);
+      return body;
+    }
     const data=inflateSync(raw.bytes,{maxOutputLength:Math.min(remaining,256*1024+64)});
     remaining-=data.length;
     const split=data.indexOf(0);
@@ -62,13 +73,13 @@ export function gitMetadata(root:string) {
   return {branch,commit,file,confirm,object,stamp:sha1(Buffer.from(JSON.stringify([...metadata])))};
 }
 
-export function gitReview(root:string,eligible:(path:string)=>boolean) {
+export async function gitReview(root:string,eligible:(path:string)=>boolean,packed?:PackRead) {
   const {branch,commit,file,confirm,object,stamp}=gitMetadata(root);
   const base=new Map<string,string>(),index=new Map<string,string>(),conflicts=new Set<string>();
   let skipped=0,entries=0;
-  function tree(id:string,prefix:string,depth:number) {
+  async function tree(id:string,prefix:string,depth:number):Promise<void> {
     requireGit(depth<=8);
-    const data=object(id,"tree");
+    const data=await object(id,"tree",packed);
     for (let i=0;i<data.length;) {
       const end=data.indexOf(0,i);
       requireGit(++entries<=4096 && end>i && end+21<=data.length);
@@ -77,7 +88,7 @@ export function gitReview(root:string,eligible:(path:string)=>boolean) {
       const hash=data.subarray(end+1,end+21).toString("hex");
       i=end+21;
       const name=prefix+match[2];
-      if (match[1]==="40000") tree(hash,name+"/",depth+1);
+      if (match[1]==="40000") await tree(hash,name+"/",depth+1);
       else if (/^100(644|755)$/.test(match[1]!) && eligible(name)) {
         requireGit(!base.has(name));
         base.set(name,hash);
@@ -85,9 +96,9 @@ export function gitReview(root:string,eligible:(path:string)=>boolean) {
     }
   }
   if (commit!==undefined) {
-    const ref=/^tree ([0-9a-f]{40})\n/.exec(object(commit,"commit").subarray(0,46).toString());
+    const ref=/^tree ([0-9a-f]{40})\n/.exec((await object(commit,"commit",packed)).subarray(0,46).toString());
     requireGit(ref);
-    tree(ref[1]!,"",0);
+    await tree(ref[1]!,"",0);
   }
 
   if (file) {
@@ -118,5 +129,5 @@ export function gitReview(root:string,eligible:(path:string)=>boolean) {
     }
   }
   return {stamp,confirm,branch,commit,base,index,conflicts,skipped,indexVersion:file?.contentDigest,
-    blob:(id:string)=>utf8(object(id,"blob"))};
+    blob:async(id:string)=>utf8(await object(id,"blob",packed))};
 }

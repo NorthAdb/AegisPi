@@ -31,8 +31,10 @@ function staticGif(bytes:Buffer) {
   return {width,height,bytes};
 }
 
+type Snapshot=Awaited<ReturnType<typeof gitReview>>;
+type Reader=(root:string,eligible:(path:string)=>boolean)=>Promise<Snapshot>|(Omit<Snapshot,"blob">&{blob:(id:string)=>string});
 export async function localReview(root:string,binding:string,secrets:readonly string[],kind:"pictures"|"git",
-    selected?:unknown,pulse=false,checkAccess:()=>boolean=()=>true,readGit=gitReview) {
+    selected?:unknown,pulse=false,checkAccess:()=>boolean=()=>true,readGit:Reader=gitReview) {
   const deadline=performance.now()+15000;
   const pictures=kind==="pictures";
   const suffix=pictures ? /\.(?:png|jpe?g|webp|gif)$/i :
@@ -66,7 +68,7 @@ export async function localReview(root:string,binding:string,secrets:readonly st
     meta.confirm();
     return {reviewStamp,items:[],skipped:0,detail:undefined,commit:undefined,branch:undefined};
   }
-  const git=pictures ? undefined : readGit(root,eligible);
+  const git=pictures ? undefined : await readGit(root,eligible);
   if (git?.branch) checkOrdinaryText(git.branch,secrets);
   const paths=(pictures ? listWorkspaceFilePaths : listReviewPaths)(root,{mayRead:eligible,mayWalk:ordinaryPath});
   const work=new Set(paths);
@@ -108,8 +110,8 @@ export async function localReview(root:string,binding:string,secrets:readonly st
       const image=mime==="image/gif" ? staticGif(file.bytes) : validateAttachmentImage(mime,file.bytes,{verifyPixelStream:true});
       detail={image:"data:"+mime+";base64,"+image.bytes.toString("base64"),width:image.width,height:image.height};
     } else if (git) {
-      const originals=head ? git.blob(head) : undefined;
-      const staged=index ? git.blob(index) : undefined;
+      const originals=head ? await git.blob(head) : undefined;
+      const staged=index ? await git.blob(index) : undefined;
       const working=file && new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(file.bytes);
       for (const content of [originals,staged,working]) if (content!==undefined) checkOrdinaryText(content,secrets);
       detail={originals,staged,working};

@@ -1,4 +1,5 @@
 import {isolatedGit} from "../support/git-inspection.ts";
+import {observePacks} from "../support/git-observe.ts";
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
 import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync,symlinkSync,unlinkSync,realpathSync,existsSync} from "node:fs";
@@ -6,6 +7,8 @@ import {join,resolve} from "node:path";
 import {readdirSync} from "node:fs";
 import {createHash} from "node:crypto";
 import {localReview} from "../../src/capabilities/workspace/local-review.ts";
+import {withPackReader} from "../../src/capabilities/workspace/git-pack.ts";
+import {gitReview} from "../../src/capabilities/workspace/git-review.ts";
 
 const root=realpathSync.native(mkdtempSync(resolve("aegis-scale-")));
 const git=(...args:string[])=>execFileSync("git",["-c","core.autocrlf=false","-c","user.name=Fixture",
@@ -13,6 +16,8 @@ const git=(...args:string[])=>execFileSync("git",["-c","core.autocrlf=false","-c
   env:{...Object.fromEntries(Object.entries(process.env).filter(([key])=>!/^GIT_/i.test(key))),
     GIT_CONFIG_NOSYSTEM:"1",GIT_CONFIG_GLOBAL:join(root,"no-config")}}).toString();
 const put=(path:string,text:string)=>writeFileSync(join(root,path),text);
+const packedReview=(selected?:unknown,pulse=false,valid=()=>true)=>withPackReader(root,valid,
+  read=>localReview(root,"sample",[],"git",selected,pulse,valid,(dir,eligible)=>gitReview(dir,eligible,read)));
 function snapshot() {
   // Independent byte inventory, including config, refs, objects and untracked files.
   return readdirSync(root,{recursive:true,withFileTypes:true}).map(entry=>{
@@ -59,6 +64,21 @@ try {
       }
       assert.deepEqual(probe.stats(),stats);
       assert.deepEqual(detail.detail,{originals:"content 0",staged:"staged",working:"working"});
+      if(process.platform==="linux") {
+        const selected={path,version:result.items[0]!.version};
+        const measured=await packedReview();
+        assert.deepEqual(measured,result);
+        assert.deepEqual(await packedReview(selected),detail);
+        for(let i=0;i<2;i++) assert.equal((await packedReview(selected,true)).reviewStamp,detail.reviewStamp);
+        if(packed) {
+          await assert.rejects(packedReview(selected,false,()=>false));
+          let checks=0;
+          await assert.rejects(packedReview(selected,false,()=>++checks<4));
+          assert.equal(checks,4);
+          await assert.rejects(packedReview({...selected,version:"stale"}));
+        }
+        console.log("PASS limited reader",packed,measured.items.length);
+      }
       assert.deepEqual(readFileSync(join(root,".git/index")),index);
       assert.equal(readFileSync(join(root,path),"utf8"),"working");
       assert.deepEqual(snapshot(),original);
@@ -83,6 +103,12 @@ try {
       }
     }
     // A malformed repo config must never reach the system Git process.
+    if(process.platform==="linux") {
+      put(".git/config","[core]\n\tfsmonitor = false\n\thooksPath = ../outside\n[include]\n\tpath = ../outside\n[diff]\n\texternal = false\n");
+      const beforeTrace=snapshot();
+      observePacks(root);
+      assert.deepEqual(snapshot(),beforeTrace);
+    }
     put(".git/config","[broken fixture");
     const isolated=probe.read(root,()=>true);
     assert.equal(isolated.blob(isolated.base.get(path)!),"content 0");
@@ -91,7 +117,10 @@ try {
     for(const file of ["info/alternates","info/http-alternates","pack/pack-"+"0".repeat(40)+".promisor"]) {
       const entry=join(root,".git/objects",file);
       writeFileSync(entry,"fixture",{flag:"wx"});
-      try {assert.throws(()=>probe.read(root,()=>true),/object layout/)}
+      try {
+        assert.throws(()=>probe.read(root,()=>true),/object layout/);
+        if(process.platform==="linux") await assert.rejects(packedReview(),/unsupported_git_pack/);
+      }
       finally {unlinkSync(entry)}
     }
     const link=Array.from({length:256},(_,i)=>join(root,".git/objects",i.toString(16).padStart(2,"0"))).find(p=>!existsSync(p));
@@ -101,5 +130,20 @@ try {
     finally {unlinkSync(link)}
     assert.deepEqual(probe.stats(),before);
     console.log("PASS isolated config, rejected external stores and partial clone before launch");
+    if(process.platform==="linux") {
+      // A small compressed object must still satisfy the decoded object limit.
+      put(".git/config","[core]\n\trepositoryformatversion = 0\n");
+      put("large.txt","a".repeat(262145));
+      git("add","large.txt");
+      git("commit","-m","size control");
+      git("gc","--prune=now");
+      put("large.txt","working");
+      const row=(await packedReview()).items.find(r=>r.path==="large.txt");
+      assert(row);
+      const current=snapshot();
+      await assert.rejects(packedReview({path:row.path,version:row.version}),/unsupported_git_pack/);
+      assert.deepEqual(snapshot(),current);
+      console.log("PASS decoded byte limit, no output or file change");
+    }
   } finally {probe.close()}
 } finally {rmSync(root,{recursive:true,force:true,maxRetries:5})}
