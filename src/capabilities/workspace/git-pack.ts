@@ -79,7 +79,8 @@ function launch(dir:string) {
   const child=spawn(windows?join(dir,"reader.exe"):"/usr/bin/prlimit",windows?[]:["--as=134217728","--cpu=2","--nproc=0","--fsize=0","--core=0","--",
     "/usr/bin/git","--no-pager","--no-replace-objects","cat-file","--batch-command"],{
     cwd:dir,windowsHide:true,timeout:windows?12000:4000,killSignal:"SIGKILL",shell:false,
-    env:{...windows?system:{},HOME:dir,XDG_CONFIG_HOME:dir,LC_ALL:"C",GIT_DIR:".",GIT_CONFIG_GLOBAL:windows?"NUL":"/dev/null",
+    // Keep Git for Windows' gettext directory probe inside the private copy.
+    env:{...(windows?{...system,GIT_TEXTDOMAINDIR:join(dir,"no-locale")} : {}),HOME:dir,XDG_CONFIG_HOME:dir,LC_ALL:"C",GIT_DIR:".",GIT_CONFIG_GLOBAL:windows?"NUL":"/dev/null",
       GIT_CONFIG_NOSYSTEM:"1",GIT_ATTR_NOSYSTEM:"1",GIT_EXEC_PATH:dir,GIT_NO_LAZY_FETCH:"1",
       GIT_TERMINAL_PROMPT:"0",GIT_OPTIONAL_LOCKS:"0",GIT_ALLOW_PROTOCOL:""}
   });

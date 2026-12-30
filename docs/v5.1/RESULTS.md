@@ -587,3 +587,5 @@ ddbcd81 加测试差异。S4/ddbcd81/Windows，工具链同上。233917 指定 C
 
 - S4/f993093/Windows/job-20261230-235624 和 235635，Node 22.23.5 保持管道开放，按监督 PID 观察进程树。原版监督与 Git 分别有一个 conhost.exe。去掉 Git 单独创建控制台后只剩监督程序的系统控制台，Git 无子进程，两次均退出 0。ETW 验收限定监督程序至多一个 System32 控制台，限制其无后继、无网络且已退出，不允许 Git 有任何子进程。
 - S4/6795c09/Windows/20261230-235117 与 235704，PowerShell 离线判题。分别通过一正六反、两正八反。缺文件或网络对照、缺读包、额外子进程、联网、外部读取及控制台未退出或联网均拒绝。保留实测门禁。
+
+- Run 52786196194 attempt 1，1d24de1 合并 41137d5 同树 a6f8e56，Windows 163387450871 ETW 阳性对照文件命中、网络 4、监督与 Git 存在，打开 46 次。监督子进程 2（含系统控制台），Git 子进程 0，监督和 Git 网络事件均 0。拒绝 Git 安装目录 share/locale 路径，v5-ci 4 通过、1 失败、38 未运行。原始脱敏摘要留存 CI52786196194-attempt1。依据 [Git gettext 初始化](https://github.com/git/git/blob/master/gettext.c) 把 Windows GIT_TEXTDOMAINDIR 指向私有目录下不存在的子目录，保留外部路径拒绝。job-20261231-000746 固定 Git 交互与进程树对照退出 0。另存 1d24de1/Windows/20261230-235815 的 node tests/browser/local-review.ts --http-only 加 Windows 打包夹具，产品入口未接时 409 对 200，退出 1。
