@@ -26,9 +26,13 @@ const goals:Record<string,string>={
 };
 const subset=process.argv.slice(2);
 const checks=["single","singleRef","dualA","dualB","reverseA","reverseB"];
-assert(subset.length===0 || (subset.length===1 && ["--iterative-only","--python-only","--checks-only","--association-only","--effects-only","--withdraw-only"].includes(subset[0]!)));
+const groups=[...checks,"iterative","association","environment","java","ts","docs","git","python","effects","only","blind","withdraw"];
+const subsets=new Map([["--checks-only",checks],["--account-only",["only","blind"]]]);
+for(const group of groups) subsets.set("--"+group+"-only",[group]);
+const selectedGroups=subset.length ? subsets.get(subset[0]!) : groups;
+assert(subset.length<=1 && selectedGroups);
 if (subset.length) console.log("SUBSET",subset[0]);
-for (const group of subset[0]==="--checks-only" ? checks : subset.length ? [subset[0]!.slice(2,-5)] : [...checks,"iterative","association","environment","java","ts","docs","git","python","effects","only","blind","withdraw"]) {
+for (const group of selectedGroups) {
   const dir=mkdtempSync(join(tmpdir(),"m76-"));
   delete process.env.AEGISPI_MASTER_KEY;
   process.env.XDG_CONFIG_HOME=join(dir,"config");
@@ -69,7 +73,13 @@ for (const group of subset[0]==="--checks-only" ? checks : subset.length ? [subs
         const scripts=rounds.map((round,i)=>({kind:"tool_call" as const,modelId:router,
           toolCalls:round.map((call,j)=>({...call,id:key+i+"x"+j}))}));
         await fake.queue({watchMarkers:["CHECK_1_2","CHECK_4_3","CHECK_4_5","SYNTHETIC_","COGNITIVE_","CONSOLE","TS2322","SyntaxError","ValueError","cannot find symbol","SYNTHETIC_DIAGNOSTIC_76"],scripts:[...scripts,{kind:"text",modelId:router,text:"checked"}]});
-        await withPresence(post,conversationId,runtimeEpoch,key,goals[group] ?? "检查项目状态并核实结果。",()=>conv.waitForIdle(ctx));
+        await withPresence(post,conversationId,runtimeEpoch,key,goals[group] ?? "检查项目状态并核实结果。",async()=>{
+          if (only) {
+            assert.equal(host.canUseTool(conversationId,"read"),false);
+            assert.equal(host.canUseTool(conversationId,"shell"),true);
+          }
+          await conv.waitForIdle(ctx);
+        });
         const results=(await conv.context(ctx)).messages.filter(m=>m.role==="toolResult").filter(m=>m.toolCallId.startsWith(key));
         assert.equal(results.length,rounds.flat().length,JSON.stringify(results).slice(-350));
         return results.map(r=>({failed:!!r.isError,text:r.content.flatMap(p=>p.type==="text"?[p.text]:[]).join("")}));
@@ -152,7 +162,7 @@ for (const group of subset[0]==="--checks-only" ? checks : subset.length ? [subs
         assert.equal(get("observed.txt"),"x");
         assert.equal(results[1]!.failed,group==="only");
         assert.equal(host.canUseTool(conversationId,"read"),false);
-        assert.equal(host.canUseTool(conversationId,"shell"),true);
+        assert.equal(host.canUseTool(conversationId,"shell"),false);
         const grants=host.govDb.prepare("SELECT operation FROM continuity_grants WHERE project_id=? ORDER BY operation").all(projectId);
         assert.deepEqual(grants.map(g=>g.operation),["delegate","directory",...(group==="only"?["result"]:[])]);
         console.log("PASS account without native files",group);

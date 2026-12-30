@@ -474,3 +474,12 @@ Run 52716029835 attempt 1 最终 6 成功、3 失败、3 跳过。另两项失�
 - Windows 163252387305 在 operations.ts:48 失败，长参数问题与本机同，后续 v5 增量、撤权与浏览器跳过。修复提交 c7c640cf05e379e3fd864f7ae8ee6fb6820e64ec，独立检出构建不变。S4/c7c640c/Windows/20261230-201005，node tests/runtime/operations.ts 及 node evals/v5-m6/projects.ts 分别 --effects-only、--iterative-only、--checks-only 均退出 0。热开及并发检查 7240 ms，两轮回执故障防重、任务净差异、成功改名、原路径重建，AA、AA、ABA、ABB、BAA、BAB 均通过。
 - 201448，node tests/runtime/git-scale.ts 与 npm.cmd run typecheck 退出 0。自建仓库对象副本仅用于隔离实验，Git 不指向源仓库对象路径。820 索引、820 文件，松散和打包三端详情相符，逐文件前后字节及目录清单相同。各 8 次 Git 调用，223951 字节输出，16257 / 10117 ms。无效仓库配置不影响基线。外部对象库、本机目录链接和部分克隆标记在调用前拒绝。尚未证明独立进程树、网络、越界访问和异常解压边界，系统 Git 继续仅用于合成测试。
 - Windows 163252387218，Chrome 在 tests/follow/browser.ts:258 等待提案卡片超时。201448 使用 AEGISPI_BROWSER_EXE 选择 Chrome 159，FOLLOW_SCREENSHOTS 指向该次 screens，node tests/follow/browser.ts 退出 0。201727 加入待处理数量和选中状态分别核验，同命令及 node tests/suites/regression.ts --check-foundation 退出 0。每轮 32 张截图、6 个焦点位置，保持单次真实点击。远程首败具体时序未确定。
+- Run 52746485789 attempt 1 最终 9 通过、3 失败，12 项核对合并检出。另一个失败 Ubuntu 163252387158 的 projects.ts:155 在任务结束后仍期待 shell 可用，实收 false。成功执行时的授权和持久选择不应延长执行租约。
+
+### S4 第四轮工程检出
+
+审查三个提交六文件后普通推送，4d967af59698fa3db674d296a1bb0de1efa3aaf7，合并测试 25d916e5c2576719dc703934d35d356c7ceb8ec2，双亲核实，树 65de1f2e870e46525f0857d6d4a9d4d0b1fd6bac 与 head 相同。Run 52748483129。S4/4d967af/Windows 分列。
+
+- 20261230-201914，隔离检出 node evals/v5-m7/host-recovery.ts --browser、node evals/v5-m7/continuation.ts --browser、node evals/v5-m5/report.ts --browser、node tests/browser/local-review.ts、node tests/browser/desktop.ts、node tests/browser/learning-note.ts 均退出 0。四切点各重开两次，未知效果禁止续接，保留草稿。迟到 A 拒绝，B 去重。两种报告、Git 暂存与手改、撤权、原索引、新宿主与新浏览器配对、学习进度纠正与撤销通过。未进行整机重启、真实休眠或正式数据接入。
+- Windows 163259164009、Ubuntu 163259164097 各 60 对 Watchdog，原始数组独立复算 p50 / p95 增量 0.102 / 12.259、5.917 / 164.654 ms，额外请求 0，见 CI52748483129-attempt1。
+- 202151，加测试修正，node evals/v5-m6/projects.ts --account-only、npm.cmd run typecheck、node tests/suites/regression.ts --check-foundation 均退出 0。仅委托、有无诊断两种选择，执行中 shell 可用且禁止读文件，命令实际写入一次，结束后 shell 和读取均不可用，持久授权分别保留。
