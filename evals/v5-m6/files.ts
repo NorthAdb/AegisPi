@@ -93,14 +93,17 @@ try {
   const modules=new Set<string>();
   assert(await verificationStamp(root,()=>true,undefined,undefined,modules));
   assert(!modules.has("module.js") && modules.has("free.js"));
-  const linked:Repair={operation:"probe",stamp:"test",references:new Set(["entry.js"]),modules,reads:new Map(),edits:new Map()};
-  observeRepair([linked],"read",{path:"entry.js",version:"first"},"read",
+  const reads={sequence:0,files:new Map()};
+  const linked:Repair={operation:"probe",stamp:"test",references:new Set(["entry.js"]),modules,afterRead:0,edits:new Map()};
+  const targets=Array.from({length:8},()=>({...linked,references:new Set(linked.references)}));
+  observeRepair(reads,targets,"read",{path:"entry.js",version:"first"},"read",
     "require('./module'); require('./free'); // require('./unused')");
-  assert(linked.references.has("free.js") && !linked.references.has("module.js") && !linked.references.has("unused.js"));
-  const repair:Repair={operation:"test",stamp:"initial",reads:new Map(),edits:new Map(),references:references(".","node entry.js")};
+  assert.equal(reads.files.size,1);
+  assert(targets.every(r=>r.references.has("free.js") && !r.references.has("module.js") && !r.references.has("unused.js")));
+  const repair:Repair={operation:"test",stamp:"initial",afterRead:reads.sequence,edits:new Map(),references:references(".","node entry.js")};
   const subject="entry.js";
   let turn=0;
-  trace=seen=>observeRepair([repair],seen.after?"edit":"read",seen,String(++turn),"// other.js");
+  trace=seen=>observeRepair(reads,[repair],seen.after?"edit":"read",seen,String(++turn),"// other.js",repair);
   let old="const x=1; // a";
   writeFileSync(join(root,subject),old);
   for (const [text,changed] of [["const x=1; // b",false],["const x=1; /* c */",false],

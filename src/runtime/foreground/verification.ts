@@ -5,9 +5,13 @@ import { withoutComments, fileVersion, type Evidence } from "./files.ts";
 import { ordinaryPath } from "../../capabilities/workspace/managed-files.ts";
 import { sha256Hex } from "../../governance/canonical.ts";
 
+export type RepairReads = {
+  sequence:number;
+  files:Map<string,{sequence:number;request:string;version:string;imports?:Set<string>}>;
+};
 export type Repair = {
   operation:string; stamp:string; references:Set<string>; modules?:Set<string>;
-  reads:Map<string,{request:string;version:string;imports?:Set<string>}>;
+  afterRead:number;
   edits:Map<string,{linked:boolean;original:string;current:string;before:string;after:string;request:string}>;
 };
 
@@ -44,14 +48,14 @@ export function diagnosticReferences(root:string,cwd:string,text:string,paths:Se
   }
 }
 
-function imports(repair:Repair,path:string,source:string) {
+function imports(path:string,source:string) {
   const dir=posix.dirname(path);
-  if (!repair.modules?.size || !/\.[cm]?js$/.test(path)) return;
+  if (!/\.[cm]?js$/.test(path)) return;
   const links=new Set<string>();
   for (const match of source.matchAll(/\brequire\s*\(\s*(["'])(\.\.?\/[\p{L}\p{N}_.\/-]{1,508})\1\s*\)/gu)) {
     if (links.size>=64) break;
     const target=posix.join(dir,match[2]!);
-    if (!posix.extname(target) && repair.modules.has(target+".js")) links.add(target+".js");
+    if (!posix.extname(target)) links.add(target+".js");
   }
   return links;
 }
@@ -87,35 +91,40 @@ export function entryLinks(files:Discovery,root:string,cwd:string,command:string
   };
 }
 
-export function observeRepair(pending:Iterable<Repair>, name:string, seen:Evidence, request:string, text:string, selected?:Repair) {
+export function repairRead(reads:RepairReads,path:string,request:string,selected?:Repair) {
+  const read=reads.files.get(path);
+  if (!read || read.request===request || read.sequence<=(selected?.afterRead ?? 0)) return;
+  const last=selected?.edits.get(path);
+  if (!last || last.current===read.version) return read;
+}
+
+export function observeRepair(reads:RepairReads,pending:Iterable<Repair>, name:string, seen:Evidence, request:string, text:string, selected?:Repair) {
   const {path,version,originalBody:before,currentBody:after}=seen;
-  const candidates=Array.from(pending);
-  const linked=candidates.filter(r=>r.references.has(path));
-  for (const repair of candidates) {
-    if (name==="read") {
-      const source=withoutComments(text);
-      repair.reads.set(path,{request,version,imports:imports(repair,path,source)});
-      if (linked.includes(repair)) {
-        references(posix.dirname(path),source,repair.references);
-        // Reads in a single response may arrive in either order. Set iteration
-        // visits new targets once, including when the imports form a cycle.
-        for (const file of repair.references) {
-          for (const target of repair.reads.get(file)?.imports ?? [])
-            if (repair.references.size<512) repair.references.add(target);
-        }
+  if (name==="read") {
+    const source=withoutComments(text);
+    const paths=references(posix.dirname(path),source);
+    reads.files.set(path,{sequence:++reads.sequence,request,version,imports:imports(path,source)});
+    for (const repair of pending) {
+      if (!repair.references.has(path)) continue;
+      for (const target of paths) if (repair.references.size<512) repair.references.add(target);
+      for (const file of repair.references) {
+        const read=reads.files.get(file);
+        if (!read || read.sequence<=repair.afterRead) continue;
+        for (const target of read.imports ?? [])
+          if (repair.references.size<512 && repair.modules?.has(target)) repair.references.add(target);
       }
-      continue;
     }
-    const read=repair.reads.get(path);
-    if (name!=="edit" || !before || !after || !read || read.request===request) continue;
-    const prior=repair.edits.get(path);
-    if (prior && prior.current!==read.version) continue;
-    // Account for every verified delta, but credit at most one failure.
-    const target=selected ?? (linked.length===1 ? linked[0] : undefined);
-    repair.edits.set(path,{linked:target===repair && linked.includes(repair) && (before!==after || !prior || prior.linked),
-      original:prior?.original ?? read.version,current:version,before:prior?.before ?? before,after,request});
-    repair.reads.delete(path);
+    return;
   }
+  for (const repair of pending) {
+    const read=repairRead(reads,path,request,repair);
+    if (name!=="edit" || !before || !after || !read) continue;
+    const prior=repair.edits.get(path);
+    // Account for every verified delta, but credit at most one failure.
+    repair.edits.set(path,{linked:selected===repair && repair.references.has(path) && (before!==after || !prior || prior.linked),
+      original:prior?.original ?? read.version,current:version,before:prior?.before ?? before,after,request});
+  }
+  reads.files.delete(path);
 }
 
 // Compare local metadata within the ordinary disclosure grant. Never send names or

@@ -2,7 +2,7 @@
 
 [任务书](../planning/V5.1-IMPLEMENTATION.md) · [矩阵](../planning/V5.1-ACCEPTANCE.md) · [决策](../adr/0037-v51-evidence.md)
 
-**接续见 [S1.3](#s13)，正在实施 [S1.3](../planning/V5.1-IMPLEMENTATION.md#s1)。** 历史候选见 [candidate03](#candidate03)。下列各批描述当时的提交、授权和实测状态，较早的待测或零费用记录只限原时点。
+**接续见 [S1.4](#s14)，正在实施 [S1.4](../planning/V5.1-IMPLEMENTATION.md#s1)。** 历史候选见 [candidate03](#candidate03)。下列各批描述当时的提交、授权和实测状态，较早的待测或零费用记录只限原时点。
 
 **B00 开始时**　仅本地开发。未接入正式资料，未授权真实模型费用，实际支出 0。没有消费留出题、推送、CI 或发行。本轮证据根为仓库外 `v51-implementation`。每批用 Git 提交、测试时的源码树及构建身份关联，追加记录不覆盖首败。英文 PASS 只适用于表中实际范围。
 
@@ -309,3 +309,13 @@ Windows 同上，Python 3.12.9。S1.3/20f16ab/Windows/20261230-*。150901 单目
 
 - 复用现有委托保存上限 32 个合格失败的原调用快照。随机引用只在该提交有效。写前验证目标与实际重读版本，剥离 forCheck 后交给 Pi。两种 shell 请求均走原监督、实体检查、意图与唯一后继。无新增持久字段。回退关闭引用、保留原回执，未决操作不得重放。
 - 本节提交的前一轮 151120，node evals/v5-m6/projects.ts --checks-only 退出 0，根 tsc 因工具参数 unknown 退出 2。补对象检查，151310 的 node node_modules/typescript/bin/tsc --noEmit、node evals/v5-m6/files.ts、同一 checks 专项均退出 0。两种单入口 AA，双入口 ABA、ABB、BAA、BAB，未选和伪造选择拒绝，输入保全、一次编辑、选中项唯一后继和实际输出通过。合成模型只从实收工具结果取引用。未运行 LIVE。继续 S1.4 共享读证与反例。
+
+<a id="s14"></a>
+
+## S1.4 · 共享读取和逐失败核账
+
+Windows 沿用 S1.3 工具链。补记 151310 的 node evals/v5-m6/projects.ts --python-only 退出 0，含 F08 正一反八。S1.4/32f28ca/Windows/20261230-* 保存差异与逐命令记录。
+
+- 原同文件单读为八个失败建立八份读取记录。现按委托保存一份，用序号排除早于各自失败的读，逐目标检查轮次与文件版本。保留各自修改链和唯一记功。拒绝原因进入模型实收文本，区分未启动、缺读、错误选择和已用引用。精简 shell 提示，必做缺失应报告未完成。
+- 151642 的 node evals/v5-m6/files.ts、node evals/v5-m6/projects.ts --association-only 退出 0，--iterative-only 中断无退出码。152431 重跑 --iterative-only、--checks-only、node evals/v5-m6/repair.ts、node node_modules/typescript/bin/tsc --noEmit 均退出 0。连续 7/7/0、重复查零增量、双目录两种顺序、两轮四断点 0/0/1/1、撤权和停止通过。152732 补结构化拒绝后 --association-only 六组通过，退出 0。
+- 尚未将 V01–16、FR15、X04/X09 的全平台、联合恢复、真实模型和页面交付判为通过。若关联出错应停止自动复验、保留未决回执。下一项 S2.1。

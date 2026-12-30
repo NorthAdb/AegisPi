@@ -26,9 +26,9 @@ const goals:Record<string,string>={
 };
 const subset=process.argv.slice(2);
 const checks=["single","singleRef","dualA","dualB","reverseA","reverseB"];
-assert(subset.length===0 || (subset.length===1 && ["--iterative-only","--python-only","--checks-only"].includes(subset[0]!)));
+assert(subset.length===0 || (subset.length===1 && ["--iterative-only","--python-only","--checks-only","--association-only"].includes(subset[0]!)));
 if (subset.length) console.log("SUBSET",subset[0]);
-for (const group of subset[0]==="--checks-only" ? checks : subset.length ? [subset[0]==="--python-only"?"python":"iterative"] : [...checks,"iterative","association","environment","java","ts","docs","git","python","effects","only","blind","withdraw"]) {
+for (const group of subset[0]==="--checks-only" ? checks : subset.length ? [subset[0]!.slice(2,-5)] : [...checks,"iterative","association","environment","java","ts","docs","git","python","effects","only","blind","withdraw"]) {
   const dir=mkdtempSync(join(tmpdir(),"m76-"));
   const root=realpathSync.native(mkdtempSync(resolve(group==="docs" ? ".." : ".","aegis-projects-")));
   const win=process.platform==="win32";
@@ -238,6 +238,26 @@ for (const group of subset[0]==="--checks-only" ? checks : subset.length ? [subs
         assert.deepEqual(chain.slice(pair.length).map(r=>r.action),["local_exited_verified/1","local_exited_verified/0"]);
         assert.equal(chain.at(-1)!.recheck_of,chain.at(-2)!.receipt);
         console.log("PASS project-local location, read module chain and one verified successor");
+        put("main.cjs","process.exitCode=7");
+        put("other.cjs","process.exitCode=8");
+        const fix=change("main.cjs","=7","=0");
+        const ref="$check:isolated0x0";
+        const replay={name:"shell",arguments:{verification:true,recheck:ref}};
+        const isolated=await series("isolated",[[check("node main.cjs")],[read("main.cjs")],
+          [check("node other.cjs")],[{...fix,arguments:{...fix.arguments,forCheck:"$check:isolated2x0"}}],
+          [fix],[{...replay,arguments:{...replay.arguments,cwd:"."}}],[replay],[replay]]);
+        assert.deepEqual(isolated.map(r=>r.failed),[true,false,true,true,false,true,false,true],JSON.stringify(isolated));
+        assert.equal(JSON.parse(isolated[6]!.text).code,0);
+        for (const i of [3,5,7]) {
+          const refusal=JSON.parse(isolated[i]!.text);
+          assert.equal(refusal.started,false);
+          assert.equal(refusal.reason,i===3 ? "invalid_edit_target" : "invalid_check");
+        }
+        assert.equal(get("other.cjs"),"process.exitCode=8");
+        const tail=host.govDb.prepare("SELECT receipt,recheck_of,action FROM project_receipts WHERE project_id=? AND local_kind='shell' ORDER BY rowid").all(projectId).slice(chain.length);
+        assert.deepEqual(tail.map(r=>r.action),[7,8,0].map(n=>"local_exited_verified/"+n));
+        assert.equal(tail[2]!.recheck_of,tail[0]!.receipt);
+        console.log("PASS independent failure preserves fresh read, wrong choice, override and spent reference denied");
       }
       if (group==="effects") {
         for (const invalid of [{name:"edit",arguments:{path:source}},{name:"missing_tool",arguments:{}}]) {

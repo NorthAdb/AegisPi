@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import type { Discovery, Repair } from "./verification.ts";
+import type { Discovery, Repair, RepairReads } from "./verification.ts";
 import type { CommandInput } from "./shell.ts";
 import type { DatabaseSync } from "node:sqlite";
 import type { Identity } from "../../governance/project-disclosure.ts";
@@ -13,6 +13,7 @@ type Lease = Identity & {
   round?:{request:string;success:string[]}; halted?:boolean;
   lastCommand?:{status:string;cleanup?:string;code?:number;passed?:number;failed?:number;elapsedMs?:number;projection?:string;operation?:string};
   repairs:Map<string,Repair & {ref:string;input:CommandInput}>;
+  reads:RepairReads;
   discovery:Discovery;
   observedFailures:Set<string>;
   checkEffects?:boolean;
@@ -93,7 +94,7 @@ export function localDirectory(db:DatabaseSync, epoch:string, conversation:strin
 
 // Preparation must not grant tools, replace an active lease, or consume one-shot approval.
 export function prepareLocalSubmission(db:DatabaseSync,id:Identity,session:string,chatKey:string,parent:string,pageProof?:string) {
-  const lease:Lease = {...id,repairs:new Map(),discovery:new Map(),observedFailures:new Set(),session,chatKey,parent,until:Date.now()+15000,created:new Map(),pages:new Map(),installed:new Map()};
+  const lease:Lease = {...id,repairs:new Map(),reads:{files:new Map(),sequence:0},discovery:new Map(),observedFailures:new Set(),session,chatKey,parent,until:Date.now()+15000,created:new Map(),pages:new Map(),installed:new Map()};
   if (pageProof) {
     if (!/^[0-9a-f]{64}$/.test(pageProof)) return;
     lease.owner={proof:pageProof,waiting:false};
