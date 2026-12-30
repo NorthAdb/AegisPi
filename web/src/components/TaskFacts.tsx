@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { reqJson } from "../client/request";
-import { draftKey,readDraft } from "../client/tab-drafts";
+import { draftKey,retries } from "../client/tab-drafts";
 import type { ConversationRunSummaryView } from "../client/api";
 
 type Facts = {
@@ -24,8 +24,7 @@ export function TaskFacts({principal,epoch,conversation,latest,refresh}:{
 }) {
   const [version,setVersion]=useState(0);
   const [state,setState]=useState<{key:string;data?:Facts}>();
-  const pending=["","steer"].map(mode=>readDraft<{key:string}>(draftKey(principal,epoch,conversation,"retry",mode))?.key)
-    .filter((key):key is string=>!!key);
+  const pending=["","steer"].flatMap(mode=>retries(draftKey(principal,epoch,conversation,"retry",mode)).map(r=>r.key));
   const keys=[...new Set([...pending,...(latest?[latest]:[])])];
   const [selected,setSelected]=useState<string>();
   const chatKey=selected && keys.includes(selected) ? selected : keys[0];

@@ -10,6 +10,7 @@ import { billLabel, hasBill } from "../client/billing";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   api,
+  chatAdmission,
   extractPlainMessageText,
   formatPromptCache,
   type ConversationItem,
@@ -25,7 +26,8 @@ import { ChatAttachmentCards } from "../components/ChatAttachments";
 import { SaveAnswerToWorkspaceModal, WorkspaceReferenceModal } from "../components/ChatWorkspaceBridge";
 import { useChatAttachments } from "./useChatAttachments";
 import { useConversationStream } from "./useConversationStream";
-import { clearDraft, draftKey, readDraft, writeDraft } from "../client/tab-drafts";
+import { chatFingerprint, draftKey, forgetRetry, rememberRetry, retries } from "../client/tab-drafts";
+import { currentSession } from "../client/request";
 
 import { Button, Composer, CopyButton, Modal, TextArea } from "@earendil-works/elanor-react";
 import { ActivityPanel, ActivityTicker, chatTurns, toolActivityLabel, TOOL_LABELS, WorkerToolElapsed } from "../components/ChatActivity";
@@ -417,13 +419,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
     setChatError(null);
     const whenBusy = foreground?.running && steer ? "steer" : undefined;
     const storageKey = draftKey(principalId, epoch, selectedConversationId, "retry", whenBusy);
+    const session = currentSession();
     try {
-      const bytes = new TextEncoder().encode(JSON.stringify(managedFile && !continuation ? [content,attachmentIds,managedFile] : [content,attachmentIds]));
-      const digest = await crypto.subtle.digest("SHA-256", bytes);
-      const fingerprint = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
-      const saved = readDraft<{ key: string; fingerprint: string }>(storageKey);
-      const chatKey = saved?.fingerprint === fingerprint ? saved.key : "ui2-" + crypto.randomUUID();
-      writeDraft(storageKey, { key: chatKey, fingerprint });
+      const fingerprint = await chatFingerprint(managedFile && !continuation ? [content,attachmentIds,managedFile] : [content,attachmentIds]);
+      if (session !== currentSession()) return;
+      const saved = retries(storageKey).find(r=>r.fingerprint === fingerprint);
+      const chatKey = saved?.key ?? "ui2-" + crypto.randomUUID();
+      rememberRetry(storageKey, { key: chatKey, fingerprint });
       const page=keepForeground(selectedConversationId,epoch,chatKey);
       const res = await api.sendChat(selectedConversationId, {
         content,
@@ -435,14 +437,15 @@ export const ChatView: React.FC<ChatViewProps> = ({
           attachmentIds, authorizeAttachments: true, attachmentDestination: destinationFingerprint,
         } : {}),
       },page.proof).catch(error=>{page.release();throw error});
-      if (res.presence && res.data.ok) void page.watch();
+      if (session !== currentSession()) { page.release(); return; }
+      const state = chatAdmission(res,chatKey,selectedConversationId,epoch);
+      if (res.presence && res.data?.ok) void page.watch();
       else page.release();
-      if (res.status >= 500 || res.status === 202 || res.data.code === "local_admission_unconfirmed") {
-        if (saved && res.data.code === "local_admission_unconfirmed" &&
-            readDraft<{ key:string }>(storageKey)?.key === chatKey) writeDraft(storageKey,saved);
+      if (state === "pending" && (res.status < 400 || res.status >= 500 || res.data.code === "local_admission_unconfirmed")) {
         setChatError("接纳结果待核对。请保留原消息和附件，核查回执，系统不会自动重发。");
-      } else if (res.data.ok) {
-        clearDraft(storageKey);
+      } else if (state === "admitted") {
+        forgetRetry(storageKey,chatKey);
+        if (saved) forgetRetry(draftKey(principalId,epoch,"new","retry"),chatKey);
         setStudyIntent(learning && learning===studyChoices.current && saved?.key!==chatKey ? {choice:learning,chatKey} : undefined);
         if (!continuation) {
           setChatInput("", chatInput);
@@ -453,7 +456,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         setChatFeedback(res.data.uiStatusLabel ?? "已提交");
         void onSubmitted(selectedConversationId, epoch).catch(() => {});
       } else {
-        if (res.data.code === "conversation_busy" && res.status === 409 && res.data.status === "FAILED") clearDraft(storageKey);
+        if (state === "failed") forgetRetry(storageKey,chatKey);
         setChatError(res.status === 401 ? "登录已失效，请重新登录后重试。" :
           res.data.code === "conversation_busy" ? (res.data.status === "FAILED" ? "对话忙，本条未接纳。请等当前任务结束后再发送。" : "对话忙，请稍后核对原消息回执。") :
           res.data.code === "local_unavailable" ? "可信本机授权不可用或本次任务已结束。请核对回执，另开受管对话继续。" :

@@ -886,6 +886,17 @@ export const cognitiveApi = {
     "/api/v3/wiki/file?path=" + encodeURIComponent(path)),
 };
 
+export function chatAdmission({status,data}:Awaited<ReturnType<typeof api.sendChat>>,
+  chatKey:string, conversation:string, epoch:string) {
+  if (status === 202 || status >= 500 || data?.code === "pending_reconcile" ||
+      data?.code === "local_admission_unconfirmed") return "pending";
+  if (status === 200 && data?.ok === true && data.status === "ADMITTED" &&
+      data.chatKey === chatKey && data.conversationId === conversation && data.runtimeEpoch === epoch &&
+      (data.code === "admitted" || data.code === "idempotent_replay")) return "admitted";
+  return status >= 400 && data?.ok === false && data.status === "FAILED" &&
+    data.code !== "chat_key_conflict" ? "failed" : "pending";
+}
+
 export const api = {
   me: () =>
     reqJson<{ ok: boolean; principalId?: string; activeRuntimeEpoch?: string; mobileHttpsEnabled?: boolean; canManageSettings?: boolean; canManageWorkspace?: boolean }>(
@@ -946,6 +957,8 @@ export const api = {
       status?: string;
       uiStatusLabel?: string;
       chatKey?: string;
+      conversationId?: string;
+      runtimeEpoch?: string;
       message?: string;
     }>(`/api/conversations/${encodeURIComponent(conversationId)}/chat`, {
       method: "POST",headers:pageProof ? {"x-aegis-page":pageProof} : {},

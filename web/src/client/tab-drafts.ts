@@ -45,6 +45,33 @@ export function clearDraft(key: string) {
   try { sessionStorage.removeItem(key); } catch { /* Storage may be disabled. */ }
 }
 
+type Retry = { key:string; fingerprint:string; conversation?:string };
+
+export function retries(slot:string): Retry[] {
+  const saved = readDraft<Retry | Retry[]>(slot);
+  return !saved ? [] : Array.isArray(saved) ? saved : [saved];
+}
+
+export function rememberRetry(slot:string, item:Retry) {
+  const others = retries(slot).filter(r => r.key !== item.key);
+  if (others.length >= 64) throw new Error("Too many unresolved submissions");
+  writeDraft(slot, [item, ...others]);
+}
+
+export function forgetRetry(slot:string, key:string) {
+  const items = retries(slot);
+  const rest = items.filter(r => r.key !== key);
+  if (rest.length === items.length) return;
+  if (rest.length) writeDraft(slot, rest);
+  else clearDraft(slot);
+}
+
+export async function chatFingerprint(parts:unknown[]) {
+  const bytes = new TextEncoder().encode(JSON.stringify(parts));
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2,"0")).join("");
+}
+
 function clearMatching(match: (key: string) => boolean) {
   for (const key of memory.keys()) if (match(key)) memory.delete(key);
   try {
