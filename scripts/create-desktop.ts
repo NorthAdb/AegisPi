@@ -21,15 +21,25 @@ if (windows) {
   const exe=join(process.env.SystemRoot!,"System32/WindowsPowerShell/v1.0/powershell.exe");
   const args='-NoProfile -WindowStyle Hidden -File "'+join(repo,"scripts/manage-local.ps1")+
     '" -Action desktop -NodeExe "'+node+'" -DataDir "'+data+'" -Port '+port;
-  execFileSync(exe,["-NoProfile","-NonInteractive","-Command",`
-    $ErrorActionPreference='Stop'
-    $shell = New-Object -ComObject WScript.Shell
-    $link = $shell.CreateShortcut($env:LINK_PATH)
-    $link.TargetPath = $env:LINK_EXE
-    $link.Arguments = $env:LINK_ARGS
-    $link.WorkingDirectory = $env:LINK_REPO
-    $link.Save()
-  `],{windowsHide:true,env:{...process.env,LINK_PATH:temp,LINK_EXE:exe,LINK_ARGS:args,LINK_REPO:repo}});
+  // WScript.Shell converts arguments through the active ANSI code page.
+  // Use the Unicode Shell object and verify the saved link before publishing.
+  writeFileSync(temp,"",{flag:"wx"});
+  try {
+    execFileSync(exe,["-NoProfile","-NonInteractive","-Command",`
+      $ErrorActionPreference='Stop'
+      $shell = New-Object -ComObject Shell.Application
+      $folder = $shell.NameSpace([IO.Path]::GetDirectoryName($env:LINK_PATH))
+      $name = [IO.Path]::GetFileName($env:LINK_PATH)
+      $link = $folder.ParseName($name).GetLink
+      $link.Path = $env:LINK_EXE
+      $link.Arguments = $env:LINK_ARGS
+      $link.WorkingDirectory = $env:LINK_REPO
+      $link.Save($env:LINK_PATH)
+      $saved = $folder.ParseName($name).GetLink
+      if ($saved.Path -ne $env:LINK_EXE -or $saved.WorkingDirectory -ne $env:LINK_REPO -or
+          ![string]::Equals($saved.Arguments,$env:LINK_ARGS,[StringComparison]::Ordinal)) { throw 'Invalid shortcut' }
+    `],{windowsHide:true,env:{...process.env,LINK_PATH:temp,LINK_EXE:exe,LINK_ARGS:args,LINK_REPO:repo}});
+  } catch (error) {unlinkSync(temp);throw error}
 } else {
   const cmd='/usr/bin/env "AEGISPI_NODE_EXE='+node+'" "AEGISPI_DATA_DIR='+data+'" AEGISPI_PORT='+port+
     ' /bin/bash "'+join(repo,"scripts/manage-local.sh")+'" desktop';

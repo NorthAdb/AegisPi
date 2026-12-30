@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { removeTestScratch } from "../support/scratch.ts";
 
 const root=realpathSync.native(mkdtempSync(join(tmpdir(),"aegis-shortcut-")));
-const data=join(root,"新 实例");
+const data=join(root,process.platform==="win32"?"新 实例 한글 🧪":"新 实例");
 const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!/^AEGISPI_/i.test(key)));
 const run=(file:string,args:string[])=>spawnSync(file,args,{encoding:"utf8",timeout:120000,windowsHide:true,env});
 const init=run(process.execPath,["src/index.ts","--data-dir",data,"--initialize-only"]);
@@ -34,9 +34,11 @@ try {
     const verify=run(join(process.env["SystemRoot"]!,"System32/WindowsPowerShell/v1.0/powershell.exe"),
       ["-NoProfile","-NonInteractive","-Command",`
         $ErrorActionPreference="Stop"
-        $link=(New-Object -ComObject WScript.Shell).CreateShortcut($env:AEGIS_SHORTCUT_TEST)
+        $shell=New-Object -ComObject Shell.Application
+        $item=$shell.NameSpace([IO.Path]::GetDirectoryName($env:AEGIS_SHORTCUT_TEST)).ParseName("AegisPi.lnk")
+        $link=$item.GetLink
         [Console]::OutputEncoding=[Text.Encoding]::UTF8
-        ConvertTo-Json -Compress -InputObject @($link.TargetPath,$link.Arguments,$link.WorkingDirectory)
+        ConvertTo-Json -Compress -InputObject @($link.Path,$item.ExtendedProperty('System.Link.Arguments'),$link.WorkingDirectory)
       `]);
     assert.equal(verify.status,0);
     const [target,args,cwd]=JSON.parse(verify.stdout.replace(/^\uFEFF/,""));
@@ -44,6 +46,7 @@ try {
     assert.equal(realpathSync.native(cwd),realpathSync.native(process.cwd()));
     assert.equal(args,'-NoProfile -WindowStyle Hidden -File "'+join(process.cwd(),"scripts/manage-local.ps1")+
       '" -Action desktop -NodeExe "'+process.execPath+'" -DataDir "'+data+'" -Port '+port);
+    assert(before.includes(Buffer.from(args,"utf16le")));
     if (process.argv.includes("--occupied")) {
       const child=spawn(target,["-NoProfile","-NonInteractive","-Command",[
         "$ErrorActionPreference='Stop'",

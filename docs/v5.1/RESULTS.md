@@ -446,3 +446,16 @@ Run 52716029835 attempt 1 最终 6 成功、3 失败、3 跳过。另两项失�
 - Windows 8121d5e/Windows/20261230-185659，node tests/governance/file-history.ts 退出 1。模拟写入密文后、发布前硬中断，临时文件导致历史占用查询失败。185923 同命令修复后退出 0。严格识别私有目录内原子写密文并计入容量，不计为已发布记录。清理可重复，遇到未知文件拒绝删除，模拟已部分清理后可完成余下清理。初次建库缺少有效状态或密钥仍拒绝访问。
 - Windows 0b25324/Windows/20261230-190513，node evals/v5-m6/host.ts 退出 1，未绑定目录的本人查询占用收到 409。4edbd5f/Windows/20261230-190524 同命令、npm.cmd run build --prefix web、npm.cmd run typecheck、node tests/suites/regression.ts --check-foundation 均退出 0。Vite 主包 529.36 kB 有体积提示。增加宿主本人身份核对，直连本人能在无目录授权时管理本实例占用、关闭和清理，不返回路径、列表内容或正文。开启和查看仍须当前来源和读权。
 - 4edbd5f/Windows/20261230-190749，node evals/v5-m6/host.ts --browser 退出 0。真实页面未绑定时仅管理占用，授权后只读差异，撤销后 HTTP 拒绝开启、列出和读取，本人清理只返回空记录。原页面隐藏 18088 ms 后仍可继续，关页、刷新、断网、冻结、进程退出观察到失权分别用时 109、87、115、14635、115 ms。子进程启动后停止只派发一次。注入接纳响应丢失后原草稿保留、单键待核实、额外请求为零。
+
+### S4 第二轮工程检出
+
+358c7b1f6f43beea230aee95d29b9cb45fd77cd5，树 1e2586c9f3b2f928010a784ae3004978c0bcc96d，src 7676c07027879923380907ed06370133cee80585，web/src 20c9d3b730a03a988e9d9402ecb8e168e872193b。独立检出 checkProgram 通过，buildIdentity 为 187e924d5802b8a1118b90fa35f037304681266597075fcc09925b4057f61c8c。沿用锁定工具链和独立安装，未更换依赖。Windows 证据 S4/358c7b1/Windows/20261230-191026，npm.cmd run build --prefix web、node tests/check.ts quick --run、node tests/check.ts v5-m0 --run 均退出 0。完整回归使用 node tests/suites/regression.ts --evidence-dir 指向该次独立 regression 子目录。
+
+- 审查待公开 4 个提交共 15 个文件，普通追加到原开发分支。PR 13 仍为草稿，目标 v5 基线 3f246d5，合并测试 5cba3af87026a8a395098fbdb402b442fe37863a 双亲和树核实，Run 52737668426 attempt 1。基础设施和 Docker 端到端作业均通过，后者确认实际检出合并树。
+- Watchdog Windows 163222736133、Ubuntu 163222736064 各 60 对，逐会话恰好两次请求，额外请求 0。按原始数组独立复算 p50 / p95 增量 1.626 / 9.260、2.132 / 10.239 ms。见 CI52737668426-attempt1。仅适用该工程检出。
+- Windows 163222736433 的 Git 规模测试 6.4 秒通过，后续 .lnk 中中文实例目录被写为问号。191830 的隔离 COM 对照确认 WScript.Shell 丢失当前代码页外字符，Shell.Application 保留正确 UTF-16 字节。
+- Ubuntu 项目 163222736092 实际启动 AA、AA、ABA、ABB、BAA、BAB，T2-C 通过。后续撤权断言期望 403 实收 409。治理 163223353682 模型热切换本机提交期望 200 实收 409，Windows 完整回归同项失败。两处测试调用未带原页证明。未触发真实模型取样。
+
+- 接续核实 191026 控制进程已退出，原日志至 sdk-streaming 共 49 PASS、2 FAIL，缺总退出码和总结。operations.ts 第 99 行在 10 秒内没有等到热打开导航。未覆盖原目录。相同隔离检出 195506 依原顺序单列补跑 node tests/runtime/stream-host.ts、node tests/browser/streaming.ts、node tests/runtime/stream-recovery.ts，均退出 0。node tests/runtime/stream-audit.ts 退出 1。合并观察为 52 通过、3 失败，不能作为完整绿色回归。
+- 195702 在 358c7b1 加工作区差异上 node tests/runtime/stream-audit.ts 退出 0。旧合成预留仅给 Pi 任务号，缺本人、作用域和根对话，费用归属预期 70 实收 0。原生产过滤保持，补入缺失及逐字段错配均零归属的反例，正确绑定后仅首任务收到 70。195616 的 node tests/runtime/model-reload.ts 退出 0，缺失原页证明拒绝且无新增物理请求，携带证明同键成功。
+- 195616 的 node tests/governance/desktop-shortcut.ts --occupied 退出 0。改用 Unicode Shell 接口并在发布前复核，含中文、韩文与补充平面字符的真实快捷方式参数准确。重复生成未覆盖，系统打开时被占端口未收到实例数据。没有据此推断重启和实际日常双击通过。
