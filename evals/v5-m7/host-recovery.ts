@@ -8,7 +8,7 @@ import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import type { ConversationId } from "@earendil-works/pi-durable";
 import { startFakeModelServer } from "../../tests/fakes/client.ts";
 import { openCognitiveFixture, router, tokens } from "../../tests/fakes/cognitive-fixture.ts";
-import { prepareProject } from "../v5-m6/prepare.ts";
+import { prepareProject, pageHeaders } from "../v5-m6/prepare.ts";
 import { loginOwner, openChat } from "./console.ts";
 
 const phases = { before: undefined, pending: "local_pending", started: "local_unknown", delivery: "local_exited_verified/0" };
@@ -51,7 +51,7 @@ if (process.argv[2] === "--child" && process.send) {
   if (phase === "started") setInterval(()=>{
     if (existsSync(join(root,marker)) && prepare(receipts).get()?.action === phases.started) process.exit(71);
   },10);
-  await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey,content:"run test"});
+  await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey,content:"run test"},200,pageHeaders());
   await conv.waitForIdle(ctx);
   throw Error("cut missed");
 }

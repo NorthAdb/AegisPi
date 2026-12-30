@@ -2,7 +2,7 @@
 
 [任务书](../planning/V5.1-IMPLEMENTATION.md) · [矩阵](../planning/V5.1-ACCEPTANCE.md) · [决策](../adr/0037-v51-evidence.md)
 
-**接续见 [S2.3](#s23)，正在实施 [S2.3](../planning/V5.1-IMPLEMENTATION.md#s2)。** 历史候选见 [candidate03](#candidate03)。下列各批描述当时的提交、授权和实测状态，较早的待测或零费用记录只限原时点。
+**接续见 [S2.4](#s24)，正在实施 [S2.4](../planning/V5.1-IMPLEMENTATION.md#s2)。** 历史候选见 [candidate03](#candidate03)。下列各批描述当时的提交、授权和实测状态，较早的待测或零费用记录只限原时点。
 
 **B00 开始时**　仅本地开发。未接入正式资料，未授权真实模型费用，实际支出 0。没有消费留出题、推送、CI 或发行。本轮证据根为仓库外 `v51-implementation`。每批用 Git 提交、测试时的源码树及构建身份关联，追加记录不覆盖首败。英文 PASS 只适用于表中实际范围。
 
@@ -346,3 +346,13 @@ Windows 同上。S2.3/6f977c2/Windows/20261230-*，专项 node tests/runtime/tex
 
 - 使用 Pi onYield 的任务回读 AssistantEntry，不另建循环。只接纳无工具影响、无附加来源、单输入、已结算正文。同一代最多两次重试后一次续写，续写本身禁止重试和递归。沿用当前任务与账本。复用本人设置存储独立 continueText 布尔值，缺失关闭，启用限新任务。决策任务只携带请求编号和启用时点，临时许可与摘要不持久化。回退先关开关，不删除历史回答、任务或预留。
 - 155240、155436、155626 专项和根 node node_modules/typescript/bin/tsc --noEmit 均退出 0。155436 同跑 node tests/runtime/unsent-recovery.ts，155626 同跑 npm.cmd --prefix web run build，均退出 0。两次物理请求工具数 15/0、两次结算，连续截断无第三次，违规工具无结果及后继。关闭后普通消息恢复工具。尚缺 M18 四组合全平台、真实供应商、浏览器送达、重启和撤权窗口的完整证据。下一项 S2.4。
+
+<a id="s24"></a>
+
+## S2.4 · 共用脚本、命令和交付的中断联验
+
+Windows 同上，Python 3.12.9。S2.4/3464f7a/Windows/20261230-*。把续写和联合恢复接入 tests/check.ts，原宿主反例随 S2.1 迁到有页凭证的入口。155943 的 node evals/v5-m7/joint-recovery.ts、node evals/v5-m7/host-recovery.ts、node node_modules/typescript/bin/tsc --noEmit 均退出 0。
+
+- 两目录分别非零，实读后在编辑决策前、编辑后复验决策前、复验成功未答、已答未读四处退出独立宿主。前两处启动 AB，后两处 ABA，仅 A 生成正确产物。逐次核对输入、编辑、真实启动、账单和消息。每点重开两次，原提交事实重复只读，模型和工具零新增。前三处不会出现最终回答，第四处可读回。模型请求数分别为 4、5、6、6，原有结算数 3、4、5、6，未结账不冒充成功。
+- 原命令意图前、待执行、已启动和结果未交付各保留原判据，0/0/1/1。线上外部效果、真实模型和原生 Linux 未验证。
+- 160421 第二轮 node evals/v5-m7/joint-recovery.ts 与 node evals/v5-m7/host-recovery.ts --browser 均退出 0，四处各两次重开和浏览器草稿保全通过。下一项 S2.5。
