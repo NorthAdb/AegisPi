@@ -1,3 +1,4 @@
+import {attachHistory} from "./foreground/history.ts";
 import { localNames, localGrant, localDirectory, LocalAdmissionDenied, prepareLocalSubmission } from "./foreground/lease.ts";
 import { referenceFile } from "./directory-console.ts";
 import { analysisOnly, workspacePaused } from "../governance/conversation-workspace.ts";
@@ -1931,6 +1932,7 @@ export class AegisHostRuntime {
 
       // Enable Pi scheduler ONLY AFTER Steps 1-5 and beforeResume connector readiness passed
       if (generation === "empty") recordGeneration(lock.dataDir);
+      attachHistory(govDb,lock.dataDir);
       if (config.initializeOnly) return host;
       host.#releaseScheduling();
       host.#dreaming?.start();

@@ -54,7 +54,11 @@ try {
       await (await import("../../tests/support/cli-helpers.ts")).launchReliableHeadlessBrowser() : undefined;
     try {
     if (!browser) await post("projects/context",{conversationId,runtimeEpoch,selection:{...allow,acceptAccountRisk:true}});
+    const history=(action:string,selected?:string)=>post("projects/context",{conversationId,runtimeEpoch,
+      selection:{mode:"directoryHistory",projectId,revision:store.get(owner,projectId).revision,action,selected}});
     if (!browser) {
+      assert(!(await history("list")).directory.status.enabled);
+      assert((await history("enable")).directory.status.enabled);
       const count=(await fake.stats()).totalPhysicalRequests;
       await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey:"without-proof",content:"test"},409);
       assert.equal(db.prepare("SELECT count(*) n FROM chat_commands WHERE chat_key='without-proof'").get()?.n,0);
@@ -111,6 +115,7 @@ try {
       await clickConsole(page,panel+" button");
       await page.waitFor("document.querySelector('[data-managed-files] summary')?.innerText.includes('可信本机')");
       await page.send("Emulation.setDeviceMetricsOverride",{width:1280,height:860,deviceScaleFactor:1,mobile:false});
+      assert((await history("enable")).directory.status.enabled);
       console.log("before send",await page.evalJs("JSON.stringify([document.querySelector('[data-chat-input]')?.value,document.querySelector('[data-action=send-chat]')?.disabled, document.querySelector('[data-chat-project]')?.open])"));
       if (await page.evalJs("document.querySelector('[data-chat-project]')?.open")) await clickConsole(page,"[data-chat-project] summary");
       assert.equal(await page.evalJs("document.querySelector('[data-chat-input]')?.value"),task);
@@ -172,6 +177,15 @@ try {
     assert.equal(change.changedSince,false);
     assert.deepEqual((await facts()).files,summary);
     if (!browser) {
+      const changes=(await history("list")).directory.items;
+      assert.equal(changes.length,1);
+      const detail=(await history("read",changes[0].version)).directory.detail;
+      assert.equal(detail.before,"module.exports = n => n > 100 ? n - 1 : n;");
+      assert.equal(detail.after,readFileSync(join(root,"sum.cjs"),"utf8"));
+      assert(!(await history("disable")).directory.status.enabled);
+      assert.equal((await history("clear")).directory.status.used,0);
+      assert.deepEqual((await facts()).files,summary);
+      console.log("PASS encrypted edit, disabled, cleared, task evidence intact");
       const original=readFileSync(join(root,"sum.cjs"));
       writeFileSync(join(root,"sum.cjs"),"// external");
       const changed=(await facts()).files.rows.find((r:{path:string})=>r.path==="sum.cjs");
@@ -188,6 +202,13 @@ try {
       const text=await page.evalJs("document.querySelector('[data-task-facts] [data-task-files]').textContent");
       await clickConsole(page,"[data-task-facts] summary");
       await clickConsole(page,"[data-chat-project] summary");
+      await page.evalJs("document.querySelector('[data-file-history]').open=true");
+      await page.waitFor("!!document.querySelector('[data-file-history] button.block')");
+      await page.evalJs("document.querySelector('[data-file-history] button.block').click()");
+      await page.waitFor("document.querySelector('[data-file-history] pre')?.textContent.includes('n >= 100')");
+      await page.evalJs("document.querySelector('[data-file-history]').open=false");
+      await page.waitFor("!document.querySelector('[data-file-history] pre')");
+      assert(!(await history("disable")).directory.status.enabled);
       await page.evalJs("document.querySelector('[data-recent-task]').open=true");
       await page.waitFor("document.querySelector('[data-recent-task] [data-task-files]')?.textContent.includes('sum.cjs')");
       assert.equal(await page.evalJs("document.querySelector('[data-recent-task] [data-task-files]').textContent"),text);

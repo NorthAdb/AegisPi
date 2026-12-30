@@ -63,6 +63,7 @@ type Access = {
   secrets():readonly string[];
   check(name:string, path:string):void;
   beforeWrite?(evidence:{path:string;before?:string;after:string},version:string):void;
+  edited?(before:string,after:string):void;
   uncertain?():void;
   record(evidence:Evidence):void;
 };
@@ -233,6 +234,7 @@ export function nativeFiles(access:Access, state={created:new Map<string,string>
             pages.delete(key);
             access.record({path,version,before,after:sha256Hex(content),
               ...repairBodies(path,snapshot,content)});
+            if (name==="edit" && snapshot!==undefined) access.edited?.(snapshot,content);
           }
           return result;
         };

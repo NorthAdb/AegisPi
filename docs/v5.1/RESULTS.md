@@ -2,7 +2,7 @@
 
 [任务书](../planning/V5.1-IMPLEMENTATION.md) · [矩阵](../planning/V5.1-ACCEPTANCE.md) · [决策](../adr/0037-v51-evidence.md)
 
-**接续见 [S3.2](#s32)，正在实施 [S3.2](../planning/V5.1-IMPLEMENTATION.md#s3)。** 历史候选见 [candidate03](#candidate03)。下列各批描述当时的提交、授权和实测状态，较早的待测或零费用记录只限原时点。
+**接续见 [S3.3](#s33)，正在实施 [S3.3](../planning/V5.1-IMPLEMENTATION.md#s3)。** 历史候选见 [candidate03](#candidate03)。下列各批描述当时的提交、授权和实测状态，较早的待测或零费用记录只限原时点。
 
 **B00 开始时**　仅本地开发。未接入正式资料，未授权真实模型费用，实际支出 0。没有消费留出题、推送、CI 或发行。本轮证据根为仓库外 `v51-implementation`。每批用 Git 提交、测试时的源码树及构建身份关联，追加记录不覆盖首败。英文 PASS 只适用于表中实际范围。
 
@@ -396,3 +396,13 @@ Windows 同上。S3.2/bc30ca8/Windows/20261230-*。node tests/runtime/git-scale.
 - 宿主入口仍只用原受限读法。限定 Git 专用枚举，复核引用、索引与选中文件版本。分片让出事件循环，重新查权。浏览器空闲只核权限与版本。163235 的 node node_modules/typescript/bin/tsc --noEmit、npm.cmd --prefix web run build 和 node tests/browser/local-review.ts 均退出 0。含冲突、未提交、损坏索引、可能改名、暂存与未暂存、失权、原件保护及零模型请求。
 - 163403 规模用例和根 tsc 退出 0。独立测试入口仅用于自建仓库，指定 Git 二进制、隔离配置与索引副本。松散与打包均查全两项、三端详情相同，索引及工作区目标不变。各 8 次直接 Git 调用、标准输出 223951 字节、两次空闲核验无新增。松散含对照 15410 ms，打包 9804 ms，Node 累计峰值 76516 KiB。
 - 尚缺真实进程树、越界文件及网络独立监测、异常对象库与原生 Linux 证据。系统 Git 仍仅在测试夹具中，打包仓库的产品入口未放行，FR09–10 未签收。下一项 S3.3。
+
+<a id="s33"></a>
+
+## S3.3 · 默认关闭的加密编辑历史
+
+Windows 同上。S3.3/6b9f81b/Windows/20261230-*。使用独占实例目录下 file-history-v1，按构建与双库文件身份隔离。独立随机密钥由宿主凭据后端保护，设置与时间、原字节、字节差异及两端完整摘要认证加密。只接已核实的可信本机普通编辑。目录读取、模型、命令及治理回执不增加正文。持久化失败不重放编辑。开关、容量、清理和本人直连审阅分开。
+
+- 163706 的 node tests/governance/file-history.ts、根 tsc 退出 0。163835 宿主首败退出 1，期待一条而实际为零。原回执只存两端各 12 位摘要。保留回执格式，按原操作及绑定定位，密文内的完整摘要验证重建。163932 同单测与 node evals/v5-m6/host.ts 均退出 0。
+- 164037 的 npm.cmd --prefix web run build、node evals/v5-m6/host.ts --browser 退出 0，真实浏览器可打开并收起编辑差异。此后列表改为仅解密时间头。164301 的历史单测、node node_modules/typescript/bin/tsc --noEmit、node tests/governance/installation.ts、node evals/v5-m6/host.ts 均退出 0。含 UTF-8、BOM、混合换行、密钥替换、两种篡改、重开、容量与到期边界、重复清理。真实配对还原不带可选正文或开关，7 种坏清单、3 处切断、错配执行库防护通过。
+- 到期拒读，手动清理才释放空间。仍缺清理崩溃、长期规模、原生 Linux 及最新浏览器联合验证。未签收完整 FR。下一项 S3.4。

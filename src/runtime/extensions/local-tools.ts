@@ -1,3 +1,4 @@
+import {preserveEdit} from "../foreground/history.ts";
 import { observeWrites } from "../foreground/task-review.ts";
 import { randomBytes } from "node:crypto";
 import { ordinaryPath } from "../../capabilities/workspace/managed-files.ts";
@@ -233,7 +234,8 @@ export function localTools(options:AegisPolicyExtensionOptions,resolve:ResolveAu
           let write:ReturnType<typeof localOperation>|undefined;
           let observed:Evidence|undefined;
           let from="";
-          const tool = nativeFiles({root,check,secrets,beforeWrite:(evidence,version)=>{
+          let edited:{before:string;after:string}|undefined;
+          const tool = nativeFiles({root,check,secrets,edited:(before,after)=>{edited={before,after}},beforeWrite:(evidence,version)=>{
             check();
             from=version;
             if (expectedVersion && expectedVersion!==version) throw Error("repair_version_changed");
@@ -255,6 +257,7 @@ export function localTools(options:AegisPolicyExtensionOptions,resolve:ResolveAu
               write.finish(true,"local_file_verified");
               if (observed?.after) review?.direct(observed.path,{receipt:write.key,from,before:observed.before,to:observed.version,after:observed.after});
               lease.halted=false;
+              if (edited && observed && current()) preserveEdit(db,id,source.record_id,write.key,observed.path,edited.before,edited.after);
             }
             if (observed) {
               const text=(result.output ?? []).flatMap(part=>part.type==="text" ? [part.text] : []).join("\n");

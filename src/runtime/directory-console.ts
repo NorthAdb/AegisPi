@@ -1,3 +1,4 @@
+import {historyConsole} from "./foreground/history.ts";
 import {taskReview} from "./foreground/task-review.ts";
 import { rootBusy } from "./extensions/local-tools.ts";
 import { selectChoice } from "../governance/continuity.ts";
@@ -56,6 +57,14 @@ export function directoryConsole(host:AegisHostRuntime,store:ReturnType<typeof c
     const pin = directoryPin(source);
     const canReview=direct && auth.principalId===(config.defaultPrincipalId ?? "owner") && pin.linkId===linkId &&
       !!pin.read && !workspacePaused(db,auth) && scopeAllows(db,auth.scopeId,pin.local?"read":"managed_read");
+    if (request?.mode==="directoryHistory") {
+      if (!canReview || !pin.local || !current() ||
+          Object.keys(request).some(k=>!["projectId","revision","mode","action","selected"].includes(k))) return denied();
+      try {
+        return historyConsole(db,auth,request.action,request.selected,
+          [...config.vault.registeredSecretMarkersForAudit(),...consoleSecrets,...(config.consoleCredentials?.values() ?? [])]);
+      } catch {return denied()}
+    }
     if (request?.mode==="directoryTask") {
       if (!canReview || !pin.local || Object.keys(request).length!==3) return denied();
       return {files:taskReview(db,auth,[...config.vault.registeredSecretMarkersForAudit(),...consoleSecrets,
