@@ -1,8 +1,7 @@
 import {preserveEdit} from "../foreground/history.ts";
 import { observeWrites } from "../foreground/task-review.ts";
 import { randomBytes } from "node:crypto";
-import { ordinaryPath } from "../../capabilities/workspace/managed-files.ts";
-import { diagnosticReferences, entryLinks, observeRepair, references, rememberLinks, repairRead, verificationStamp } from "../foreground/verification.ts";
+import { diagnosticReferences, entryLinks, invocationReferences, observeRepair, rememberLinks, repairRead, verificationStamp } from "../foreground/verification.ts";
 import { type ToolRegistration } from "@earendil-works/pi-durable";
 import { localOperation } from "../../governance/local-operation.ts";
 import { fileEnvironment } from "../foreground/exec.ts";
@@ -132,10 +131,7 @@ export function localTools(options:AegisPolicyExtensionOptions,resolve:ResolveAu
             if (changes && (!planned || !changes.some(edit=>edit.linked && edit.before!==edit.after) || changes.some(edit=>edit.request===request)))
               return refusal("missing_repair","A recheck needs verification=true and a linked repair. Use read after failure and before editing. If already edited without that read, stop and report the unverified change. Do not make extra edits to unlock a check.");
             const cwd=input.cwd ?? ".";
-            const paths=references(cwd,command);
-            const entry=input.args?.find(arg=>!arg.startsWith("-"));
-            if (entry && ordinaryPath(entry) && entry.length<=512 && paths.size<512)
-              paths.add(cwd==="." ? entry : cwd+"/"+entry);
+            const paths=invocationReferences(cwd,command,input.args);
             const inspect=planned ? entryLinks(lease.discovery,root,cwd,command,paths) : undefined;
             const modules=planned ? new Set<string>() : undefined;
             const versions=new Map<string,string>();

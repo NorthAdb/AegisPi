@@ -5,7 +5,7 @@ import { mkdirSync, existsSync, mkdtempSync, readFileSync, writeFileSync, realpa
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import type { ToolExecutionApi } from "@earendil-works/pi-durable";
-import { diagnosticReferences, entryLinks, rememberLinks, verificationStamp, observeRepair, references, type Discovery, type Repair } from "../../src/runtime/foreground/verification.ts";
+import { diagnosticReferences, entryLinks, invocationReferences, rememberLinks, verificationStamp, observeRepair, references, type Discovery, type Repair } from "../../src/runtime/foreground/verification.ts";
 import { fileVersion, nativeFiles, repairBodies } from "../../src/runtime/foreground/files.ts";
 
 function gate() {
@@ -70,6 +70,15 @@ try {
   assert(!await inspect("node test.cjs | echo"));
   writeFileSync(entry,"require('./other.js')");
   assert(!await inspect("node --test test.cjs"));
+  for (const ext of ["py","js","ts"]) {
+    const name="共享 入口."+ext;
+    assert.deepEqual([...invocationReferences("A","unused",["../"+name,"other.js"])],[name]);
+    assert.deepEqual([...invocationReferences("A/B","unused",["../../"+name])],[name]);
+    for (const invalid of ["../../","link/../","/","../.git/","../raw/","C:/"])
+      assert.equal(invocationReferences("A","unused",[invalid+name]).size,0);
+    for (const option of ["-c","--eval","--require","-classpath","--unknown"])
+      assert.equal(invocationReferences("A","unused",[option,name]).size,0);
+  }
   for (const dir of ["/tmp/root","D:\\project"]) {
     const paths=new Set<string>();
     diagnosticReferences(dir,"sub",[

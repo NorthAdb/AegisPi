@@ -25,6 +25,27 @@ export function references(cwd:string,text:string,paths=new Set<string>()) {
   return paths;
 }
 
+// The host verified every component of cwd. Only leading parents can be
+// resolved against that known chain. Never collapse a path through a link.
+export function invocationReferences(cwd:string,command:string,args?:readonly string[]) {
+  if (!args) return references(cwd,command);
+  const paths=new Set<string>();
+  const first=args.findIndex(arg=>!arg.startsWith("-"));
+  // Only skip switches known not to consume the next argument as a value.
+  if (first<0 || args.slice(0,first).some(arg=>!["--","--test","--check","--no-warnings","-B","-u","-I"].includes(arg))) return paths;
+  const raw=args[first]!;
+  if (raw.length>512 || /[:\\\x00-\x1f]/.test(raw)) return paths;
+  const segments=cwd==="." ? [] : cwd.split("/");
+  const parts=raw.split("/");
+  while (parts[0]==="." || parts[0]==="..") {
+    if (parts.shift()===".." && !segments.pop()) return paths;
+  }
+  if (parts.some(part=>!part || part==="." || part==="..")) return paths;
+  const path=[...segments,...parts].join("/");
+  if (ordinaryPath(path)) paths.add(path);
+  return paths;
+}
+
 export function diagnosticReferences(root:string,cwd:string,text:string,paths:Set<string>) {
   const prefix=root.replaceAll("\\","/")+"/";
   const normalized=text.replaceAll("\\","/");

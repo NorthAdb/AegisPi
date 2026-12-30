@@ -440,3 +440,6 @@ Windows 同上。S3.5/a704ef7/Windows/20261230-*。164818 的 node tests/browser
 Run 52716029835 attempt 1 最终 6 成功、3 失败、3 跳过。另两项失败分别是 Windows 项目组 163149760790 在合成 Git 探针启动返回空退出码，Ubuntu 项目组 163149761343 单目录修改后未复验。下列增量证据相对于 8121d5ef3cc0307caa50dd5a57566cd157233499，见 S4/8121d5e 各平台目录及对应差异。工具链同上。
 
 - Windows 20261230-185923，node tests/runtime/git-scale.ts 退出 0。测试使用 runner 检出日志中的固定 Git 可执行入口，显式传播启动错误和信号，原 3 秒上限不变。820 条索引、820 条树文件，松散和打包各 8 次 Git 调用，分别耗时 16125、9750 ms（松散含受限实现对照），两次空闲检查均不新增调用。原 CI 未保留具体系统错误，根因未定。仅限合成仓库，未开放产品系统 Git。
+- Ubuntu CI 的单目录真实启动仅 A，期望 AA。WSL Ubuntu 24.04 的 20261230-170530 用 node evals/v5-m6/projects.ts --checks-only 首败复现，随后补丁应用失败，185357 直接导出仍失败。185458 核对三文件移除 CR 后的 Git blob 均与基线一致，git apply --ignore-space-change 成功。node evals/v5-m6/files.ts、node evals/v5-m6/projects.ts --checks-only 及 --python-only 全部退出 0，含 F08 一正八反及 T2-C。结构化参数保留完整入口名，按已核实 cwd 仅消解前导父级，拒绝越界、内部回跳与受限位置。诊断解析不放宽。此后进一步限定可跳过的无值选项。
+- Windows 20261230-185923，node evals/v5-m6/files.ts 和 node evals/v5-m6/projects.ts --checks-only 退出 0。与 WSL 同为 AA、AA、ABA、ABB、BAA、BAB，双目标未选和无效引用均不写，唯一后继与预期目标一致。以上均使用回环替身及真实子进程，未计入 LIVE。
+- 同目录 node evals/v5-m6/projects.ts --association-only 退出 0。缺少用途零启动，无关、注释、过早或同轮修改零后继，入口链与新鲜读取有效，错选、改参、重复使用引用均拒绝。
