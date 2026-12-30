@@ -127,7 +127,7 @@ export function nativeDefinitions() {
       ? "Read ordinary UTF-8 project text (file limit 256 KiB). Start at line 1. Continue with offset and limit if truncated. Use read to inspect failing entries and referenced files before editing."
       : tool.name==="write"
       ? "Create a new UTF-8 project file or update one created during this submission. For existing files use edit."
-      : tool.description+" Use a project-relative path. Read the file first and edit in a later turn.";
+      : "For repairs, first reproduce the failure safely with verification=true before editing, even if the bug looks obvious. Make only the minimal fix. Preserve tests, data and unrelated code. "+tool.description+" Use a project-relative path. Read the file first and edit in a later turn.";
     return {...tool,description,parameters:{...schema,properties:{...schema.properties,path}}};
   });
 }

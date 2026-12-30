@@ -445,6 +445,20 @@ for (const group of subset.length ? [subset[0]==="--python-only"?"python":"itera
         const python=win?"python":"python3";
         const py=await run(python+" --version");
         if (py.code===0) {
+          // An appended status printer can make a failed program look successful.
+          // Both forms must be stopped before the interpreter can write a marker.
+          put("probe.py","from pathlib import Path\nPath('mask-started').touch()\nraise SystemExit(4)");
+          const suffix=win ? '; Write-Output "exit=$LASTEXITCODE"' : '; echo "EXIT_STATUS=$?"';
+          for (const verification of [false,true]) {
+            const [masked]=await series("status"+verification,[[{name:"shell",arguments:{
+              command:python+" probe.py"+suffix,verification
+            }}]]);
+            assert(!existsSync(join(root,"mask-started")));
+            assert(masked?.failed && masked.text.includes("exit code"));
+          }
+          const literal=await step("shell",{command:python,args:["-c","import sys; print(sys.argv[1])",win?"; echo $LASTEXITCODE":"; echo $?"],verification:false});
+          assert.equal(JSON.parse(literal).code,0);
+          console.log("PASS status suffix stopped before launch, literal argv unaffected");
           mkdirSync(join(root,"资料 甲"));
           put("资料 甲/a.csv","3\n4\n"); put("资料 甲/b.csv","5\n\n");
           const counter=join(dir,"python-launches");
