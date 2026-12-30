@@ -495,3 +495,13 @@ Run 52716029835 attempt 1 最终 6 成功、3 失败、3 跳过。另两项失�
 - Run 52749164882 attempt 1 结束，11/12，Windows 项目与安装恢复已通过。203147 的 node evals/v5-m6/projects.ts --python-only 无诊断加载退出 0，含缩进修复、字面参数、无缓存包导入及隔离解释器。保留 202312 间歇首败。
 - 380166b 加工作区差异，204133 的 node tests/browser/local-review.ts 在 Edge 和 Chrome 分别退出 0，npm.cmd run typecheck 退出 0。显式前置页面、等待在线可见、当前会话、快照与项目控件，待原生 Linux 分辨失败阶段。
 - 203657–203939 的隔离 Windows Shell 探针先遇 SQLite 警告，随后未在观察期内识别登记表单。204251 的 npm.cmd run build --prefix web 与 node tests/browser/desktop.ts 退出 0，浏览器验证阶段标题、过期、复登与注销锁定。204332 实际 .lnk 识别登记页。204446 中断后无对应进程，原库只读核对桌面会话与预留均 0。204842 探针编码解析失败，204853 修正探针 BOM 后 powershell.exe -NoProfile -NonInteractive -File desktop.ps1 退出 0。隔离 Edge 专用资料，经真实快捷方式及表单登记，关闭浏览器及受管宿主，再启动同一快捷方式免输口令，桌面会话 1 → 2，预留始终 0。未测物理双击及整机重启。
+
+### S4 第六轮工程检出
+
+审查 1 个提交 4 个文件后追加推送 04e12943a1180dcbcbf0007a420de00f965fcc38。PR 13 合并测试 30a05fc7b6f03b8e1622fbd58995760d2e738447 的 v5 基线 3f246d5，另一双亲为该提交。树 56a20bbcd8d682e28c129d42232cea5a3cfaee63 与 head 相同。src 6a51233427438b6dc487d17df1bea8d2b37ec7e0，web/src 471f40b437929def571ffecf1ff604df495eb371。独立干净检出 checkProgram 通过，构建 f3cb704355e60c6cbba21225fe09db3d757ce63acede7d0c2977f0950d77af61。Run 52753582164。
+
+- S4/04e1294/Windows/CI52753582164-attempt1 保留 Watchdog 原始数组。Windows 163276360388、Ubuntu 163276360576 各 60 对，逐会话断言两次物理请求。对同序号差值排序取第 30 和 57 项，增量 p50 / p95 分别为 1.5719 / 12.9957 和 1.2653 / 152.3126 ms，与输出一致，额外请求 0。
+- Run 52753582164 attempt 1，12 项检出均匹配合并 SHA 及锁定 Node、SQLite、npm，11 成功、1 失败。Ubuntu 163276360279 的 v41 为 29/29，v5-ci 为 3 通过、1 失败、39 未运行。local-review.ts:122 确认页面在线可见且已选中目标对话，20 秒内无 compact-context。Windows 163276360477 为 29/29、43/43，包含真实 Node 7/7/0 归属反例及 T2-B–G，四条显式浏览器通过，刷新、断网、冻结失权分别 83、81、14648 ms。
+- Windows 20261230-205107，npm.cmd run build --prefix web 退出 0。node tests/suites/regression.ts --evidence-dir 指向该次 regression。本机 Watchdog 60 对，独立复算增量 1.9124 / 15.6986 ms，额外请求 0。operations 强停 WAL 37112 / 49472，备份后 0 / 0，零请求。chat.ts:162 首败，点击父对话后 15 秒内未出现 Markdown 表格。download-and-execute 两强杀点各清理一项，容器、卷、网络余量 0，执行阶段无网络。
+- 完整回归退出 1，功能 44/45、工作流演示 1/1、兼容 9/9，共 54/55。原失败保留。212128 加工作区测试差异，node tests/runtime/chat.ts --evidence-dir 指向 shots、node tests/browser/local-review.ts、node tests/runtime/git-scale.ts、npm.cmd run typecheck、node tests/suites/regression.ts --check-foundation 均退出 0。两个浏览器用例先等聊天面板挂载，再单击并核对目标选中，原表格和快照控件时限 15/20 秒。未确认远端根因。
+- Git 820 索引及树文件，松散和打包隔离实验分别 15992 / 9999 ms，宿主峰值 73472 / 77088 KiB，采集副本对象读取 52384 / 31354 字节，各读索引 136810 字节、输出 223951 字节、启动 8 次。空闲核权不新增启动，移除或损坏合成提交对象均拒绝。宿主峰值不含 Git 子进程，未满足 ADR-0044 独立观测条件。

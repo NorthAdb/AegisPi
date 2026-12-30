@@ -7,7 +7,7 @@ import { localReview } from "../../src/capabilities/workspace/local-review.ts";
 import { startFakeModelServer } from "../fakes/client.ts";
 import { openCognitiveFixture,tokens } from "../fakes/cognitive-fixture.ts";
 import { launchReliableHeadlessBrowser } from "../support/cli-helpers.ts";
-import { clickConsole } from "../support/browser-evidence.ts";
+import { clickConsole,openChatThread } from "../support/browser-evidence.ts";
 import { removeTestScratch } from "../support/scratch.ts";
 
 const root=mkdtempSync(join(tmpdir(),"review-cases-"));
@@ -115,11 +115,7 @@ try {
     await page.send("Page.navigate",{url:origin});
     await page.send("Page.bringToFront");
     const click=(s:string)=>clickConsole(page,s);
-    await page.waitFor("!document.hidden && navigator.onLine && !!document.querySelector('[data-nav-view=chat]')");
-    const thread='[data-conversation-item="'+conversationId+'"]';
-    await click(thread);
-    await page.waitFor(`document.querySelector(${JSON.stringify(thread)})?.getAttribute('aria-current')==='true'`);
-    await page.waitFor("!!document.querySelector('[data-action=compact-context]')");
+    await openChatThread(page,'[data-conversation-item="'+conversationId+'"]','[data-action=compact-context]');
     await page.waitFor("!!document.querySelector('[data-chat-project] summary')");
     await click("[data-chat-project] summary");
     await click("[data-managed-files] summary");

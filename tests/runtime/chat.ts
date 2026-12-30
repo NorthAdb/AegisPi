@@ -11,7 +11,7 @@ import { AegisHostRuntime } from "../../src/runtime/harness.ts";
 import { startWebServer } from "../../src/web/server.ts";
 import { startFakeModelServer } from "../fakes/client.ts";
 import { launchReliableHeadlessBrowser, parseTestArgs } from "../support/cli-helpers.ts";
-import { clickConsole, reviewConsoleThemes, watchConsole } from "../support/browser-evidence.ts";
+import { clickConsole, openChatThread, reviewConsoleThemes, watchConsole } from "../support/browser-evidence.ts";
 
 const root = mkdtempSync(path.join(tmpdir(), "aegispi-r08c-chat-"));
 const evidenceDir = parseTestArgs(process.argv.slice(2)).evidenceDir;
@@ -158,8 +158,7 @@ try {
       text: document.body.innerText.slice(0, 300), issues: window.aegisUiIssues })`));
     throw error;
   }
-  await click(parentSelector);
-  await until(() => cdp.evalJs("Boolean(document.querySelector('.chat-prose table'))"));
+  await openChatThread(cdp,parentSelector,".chat-prose table",15_000);
   const shape = await cdp.evalJs(`(() => {
     const answer = document.querySelector('.chat-prose:has(table)');
     const anchor = answer.querySelector('a');
