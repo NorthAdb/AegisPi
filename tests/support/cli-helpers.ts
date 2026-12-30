@@ -248,11 +248,15 @@ export async function launchReliableHeadlessBrowser(desktopPin?:string): Promise
   return startBrowser(desktopPin);
 }
 
+export function launchWindowBrowser() {
+  return startBrowser(undefined,undefined,true);
+}
+
 // A caller cannot supply a profile path. Only the creating handle can
 // transfer its synthetic profile to the next test process.
-async function startBrowser(desktopPin?:string, retained?:string): Promise<HeadlessBrowserHandle> {
+async function startBrowser(desktopPin?:string, retained?:string, windowed=false): Promise<HeadlessBrowserHandle> {
   const exe = findHeadlessBrowser();
-  const modes = retained ? ["--headless=new"] : ["--headless=new", "--headless"];
+  const modes = windowed ? ["--window-size=1280,900"] : retained ? ["--headless=new"] : ["--headless=new", "--headless"];
   let lastErr: Error | null = null;
 
   for (const headlessFlag of modes) {
@@ -271,7 +275,7 @@ async function startBrowser(desktopPin?:string, retained?:string): Promise<Headl
         "--disable-sync",
         "--disable-component-update",
         "--disable-features=msEdgeStartupBoost",
-        "--remote-allow-origins=*",
+        ...(windowed ? [] : ["--remote-allow-origins=*"]),
         "--remote-debugging-port=0",
         `--user-data-dir=${profileDir}`,
         "--enable-logging=stderr",

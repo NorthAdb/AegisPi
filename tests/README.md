@@ -177,6 +177,8 @@ node tests/sandbox/download-and-execute.ts
 
 **v5.1 产品增量。** 先构建 Web，再按 `node tests/check.ts v5-ci` 核对实际选择。新增 task-facts、unsent-recovery、治理与浏览器 learning-note、desktop-device、浏览器 desktop 和 todo-draft。后者核时区、草稿取消、原待办与派发次数。桌面测试只移交自己创建的临时浏览器配置。另跑 `node evals/v5-m6/host.ts --browser` 验隐藏、关闭、刷新、模拟断网和渲染页冻结。系统睡眠须单列。仅增量复验 Python 用 `node evals/v5-m6/projects.ts --python-only`，含 F08 正反例，CI 仍选择全套。均为合成模型，不计 LIVE。
 
+**桌面窗口**　有交互式桌面时可单独运行 `node evals/v5-m6/host.ts --browser --minimize`。测试会打开专用浏览器，最小化 18 秒，核对窗口状态、原页租约、模型请求计数，恢复后再测隐藏和关闭。不要在测试窗口输入个人信息。此项与系统睡眠、整机重启分列。
+
 **B01**　`node tests/governance/task-facts.ts` 检查只读与授权，`node evals/v5-m6/projects.ts --iterative-only` 仅核真实多轮修复和原任务查询。v5-ci 继续选择完整 projects。
 
 **B02**　`node tests/governance/desktop-device.ts` 验签、并发、过期及撤销，`node tests/browser/desktop.ts` 从合成启动凭据走独立 TLS、浏览器签名、手工登记、自动进入与移除。需先构建 Web。用临时浏览器替代实际桌面弹窗。Windows 管理专项只在临时目录创建快捷方式。

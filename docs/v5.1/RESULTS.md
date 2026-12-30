@@ -533,3 +533,10 @@ Run 52716029835 attempt 1 最终 6 成功、3 失败、3 跳过。另两项失�
 - WSL Ubuntu 24.04，普通用户，Git 2.43.0，Node 22.23.5。20261230-220840 和 221021 对整个 node tests/runtime/git-scale.ts 使用 strace，宿主大量文件检查超出原 15 秒，退出 1。221005 无跟踪运行退出 0。分离真实 Git 调用进程独立跟踪与全量工作区计时。221132 观察器未识别进入专用目录的 chdir，退出 1。改为严格核首条 chdir、后续 cwd、子进程、文件访问及网络。221203 和 221346 退出 0。后者 820 条索引和树文件、44 条进程事件，1 个受限进程，外部配置不读取、未联网、未派生，源仓库前后逐文件一致。拒绝过期版本、读取中失权、外部对象、部分克隆与 262145 字节高压缩正文。WSL 不替代原生 Linux。
 - Windows 221232，Git 2.54.0.windows.1 自带 strace.exe 跟踪 hash-object --no-filters sample.txt，退出 0，读出摘要，但跟踪未出现已知读取的文件名。该工具不足以证明文件访问范围，Windows 产品仍限松散对象。
 - Windows 221405，npm.cmd run typecheck、node tests/suites/regression.ts --check-foundation、node tests/browser/local-review.ts、node tests/runtime/git-scale.ts 退出 0，核对浏览器失权、索引及原件不变、无工具或模型派发。
+
+### S4 第八轮工程检出及实窗最小化
+
+f91e333cfe577b9b84311a265fcac757cfe19c05，合并测试 a87c05109c1ed54ddd86f904fb9dbb43d18e510e，核对双亲 3f246d5、f91e333 和同树 6bf590c19b1197ddfcf80bc1ded5b94201fcd1b5。构建 701ba988d16548d681eb72281ea90016bc84c9f5c9e57b2125035854f2a0ca69。Run 52767960963。证据 S4/f91e333/Windows，工具链同上。
+
+- 20261230-221706、221930 加实窗测试差异，分别用 Chrome、Edge 运行 node evals/v5-m6/host.ts --browser --minimize，均退出 0。前者显式 AEGISPI_BROWSER_EXE，后者使用默认，后者 npm.cmd run typecheck 退出 0。以浏览器窗口状态和原页可见性共同核实最小化 18012 / 18017 ms，原页仍授权，无新增请求。恢复再切换标签隐藏 18149 / 18156 ms，另一页不能续权或停止。关闭、刷新、断网、冻结及浏览器进程退出分别在 118/104/87/14653/113 和 113/104/89/14672/228 ms 观察失权。保留中断草稿和唯一原键，无重复派发。未触发系统睡眠或重启。
+- Windows 163325080386、Ubuntu 163325080205 各 60 对，逐会话两次物理请求。独立复算 p50/p95 为 0.4458/20.5387、2.3095/24.9873 ms，额外请求 0，原始数组在 CI52767960963-attempt1。

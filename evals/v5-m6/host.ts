@@ -53,8 +53,9 @@ try {
 
     const { projectId, conv, conversationId, runtimeEpoch, id, can, names, chatKey, selection, allow } = await prepareProject(host, root, post);
     const store = createProjectStore(db,()=>true,projectSources(host,owner));
-    const browser = process.argv.includes("--browser") ?
-      await (await import("../../tests/support/cli-helpers.ts")).launchReliableHeadlessBrowser() : undefined;
+    const minimize=process.argv.includes("--minimize");
+    const browser = minimize ? await (await import("../../tests/support/cli-helpers.ts")).launchWindowBrowser() :
+      process.argv.includes("--browser") ? await (await import("../../tests/support/cli-helpers.ts")).launchReliableHeadlessBrowser() : undefined;
     try {
     const history=(action:string,selected?:string,status=200)=>post("projects/context",{conversationId,runtimeEpoch,
       selection:{mode:"directoryHistory",projectId,revision:store.get(owner,projectId).revision,action,selected}},status);
@@ -328,6 +329,23 @@ try {
         assert.equal((await fake.stats()).totalPhysicalRequests,count);
         console.log("PASS second tab, original submission, busy and invalid rejected");
         assert(host.canUseTool(second,"shell"));
+        if(minimize) {
+          const {windowId}=await tab.send<{windowId:number}>("Browser.getWindowForTarget",{targetId:target.id});
+          const state=async()=> (await tab.send<{bounds:{windowState:string}}>("Browser.getWindowBounds",{windowId})).bounds.windowState;
+          assert.equal(await tab.evalJs("document.visibilityState"),"visible");
+          await tab.send("Browser.setWindowBounds",{windowId,bounds:{windowState:"minimized"}});
+          await tab.waitFor("document.visibilityState==='hidden'");
+          assert.equal(await state(),"minimized");
+          const started=Date.now();
+          await new Promise(resolve=>setTimeout(resolve,18000));
+          assert.equal(await state(),"minimized");
+          assert.equal(await tab.evalJs("document.visibilityState"),"hidden");
+          assert(host.canUseTool(second,"shell"));
+          assert.equal((await fake.stats()).totalPhysicalRequests,count);
+          console.log("PASS minimized app, original lease and unchanged requests",Date.now()-started);
+          await tab.send("Browser.setWindowBounds",{windowId,bounds:{windowState:"normal"}});
+          await tab.waitFor("document.visibilityState==='visible'");
+        }
         await browser.cdp.send("Page.bringToFront");
         await tab.waitFor("document.visibilityState==='hidden'");
         const hiddenAt=Date.now();
