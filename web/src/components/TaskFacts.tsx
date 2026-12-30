@@ -1,10 +1,12 @@
+import {TaskFileChanges,type FileChanges} from "./TaskFileChanges";
+import {useProjectRefresh} from "../client/projects";
 import { useEffect, useState } from "react";
 import { reqJson } from "../client/request";
 import { draftKey,retries } from "../client/tab-drafts";
 import type { ConversationRunSummaryView } from "../client/api";
 
 type Facts = {
-  ok:boolean;runtimeEpoch:string;conversationId:string;admission:string;commandId:string|null;
+  files?:FileChanges;ok:boolean;runtimeEpoch:string;conversationId:string;admission:string;commandId:string|null;
   run:null|{
     id:string;status:string;inputs:number;toolCompletions:number;cost:ConversationRunSummaryView["cost"];
     startedAt:number;endedAt:number|null;missingReceipts:number;missingToolEvents:number;
@@ -32,19 +34,20 @@ export function TaskFacts({principal,epoch,conversation,latest,refresh}:{
   const chatKey=selected && keys.includes(selected) ? selected : keys[0];
   const [open,setOpen]=useState(false);
   const key=JSON.stringify([principal,epoch,conversation,chatKey,version,refresh]);
+  useProjectRefresh(()=>{if (open) setVersion(v=>v+1)},()=>{setState(undefined);setOpen(false)});
   const load=open || !!pending.length;
   useEffect(()=>{
-    if (!load || !chatKey) return;
+    if (!load || !chatKey || document.hidden) return;
     const controller=new AbortController();
     void reqJson<Facts>("/api/conversations/"+encodeURIComponent(conversation)+"/facts",{
       method:"POST",cache:"no-store",signal:AbortSignal.any([controller.signal,AbortSignal.timeout(12000)]),
-      body:JSON.stringify({runtimeEpoch:epoch,chatKey}),
+      body:JSON.stringify({runtimeEpoch:epoch,chatKey,...(open?{files:true}:{})}),
     }).then(({data})=>{
       if (controller.signal.aborted) return;
       setState({key,data:data.ok && data.runtimeEpoch===epoch && data.conversationId===conversation ? data : undefined});
     }).catch(()=>{if(!controller.signal.aborted)setState({key})});
     return ()=>controller.abort();
-  },[key,epoch,conversation,chatKey,load]);
+  },[key,epoch,conversation,chatKey,load,open]);
   if (!chatKey) return null;
   const current=state?.key===key ? state : undefined;
   const run=current?.data?.run;
@@ -58,6 +61,7 @@ export function TaskFacts({principal,epoch,conversation,latest,refresh}:{
       </select>}
       {!current ? "正在核对…" : !current.data ? "暂时无法核对，请检查连接与权限。" : <>
         <div>{admission[current.data.admission] ?? "未查到确切受理记录"} · {current.data.commandId?.slice(-8) ?? "保留原消息，请勿重复提交"}</div>
+        {open && current.data.files && <TaskFileChanges files={current.data.files}/>}
         {run ? <>
           <div>{labels[run.status] ?? "状态待核实"} · 关联 {run.inputs} 次输入 · 工具记录 {run.toolCompletions} 条 · 本机回执 {run.local.length} 条</div>
           <div>{new Date(run.startedAt).toLocaleString()} 开始 · {run.endedAt===null?"尚无结束记录":new Date(run.endedAt).toLocaleString()+" 结束"}</div>

@@ -1,3 +1,4 @@
+import { observeWrites } from "../foreground/task-review.ts";
 import { randomBytes } from "node:crypto";
 import { ordinaryPath } from "../../capabilities/workspace/managed-files.ts";
 import { diagnosticReferences, entryLinks, observeRepair, references, rememberLinks, repairRead, verificationStamp } from "../foreground/verification.ts";
@@ -78,6 +79,7 @@ export function localTools(options:AegisPolicyExtensionOptions,resolve:ResolveAu
         const check = ()=>{ if (!current()) throw Error("local_authority_lost"); };
         check();
         const {pin,root} = access;
+        const review=observeWrites(db,source.record_id,lease.chatKey);
         const record = (sourceType:string,sourceId:string,versionRef:string,contentDigest:string)=>{
           check();
           recordConversationSource(db,{...id,sourceType,sourceId,versionRef,contentDigest,
@@ -135,7 +137,11 @@ export function localTools(options:AegisPolicyExtensionOptions,resolve:ResolveAu
               paths.add(cwd==="." ? entry : cwd+"/"+entry);
             const inspect=planned ? entryLinks(lease.discovery,root,cwd,command,paths) : undefined;
             const modules=planned ? new Set<string>() : undefined;
-            const before=observe() ? await verificationStamp(root,observe,repair,inspect,modules) : undefined;
+            const versions=new Map<string,string>();
+            const before=observe() ? await verificationStamp(root,observe,repair,(file,version)=>{
+              inspect?.(file,version);
+              if (review) versions.set(file,version);
+            },modules) : undefined;
             check();
             if (repair && !before) {
               lease.checkEffects=true;
@@ -145,7 +151,13 @@ export function localTools(options:AegisPolicyExtensionOptions,resolve:ResolveAu
             const receipt = await runCommand(db,{...id,projectId:source.source_id,taskId,callId:api.callId},{
               root,secrets,binding:pin.binding,recheck:repair?.operation,
               checkChanges:async()=>{
-                const changed=!!before && await verificationStamp(root,observe)!==before;
+                const differences:string[]=[];
+                const after=before && await verificationStamp(root,observe,undefined,review ? (file,version)=>{
+                  if (versions.get(file)!==version) differences.push(file);
+                  versions.delete(file);
+                } : undefined);
+                if (review) review.command(root,after ? differences : [],!after || versions.size>0);
+                const changed=!!before && after!==before;
                 if (changed) lease.checkEffects=true;
                 return changed;
               },
@@ -220,8 +232,10 @@ export function localTools(options:AegisPolicyExtensionOptions,resolve:ResolveAu
           }
           let write:ReturnType<typeof localOperation>|undefined;
           let observed:Evidence|undefined;
+          let from="";
           const tool = nativeFiles({root,check,secrets,beforeWrite:(evidence,version)=>{
             check();
+            from=version;
             if (expectedVersion && expectedVersion!==version) throw Error("repair_version_changed");
             write=localOperation(db,
             {...id,projectId:source.source_id,taskId,callId:api.callId},
@@ -239,6 +253,7 @@ export function localTools(options:AegisPolicyExtensionOptions,resolve:ResolveAu
           if ("output" in result && !result.isError) {
             if (write) {
               write.finish(true,"local_file_verified");
+              if (observed?.after) review?.direct(observed.path,{receipt:write.key,from,before:observed.before,to:observed.version,after:observed.after});
               lease.halted=false;
             }
             if (observed) {

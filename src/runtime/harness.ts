@@ -1404,6 +1404,7 @@ export class AegisHostRuntime {
           workspacePolicyEnabled: (() => Boolean(config.workspaceReadRoot || config.vaultWorkspace?.configured() || config.managedWorkspaceImporter)),
           workspaceVaultEnabled: config.vaultWorkspace?.configured,
           resolveSkillLockKey,
+          reviewSecrets:()=>[...config.vault.registeredSecretMarkersForAudit(),...(config.consoleCredentials?.values() ?? [])],
           onRunFinished: (conversationId) => {
             requestGuard.finishContinuation(conversationId);
             void host.#queueConversationIndex(conversationId);

@@ -2,7 +2,7 @@
 
 [任务书](../planning/V5.1-IMPLEMENTATION.md) · [矩阵](../planning/V5.1-ACCEPTANCE.md) · [决策](../adr/0037-v51-evidence.md)
 
-**接续见 [S2.6](#s26)，正在实施 [S2.6](../planning/V5.1-IMPLEMENTATION.md#s2)。** 历史候选见 [candidate03](#candidate03)。下列各批描述当时的提交、授权和实测状态，较早的待测或零费用记录只限原时点。
+**接续见 [S3.1](#s31)，正在实施 [S3.1](../planning/V5.1-IMPLEMENTATION.md#s3)。** 历史候选见 [candidate03](#candidate03)。下列各批描述当时的提交、授权和实测状态，较早的待测或零费用记录只限原时点。
 
 **B00 开始时**　仅本地开发。未接入正式资料，未授权真实模型费用，实际支出 0。没有消费留出题、推送、CI 或发行。本轮证据根为仓库外 `v51-implementation`。每批用 Git 提交、测试时的源码树及构建身份关联，追加记录不覆盖首败。英文 PASS 只适用于表中实际范围。
 
@@ -376,3 +376,13 @@ Windows 同上。S2.6/99e34db/Windows/20261230-*。161234 的 node tests/runtime
 - 161325 同一用例、node tests/governance/desktop-device.ts、node tests/governance/desktop-shortcut.ts、node tests/browser/desktop.ts 均退出 0。连接测试只有一笔。Windows 隔离中文空格路径生成真实 .lnk，核文件目标、参数、工作目录、同名冲突保护。真实浏览器覆盖登记、私有 TLS、重放、过期、注销锁定、浏览器和应用重启换证后重新登录，零账单。
 - 161458 的快捷方式加 --occupied，通过系统启动原链接，端口重占时拒绝，替身未收数据。node tests/runtime/unsent-recovery.ts、根 node node_modules/typescript/bin/tsc --noEmit、npm.cmd --prefix web run build 和重建后的 node tests/browser/desktop.ts 均退出 0。
 - 本机不做整机重启、真实休眠和跨系统用户切换。未证实从桌面双击到完整正向配对、真实最小化和图形 Linux。以上平台缺口保留，未签收 S2。下一项 S3.1。
+
+<a id="s31"></a>
+
+## S3.1 · 任务文件观察与两处审阅
+
+Windows 同上。S3.1/4d210f5/Windows/20261230-*。161949 首次 node evals/v5-m6/host.ts 退出 1，缺任务起止版本。复用原提交、受权来源、真实写后核验及既有命令扫描。只在内存保留有界摘要，最多 16 任务，每次最多 64 文件。缺端、不连续和命令期间变化分别标注。查询不产生写入或新派发。
+
+- 162058 同命令和根 tsc 退出 0。162335 的 npm.cmd --prefix web run build、node evals/v5-m6/host.ts 及加 --browser 均退出 0。聊天与项目近期卡片一致。外部修改再还原原字节仍标版本变化。隐藏原页继续 18073 ms，关页、刷新、失联、冻结和浏览器退出失权分别为 2、136、93、14614、123 ms。
+- 复核发现不完整命令扫描可能留下局部归属，已改成整次成功才纳入，删除或漏扫标不完整。162752 的 node node_modules/typescript/bin/tsc --noEmit 与 node evals/v5-m6/host.ts 退出 0。此调整后尚未重跑浏览器。
+- 尚缺跨重启历史正文、完整净差异和受管另存联合验收。未签收全部 FR。下一项 S3.2。

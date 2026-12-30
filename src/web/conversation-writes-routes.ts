@@ -1,3 +1,4 @@
+import {taskReview} from "../runtime/foreground/task-review.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import { pagePresence } from "../runtime/foreground/lease.ts";
 import { directConsole } from "./local-request.ts";
@@ -115,7 +116,7 @@ export function registerConversationWrites(app: WebApp, services: Pick<RouteServ
     const conversationId=c.req.param("id");
     const {govDb:db,runtimeEpoch}=config.host;
     if (!body || typeof body.chatKey!=="string" || !body.chatKey.trim() ||
-        Object.keys(body).some(key=>!["runtimeEpoch","chatKey"].includes(key))) return c.json({ok:false},400);
+        (body.files!==undefined && body.files!==true) || Object.keys(body).some(key=>!["runtimeEpoch","chatKey","files"].includes(key))) return c.json({ok:false},400);
     if (runtimeEpoch!==body.runtimeEpoch) return c.json({ok:false},403);
     try {
       if (!verifyActiveEpochConversationAccess(conversationId,principalId)) return c.json({ok:false},403);
@@ -124,7 +125,11 @@ export function registerConversationWrites(app: WebApp, services: Pick<RouteServ
       if (!scope) return c.json({ok:false},403);
       const facts=readTaskFacts(db,{principalId,runtimeEpoch,conversationId,scopeId:String(scope.scope_id)},body.chatKey.trim());
       if (!facts) return c.json({ok:false},403);
-      return c.json({ok:true,runtimeEpoch,conversationId,...facts});
+      const files=body.files===true && facts.run && facts.run.inputs===1 && directConsole(config,c.env,c.req.raw) &&
+        principalId===(config.host.config.defaultPrincipalId ?? "owner") ?
+        taskReview(db,{runtimeEpoch,conversationId,principalId,scopeId:String(scope.scope_id)},
+          [...config.host.config.vault.registeredSecretMarkersForAudit(),...(config.host.config.consoleCredentials?.values() ?? [])],body.chatKey.trim()) : undefined;
+      return c.json({ok:true,runtimeEpoch,conversationId,...facts,files});
     } catch { return c.json({ok:false,code:"facts_unavailable"},503); }
   });
 

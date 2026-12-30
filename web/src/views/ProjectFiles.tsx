@@ -1,3 +1,4 @@
+import {RecentTaskFiles} from "../components/TaskFileChanges";
 import { useEffect, useRef, useState } from "react";
 import { FileReview } from "../components/FileReview";
 import { LocalReview } from "../components/LocalReview";
@@ -108,6 +109,7 @@ export function ProjectFiles({directory,identity,disabled,refresh,reference}:{
         <p>普通项目文件读写与披露{directory.files ? "已授权" : "未授权或不可用"}。账户委托{directory.delegateUntil ? (directory.remember?"凭证有效至 ":"只供下一次接纳，消费或重启即不可复用，凭证最迟到 ")+new Date(directory.delegateUntil).toLocaleString() : "已失效"}。
           命令诊断{directory.results && directory.resultUntil ? "限本次选择的任务范围，凭证最迟到 "+new Date(directory.resultUntil).toLocaleString() : "未授权或已失效"}。
           {directory.active ? "当前任务可访问项目文件" : "当前没有可用的前台文件访问"}。</p>
+        {directory.canReview && <RecentTaskFiles identity={identity} key={JSON.stringify(identity)}/>}
         {directory.files && <p>直接描述目标和限制。Agent 会自行查找验证入口。若发现部分写入或无法确认效果，请先核对相关文件和操作回执。</p>}
         {directory.review && <div role="alert" className="rounded border p-2">
           <p>待核实 · <OperationLabel row={directory.review}/> · {directory.review.operation} · {new Date(directory.review.at).toLocaleString()} · {commandStatus[directory.review.status]}

@@ -163,6 +163,37 @@ try {
       {cwd:root,encoding:"utf8",env:{}});
     assert.deepEqual(JSON.parse(values),[0,99,99,100]);
     assert.equal(readFileSync(join(root,"sum.cjs"),"utf8"),"module.exports = n => n >= 100 ? n - 1 : n;");
+    const originalKey=String(db.prepare("SELECT chat_key FROM chat_commands WHERE conversation_id=? AND status='ADMITTED'").get(conversationId)?.chat_key);
+    const facts=()=>post("conversations/"+conversationId+"/facts",{runtimeEpoch,chatKey:originalKey,files:true});
+    const summary=(await facts()).files;
+    const change=summary?.rows.find((r:{path:string})=>r.path==="sum.cjs");
+    assert(change?.start && change.end && change.start!==change.end && change.end===change.current);
+    assert.deepEqual(change.segments,[{from:change.start,to:change.end,count:1}]);
+    assert.equal(change.changedSince,false);
+    assert.deepEqual((await facts()).files,summary);
+    if (!browser) {
+      const original=readFileSync(join(root,"sum.cjs"));
+      writeFileSync(join(root,"sum.cjs"),"// external");
+      const changed=(await facts()).files.rows.find((r:{path:string})=>r.path==="sum.cjs");
+      assert(changed.changedSince && changed.end===change.end && changed.current!==change.end);
+      writeFileSync(join(root,"sum.cjs"),original);
+      const restored=(await facts()).files.rows.find((r:{path:string})=>r.path==="sum.cjs");
+      assert(restored.changedSince && restored.current===change.end);
+    }
+    if (browser) {
+      const page=browser.cdp;
+      const {clickConsole}=await import("../../tests/support/browser-evidence.ts");
+      await clickConsole(page,"[data-task-facts] summary");
+      await page.waitFor("document.querySelector('[data-task-facts] [data-task-files]')?.innerText.includes('sum.cjs')");
+      const text=await page.evalJs("document.querySelector('[data-task-facts] [data-task-files]').textContent");
+      await clickConsole(page,"[data-task-facts] summary");
+      await clickConsole(page,"[data-chat-project] summary");
+      await page.evalJs("document.querySelector('[data-recent-task]').open=true");
+      await page.waitFor("document.querySelector('[data-recent-task] [data-task-files]')?.textContent.includes('sum.cjs')");
+      assert.equal(await page.evalJs("document.querySelector('[data-recent-task] [data-task-files]').textContent"),text);
+      await clickConsole(page,"[data-chat-project] summary");
+    }
+    console.log("PASS task baseline, verified edit, end, current and read-only refresh");
     await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey:"other",content:"again"},409);
     if (browser) {
       const {clickConsole} = await import("../../tests/support/browser-evidence.ts");

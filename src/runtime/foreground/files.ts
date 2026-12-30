@@ -101,7 +101,7 @@ export function fileVersion(stat:BigIntStats) {
 }
 
 // The caller grants ordinary project text only. No image, URL, alternate stream or guessed spelling.
-function inspect(root:string, name:string, create:boolean) {
+export function inspect(root:string, name:string, create:boolean) {
   requireExact(realpathSync.native(root)===root && ordinaryPath(sourceIdentifiers(name)) &&
     !/\.(?:sqlite\d*|db|wal|pem|pfx|key|keystore|exe|dll|jar|zip|png|gif|jpe?g|pdf|bin)(?:-wal|-shm)?$/i.test(name));
   let path = root;

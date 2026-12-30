@@ -1,3 +1,4 @@
+import {taskReview} from "./foreground/task-review.ts";
 import { rootBusy } from "./extensions/local-tools.ts";
 import { selectChoice } from "../governance/continuity.ts";
 import { pendingReview, acknowledgeLocal, latestLocalCommand } from "../governance/local-operation.ts";
@@ -54,6 +55,11 @@ export function directoryConsole(host:AegisHostRuntime,store:ReturnType<typeof c
     const pin = directoryPin(source);
     const canReview=direct && auth.principalId===(config.defaultPrincipalId ?? "owner") && pin.linkId===linkId &&
       !!pin.read && !workspacePaused(db,auth) && scopeAllows(db,auth.scopeId,pin.local?"read":"managed_read");
+    if (request?.mode==="directoryTask") {
+      if (!canReview || !pin.local || Object.keys(request).length!==3) return denied();
+      return {files:taskReview(db,auth,[...config.vault.registeredSecretMarkersForAudit(),...consoleSecrets,
+        ...(config.consoleCredentials?.values() ?? [])])};
+    }
     if (request?.mode==="directoryPictures" || request?.mode==="directoryGit") {
       if (!canReview || Object.keys(request).some(k=>!["projectId","revision","mode","selected"].includes(k))) return denied();
       const access=()=>managedAccess(db,auth,undefined,config.now?.() ?? Date.now());
