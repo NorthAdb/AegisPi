@@ -8,6 +8,7 @@ import {readdirSync} from "node:fs";
 import {createHash} from "node:crypto";
 import {explicitGitReview,localReview} from "../../src/capabilities/workspace/local-review.ts";
 
+const supported=process.platform==="linux" || process.platform==="win32";
 const root=realpathSync.native(mkdtempSync(resolve("aegis-scale-")));
 const git=(...args:string[])=>execFileSync("git",["-c","core.autocrlf=false","-c","user.name=Fixture",
   "-c","user.email=fixture@example.invalid",...args],{cwd:root,windowsHide:true,timeout:180000,
@@ -62,7 +63,7 @@ try {
       }
       assert.deepEqual(probe.stats(),stats);
       assert.deepEqual(detail.detail,{originals:"content 0",staged:"staged",working:"working"});
-      if(process.platform==="linux") {
+      if(supported) {
         const selected={path,version:result.items[0]!.version};
         const measured=await packedReview();
         assert.deepEqual(measured,result);
@@ -101,10 +102,11 @@ try {
       }
     }
     // A malformed repo config must never reach the system Git process.
-    if(process.platform==="linux") {
+    if(supported) {
       put(".git/config","[core]\n\tfsmonitor = false\n\thooksPath = ../outside\n[include]\n\tpath = ../outside\n[diff]\n\texternal = false\n");
       const beforeTrace=snapshot();
-      observePacks(root);
+      if(process.platform==="linux" || process.env["GITHUB_ACTIONS"]==="true") observePacks(root);
+      else console.log("NOT_RUN independent ETW observation outside hosted CI");
       assert.deepEqual(snapshot(),beforeTrace);
     }
     put(".git/config","[broken fixture");
@@ -117,7 +119,7 @@ try {
       writeFileSync(entry,"fixture",{flag:"wx"});
       try {
         assert.throws(()=>probe.read(root,()=>true),/object layout/);
-        if(process.platform==="linux") await assert.rejects(packedReview(),/unsupported_git_pack/);
+        if(supported) await assert.rejects(packedReview(),/unsupported_git_pack/);
       }
       finally {unlinkSync(entry)}
     }
@@ -128,7 +130,7 @@ try {
     finally {unlinkSync(link)}
     assert.deepEqual(probe.stats(),before);
     console.log("PASS isolated config, rejected external stores and partial clone before launch");
-    if(process.platform==="linux") {
+    if(supported) {
       // A small compressed object must still satisfy the decoded object limit.
       put(".git/config","[core]\n\trepositoryformatversion = 0\n");
       put("large.txt","a".repeat(262145));

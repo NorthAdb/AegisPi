@@ -1,5 +1,6 @@
-import {spawn} from "node:child_process";
-import {lstatSync,mkdirSync,mkdtempSync,opendirSync,realpathSync,rmSync,statfsSync,writeFileSync} from "node:fs";
+import {userInfo} from "node:os";
+import {execFile,spawn} from "node:child_process";
+import {readFileSync,lstatSync,mkdirSync,mkdtempSync,opendirSync,realpathSync,rmSync,statfsSync,writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {readReviewBytes,validateWorkspaceReadRoot} from "./reader.ts";
 
@@ -36,11 +37,46 @@ function copyPacks(root:string,target:string) {
   check(files.size);
 }
 
+const windows=process.platform==="win32";
+function temporaryRoot(root:string) {
+  if (windows) {
+    check(process.arch==="x64");
+    const base=join(userInfo().homedir,"AppData","Local");
+    check(/^C:\\Users\\[^\\]+\\AppData\\Local$/i.test(base) &&
+      !(base+"\\").toLowerCase().startsWith((root.endsWith("\\")?root:root+"\\").toLowerCase()));
+    validateWorkspaceReadRoot(base);
+    for(const exe of ["C:\\Program Files\\Git\\mingw64\\bin\\git.exe",compiler]) {
+      check(realpathSync.native(exe).toLowerCase()===exe.toLowerCase() && lstatSync(exe).isFile());
+    }
+    return base;
+  }
+  check(process.platform==="linux" && process.getuid!()>0 && process.geteuid!()>0);
+  for (const path of ["/usr","/usr/bin","/usr/bin/git","/usr/bin/prlimit"]) {
+    const stat=lstatSync(path);
+    check(stat.uid===0 && !(stat.mode & 0o022) && realpathSync.native(path)===path);
+  }
+  const base=lstatSync("/dev/shm");
+  check(base.uid===0 && (base.mode & 0o1000) && statfsSync("/dev/shm").type===0x01021994 &&
+    realpathSync.native("/dev/shm")==="/dev/shm" && !"/dev/shm/".startsWith(root+"/") && root!=="/");
+  return "/dev/shm";
+}
+
+const compiler="C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe";
+const system={SystemRoot:"C:\\Windows",PATH:"C:\\Windows\\System32"};
+async function prepareWindows(dir:string) {
+  // Compile only the installed supervisor, before copying any repository bytes.
+  const source=readFileSync(new URL("./GitReader.cs",import.meta.url));
+  writeFileSync(join(dir,"reader.cs"),source,{flag:"wx"});
+  await new Promise<void>((resolve,reject)=>execFile(compiler,["/noconfig","/nologo","/platform:x64",
+    "/r:System.dll","/out:reader.exe","reader.cs"],{cwd:dir,windowsHide:true,timeout:6000,maxBuffer:8192,
+      env:{...system,TEMP:dir,TMP:dir}},error=>error?reject(Error("unsupported_git_pack")):resolve()));
+}
+
 function launch(dir:string) {
-  const child=spawn("/usr/bin/prlimit",["--as=134217728","--cpu=2","--nproc=0","--fsize=0","--core=0","--",
+  const child=spawn(windows?join(dir,"reader.exe"):"/usr/bin/prlimit",windows?[]:["--as=134217728","--cpu=2","--nproc=0","--fsize=0","--core=0","--",
     "/usr/bin/git","--no-pager","--no-replace-objects","cat-file","--batch-command"],{
-    cwd:dir,timeout:4000,killSignal:"SIGKILL",shell:false,
-    env:{HOME:dir,XDG_CONFIG_HOME:dir,LC_ALL:"C",GIT_DIR:".",GIT_CONFIG_GLOBAL:"/dev/null",
+    cwd:dir,windowsHide:true,timeout:windows?12000:4000,killSignal:"SIGKILL",shell:false,
+    env:{...windows?system:{},HOME:dir,XDG_CONFIG_HOME:dir,LC_ALL:"C",GIT_DIR:".",GIT_CONFIG_GLOBAL:windows?"NUL":"/dev/null",
       GIT_CONFIG_NOSYSTEM:"1",GIT_ATTR_NOSYSTEM:"1",GIT_EXEC_PATH:dir,GIT_NO_LAZY_FETCH:"1",
       GIT_TERMINAL_PROMPT:"0",GIT_OPTIONAL_LOCKS:"0",GIT_ALLOW_PROTOCOL:""}
   });
@@ -92,17 +128,13 @@ export async function withPackReader<T>(root:string,valid:()=>boolean,run:(read:
   let dir:string|undefined,reader:ReturnType<typeof launch>|undefined,success=false;
   try {
     const result=await run(async(id,type,limit)=>{
-      check(valid() && process.platform==="linux" && process.getuid!()>0 && process.geteuid!()>0);
+      check(valid());
       if (!reader) {
-        for (const path of ["/usr","/usr/bin","/usr/bin/git","/usr/bin/prlimit"]) {
-          const stat=lstatSync(path);
-          check(stat.uid===0 && !(stat.mode & 0o022) && realpathSync.native(path)===path);
-        }
-        const base=lstatSync("/dev/shm");
-        check(base.uid===0 && (base.mode & 0o1000) && statfsSync("/dev/shm").type===0x01021994 &&
-          realpathSync.native("/dev/shm")==="/dev/shm" && !"/dev/shm/".startsWith(root+"/") && root!=="/");
-        dir=mkdtempSync("/dev/shm/aegis-review-");
-        check(!(lstatSync(dir).mode & 0o077));
+        dir=mkdtempSync(join(temporaryRoot(root),"aegis-review-"));
+        if (windows) {
+          await prepareWindows(dir);
+          check(valid());
+        } else check(!(lstatSync(dir).mode & 0o077));
         mkdirSync(join(dir,"refs"));
         const packs=join(dir,"objects/pack");
         mkdirSync(packs,{recursive:true});
@@ -119,7 +151,7 @@ export async function withPackReader<T>(root:string,valid:()=>boolean,run:(read:
     return result;
   } finally {
     try {await reader?.close(success)}
-    finally {if (dir) rmSync(dir,{recursive:true,force:true})}
+    finally {if (dir) rmSync(dir,{recursive:true,force:true,maxRetries:3})}
   }
 }
 
