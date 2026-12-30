@@ -12,7 +12,7 @@ export function OperationLabel({row}:{row:Operation}) {
     {row.changes && " · 项目有变动或检查不完整"}
     {row.recheckOf && " · 复验 "+row.recheckOf}</>;
 }
-export type Directory = {bound:true;canReview?:boolean;local?:boolean;files?:boolean;remember?:boolean;results?:boolean;delegateUntil?:number;resultUntil?:number;review?:Operation & {operation:string;confirmation:string;status:string;code?:number;at:number};active:boolean;write:boolean;future:boolean} |
+export type Directory = {bound:true;canReview?:boolean;local?:boolean;details?:{root:string;user:string;machine:string;provider:string;modelId:string};files?:boolean;remember?:boolean;results?:boolean;delegateUntil?:number;resultUntil?:number;review?:Operation & {operation:string;confirmation:string;status:string;code?:number;at:number};active:boolean;write:boolean;future:boolean} |
   {bound:false;localAvailable?:boolean;target:{provider:string;modelId:string;baseUrl:string}};
 type Page = {hits:(FileRef & {artifact:boolean})[];nextOffset:number|null;skipped:number};
 type Preview = {machine?:string;user?:string;interpreter?:string;root:string;fingerprint:string;target:{provider:string;modelId:string;baseUrl:string}};
@@ -44,9 +44,9 @@ export function ProjectFiles({directory,identity,disabled,refresh,reference}:{
     if (!local) return;
     let stopped = false;
     let sent = 0, applied = 0;
-    async function heartbeat() {
+    async function readReceipt() {
       if (document.visibilityState!=="visible") return;
-      // Renewal must not wait behind a slow receipt. Ignore out-of-order replies.
+      // Ignore out-of-order replies.
       const index = ++sent;
       let next: typeof receipt;
       try {
@@ -59,13 +59,13 @@ export function ProjectFiles({directory,identity,disabled,refresh,reference}:{
         setReceipt(next);
       }
     }
-    void heartbeat();
-    const timer = window.setInterval(heartbeat,4000);
-    document.addEventListener("visibilitychange",heartbeat);
+    void readReceipt();
+    const timer = window.setInterval(readReceipt,4000);
+    document.addEventListener("visibilitychange",readReceipt);
     return ()=>{
       stopped=true;
       window.clearInterval(timer);
-      document.removeEventListener("visibilitychange",heartbeat);
+      document.removeEventListener("visibilitychange",readReceipt);
     };
   },[conversationId,runtimeEpoch,revision,projectId,local]);
   const [root,setRoot] = useState("");
@@ -102,7 +102,10 @@ export function ProjectFiles({directory,identity,disabled,refresh,reference}:{
       }}>撤销本次目录的全部许可</button>}
       {directory.bound && directory.local ? <>
         <p>{directory.remember?"记住本项目，最多 7 天":"仅一次任务"}。可以切窗，保留发起页并保持连接。刷新、关闭或失联会停止任务，无法证明存活时最迟 15 秒失去前台许可。已发生的修改无法追回。仅分析请另开受管对话。</p>
-        <p>账户委托{directory.delegateUntil ? (directory.remember?"凭证有效至 ":"只供下一次接纳，消费或重启即不可复用，凭证最迟到 ")+new Date(directory.delegateUntil).toLocaleString() : "已失效"}。
+        {directory.details ? <p data-local-binding className="break-all">
+          {directory.details.machine} / {directory.details.user} · {directory.details.root} · 接收方 {directory.details.provider} / {directory.details.modelId}
+        </p> : <p>当前无法核实本机账户、目录或接收方，请检查授权。</p>}
+        <p>普通项目文件读写与披露{directory.files ? "已授权" : "未授权或不可用"}。账户委托{directory.delegateUntil ? (directory.remember?"凭证有效至 ":"只供下一次接纳，消费或重启即不可复用，凭证最迟到 ")+new Date(directory.delegateUntil).toLocaleString() : "已失效"}。
           命令诊断{directory.results && directory.resultUntil ? "限本次选择的任务范围，凭证最迟到 "+new Date(directory.resultUntil).toLocaleString() : "未授权或已失效"}。
           {directory.active ? "当前任务可访问项目文件" : "当前没有可用的前台文件访问"}。</p>
         {directory.files && <p>直接描述目标和限制。Agent 会自行查找验证入口。若发现部分写入或无法确认效果，请先核对相关文件和操作回执。</p>}

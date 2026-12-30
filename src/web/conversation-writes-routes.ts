@@ -322,8 +322,10 @@ export function registerConversationWrites(app: WebApp, services: Pick<RouteServ
       if (typeof body.paused !== "boolean") return c.json({ ok: false }, 400);
       setWorkspacePaused(host.govDb, owner, body.paused);
     }
-    return c.json({ ok: true, paused: workspacePaused(host.govDb, owner), analysis:analysisOnly(host.govDb,owner),
-      canRead:host.canUseTool(owner.conversationId,"managed_read") || host.canUseTool(owner.conversationId,"workspace_read_file") });
+    const source=managedRecord(host.govDb,owner.runtimeEpoch,owner.conversationId);
+    const trusted=!!source && !!directoryPin(source).local;
+    return c.json({ ok: true, trusted, paused: workspacePaused(host.govDb, owner), analysis:analysisOnly(host.govDb,owner),
+      canRead:trusted ? host.canUseTool(owner.conversationId,"read") : host.canUseTool(owner.conversationId,"managed_read") || host.canUseTool(owner.conversationId,"workspace_read_file") });
   });
 
   app.patch("/api/conversations/:id/thinking-level", bodyLimit({ maxSize: 1024 }), async (c) => {

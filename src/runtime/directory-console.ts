@@ -1,7 +1,7 @@
 import { rootBusy } from "./extensions/local-tools.ts";
 import { selectChoice } from "../governance/continuity.ts";
 import { pendingReview, acknowledgeLocal, latestLocalCommand } from "../governance/local-operation.ts";
-import { localGrant, authorizeOnce, localScope, pulse, observeLocalCommand } from "./foreground/lease.ts";
+import { localGrant, authorizeOnce, localScope, observeLocalCommand } from "./foreground/lease.ts";
 import { localAccount } from "./foreground/shell.ts";
 import { interpreter } from "./foreground/environment.ts";
 import { userInfo } from "node:os";
@@ -76,9 +76,8 @@ export function directoryConsole(host:AegisHostRuntime,store:ReturnType<typeof c
     }
     if (pin.local && request?.mode==="directoryPulse") {
       if (!localAvailable) return denied();
-      const active = pulse(db,auth,session);
       const latest = latestLocalCommand(db,auth,projectId);
-      return {active,lastCommand:observeLocalCommand(db,auth,session) ?? latest};
+      return {lastCommand:observeLocalCommand(db,auth,session) ?? latest};
     }
     if (request?.mode==="directoryInspect") {
       const {selected}=request;
@@ -123,7 +122,12 @@ export function directoryConsole(host:AegisHostRuntime,store:ReturnType<typeof c
       const delegate=selectChoice(db,{...use,operation:"delegate",account:localAccount()},{grantId:local.delegate,version});
       const result=local.result && slot?.outboundAuthorized ? selectChoice(db,{...use,operation:"result",target:slot},
         {grantId:local.result,version}) : undefined;
-      return {bound:true,canReview,local:true,files:!!pin.read,remember:local.remember,results:!!result?.disclosureId,
+      const current=localAvailable && auth.principalId===(config.defaultPrincipalId ?? "owner") &&
+        pin.linkId===linkId && delegate && slot?.outboundAuthorized && managedAccess(db,auth,slot,now,false,true);
+      const details=current && slot ? {root:current.root,user:userInfo().username,
+        machine:localAccount().machine,provider:slot.provider,modelId:slot.modelId} : undefined;
+      return {bound:true,canReview,local:true,details,files:!!(current && managedAccess(db,auth,slot,now)),
+        remember:local.remember,results:!!current && !!result?.disclosureId,
         delegateUntil:delegate?.expiresAt,resultUntil:result?.expiresAt,
         review:localAvailable ? pendingReview(db,auth,projectId) : undefined,
         active:localAvailable && host.canUseTool(conversationId,"read"),future:true,write:false};

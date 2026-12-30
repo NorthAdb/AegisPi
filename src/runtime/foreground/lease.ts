@@ -9,7 +9,7 @@ import { localAccount } from "./shell.ts";
 
 type Lease = Identity & {
   session:string; chatKey:string; submissionId?:number; parent:string; until:number;
-  owner?:{proof:string;answer?:string;waiting:boolean;completed?:boolean};
+  deadline:number; owner:{proof:string;answer?:string;waiting:boolean;completed?:boolean};
   round?:{request:string;success:string[]}; halted?:boolean;
   lastCommand?:{status:string;cleanup?:string;code?:number;passed?:number;failed?:number;elapsedMs?:number;projection?:string;operation?:string};
   repairs:Map<string,Repair & {ref:string;input:CommandInput}>;
@@ -42,13 +42,6 @@ export function authorizeOnce(db:DatabaseSync,id:Identity,session:string) {
   pending.set(db,sessions);
 }
 
-export function pulse(db:DatabaseSync,id:Identity,session:string) {
-  const lease = currentLocalSubmission(db,id);
-  if (!lease || lease.session!==session || lease.owner) return false;
-  lease.until = Date.now()+15000;
-  return true;
-}
-
 // One document and one submission own a live lease. The proof and the rolling
 // challenge never enter durable state, command payloads or URLs.
 export function pagePresence(db:DatabaseSync,id:Identity,session:string,chatKey:string,proof:string,
@@ -68,6 +61,7 @@ export function pagePresence(db:DatabaseSync,id:Identity,session:string,chatKey:
   if (ended()) {owner.completed=true;return}
   owner.waiting=true;
   lease.until=Date.now()+15000;
+  lease.deadline=performance.now()+15000;
   return {
     stop,
     next(){
@@ -94,11 +88,8 @@ export function localDirectory(db:DatabaseSync, epoch:string, conversation:strin
 
 // Preparation must not grant tools, replace an active lease, or consume one-shot approval.
 export function prepareLocalSubmission(db:DatabaseSync,id:Identity,session:string,chatKey:string,parent:string,pageProof?:string) {
-  const lease:Lease = {...id,repairs:new Map(),reads:{files:new Map(),sequence:0},discovery:new Map(),observedFailures:new Set(),session,chatKey,parent,until:Date.now()+15000,created:new Map(),pages:new Map(),installed:new Map()};
-  if (pageProof) {
-    if (!/^[0-9a-f]{64}$/.test(pageProof)) return;
-    lease.owner={proof:pageProof,waiting:false};
-  }
+  if (!pageProof || !/^[0-9a-f]{64}$/.test(pageProof)) return;
+  const lease:Lease = {...id,repairs:new Map(),reads:{files:new Map(),sequence:0},discovery:new Map(),observedFailures:new Set(),session,chatKey,parent,owner:{proof:pageProof,waiting:false},deadline:performance.now()+15000,until:Date.now()+15000,created:new Map(),pages:new Map(),installed:new Map()};
   const valid = () => {
     const choice = validChoice(db,id,lease);
     return choice && (choice.remember || pending.get(db)?.get(parent)===session);
@@ -143,8 +134,12 @@ export function observeLocalCommand(db:DatabaseSync,id:Identity,session:string) 
 
 function validChoice(db:DatabaseSync,id:Identity,lease:Lease) {
   const now = Date.now();
+  if (lease.until<=now || lease.deadline<=performance.now()) {
+    if (active.get(db)?.get(id.conversationId)===lease) active.get(db)?.delete(id.conversationId);
+    return;
+  }
   if (!localScope(db,id.scopeId) || lease.runtimeEpoch!==id.runtimeEpoch || lease.scopeId!==id.scopeId ||
-      lease.principalId!==id.principalId || lease.until<=now ||
+      lease.principalId!==id.principalId ||
       !db.prepare("SELECT 1 FROM sessions WHERE token_digest=? AND principal_id=? AND revoked_at IS NULL AND expires_at>?")
         .get(lease.session,id.principalId,now)) return;
   const source = managedRecord(db,id.runtimeEpoch,id.conversationId);

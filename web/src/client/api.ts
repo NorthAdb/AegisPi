@@ -1043,7 +1043,7 @@ export const api = {
     ),
   getConnectorsStatus: () => reqJson<{ ok: boolean; status: ConnectorsStatus }>("/api/connectors/status"),
   workspaceAccess: (id: string, runtimeEpoch: string, paused?: boolean, analysis?: true) =>
-    reqJson<{ ok: boolean; paused: boolean; analysis:boolean; canRead:boolean }>("/api/conversations/" + encodeURIComponent(id) + "/workspace-access",
+    reqJson<{ ok: boolean; paused: boolean; analysis:boolean; trusted:boolean; canRead:boolean }>("/api/conversations/" + encodeURIComponent(id) + "/workspace-access",
       { method: "POST", body: JSON.stringify({ runtimeEpoch, paused, analysis }) }),
   getWorkspaceDisclosure: (slotName: DisclosureSlot = "router", purpose: DisclosurePurpose = "conversation") =>
     reqJson<WorkspaceDisclosure>("/api/operator-settings/workspace-disclosure?" + new URLSearchParams({ slotName, purpose })),

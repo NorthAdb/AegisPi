@@ -1,3 +1,4 @@
+import { useProjectRefresh } from "../client/projects";
 import { StudyNote,type StudyChoices,type StudyIntent } from "../components/StudyNote";
 import { keepForeground } from "../client/foreground";
 import { TaskFacts } from "../components/TaskFacts";
@@ -134,17 +135,19 @@ export const ChatView: React.FC<ChatViewProps> = ({
   );
   const studyChoices:StudyChoices=useRef(null);
   const [studyIntent,setStudyIntent]=useState<StudyIntent>();
-  const [workspaceAccess, setWorkspaceAccess] = useState<{ id: string; paused: boolean; analysis:boolean; canRead:boolean }>();
+  const [workspaceAccess, setWorkspaceAccess] = useState<{ id: string; paused: boolean; analysis:boolean; trusted:boolean; canRead:boolean }>();
+  const [accessRevision,refreshAccess]=React.useReducer(n=>n+1,0);
+  useProjectRefresh(refreshAccess,()=>setWorkspaceAccess(undefined));
   const [switchingAccess, setSwitchingAccess] = useState(false);
   useEffect(() => {
     let active = true;
-    if (!selectedConversationId || !onOpenWorkspaceSettings || settingsOpen) return;
+    if (!selectedConversationId || !onOpenWorkspaceSettings || settingsOpen || switchingAccess || document.hidden || !navigator.onLine) return;
     void api.workspaceAccess(selectedConversationId, activeRuntimeEpoch)
       .then(access => {
         if (active && access.data.ok) setWorkspaceAccess({ id: selectedConversationId, ...access.data });
       }).catch(() => {});
     return () => { active = false; };
-  }, [selectedConversationId, activeRuntimeEpoch, settingsOpen]);
+  }, [selectedConversationId, activeRuntimeEpoch, settingsOpen, accessRevision, switchingAccess]);
   const [memoryContext, setMemoryContext] = useState<MemoryModelContext | null>(null);
   const [sending, setSending] = useState(false);
   const [steer, setSteer] = useState(false);
@@ -1096,17 +1099,18 @@ export const ChatView: React.FC<ChatViewProps> = ({
             )}
             {workspaceAccess && workspaceAccess.id === selectedConversationId && !modelTest &&
               <div className="flex flex-wrap items-center gap-2 text-xs text-muted" title="关闭后本会话不能调用任何工具，包括读取文件和网页。已有对话内容保留。">
-                {workspaceAccess.paused ? "本会话已暂停所有工具" : workspaceAccess.analysis ? "仅分析 · 限已授权读取" : "工具按授权使用"}
-                {!workspaceAccess.paused && !workspaceAccess.canRead && <span> · 工作区未配置或缺少读权</span>}
-                {!workspaceAccess.analysis && !workspaceAccess.paused && !snapshot?.messages.length &&
+                {workspaceAccess.paused ? "本会话已暂停所有工具" : workspaceAccess.analysis ? "仅分析 · 限已授权读取" : workspaceAccess.trusted ? "可信本机 · 仅原页任务" : "受管 · 工具按授权使用"}
+                {!workspaceAccess.paused && !workspaceAccess.trusted && !workspaceAccess.canRead && <span> · 工作区未配置或缺少读权</span>}
+                {!workspaceAccess.trusted && !workspaceAccess.analysis && !workspaceAccess.paused && !snapshot?.messages.length &&
                   <button type="button" className="text-accent" disabled={sending || switchingAccess}
                     title="本对话只保留授权读取，恢复写入需新开对话"
                     onClick={async () => {
                       setSwitchingAccess(true);
                       try {
                         const {data} = await api.workspaceAccess(workspaceAccess.id,activeRuntimeEpoch,undefined,true);
-                        if (data.ok) setWorkspaceAccess(old => old?.id === workspaceAccess.id ? {...old,...data} : old);
-                      } finally { setSwitchingAccess(false); }
+                        if (!data.ok) throw Error();
+                        setWorkspaceAccess(old => old?.id === workspaceAccess.id ? {...old,...data} : old);
+                      } catch { setChatError('未能切换到仅分析，请核对授权或新开对话。'); } finally { setSwitchingAccess(false); }
                     }}>仅分析</button>}
                 {onOpenWorkspaceSettings && <button type="button" className="text-accent" onClick={() => onOpenWorkspaceSettings()}>查看授权</button>}
                 <button type="button" className="text-accent" data-action="toggle-workspace" disabled={switchingAccess || sending}

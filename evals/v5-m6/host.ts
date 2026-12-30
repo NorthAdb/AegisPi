@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { prepareProject, withPulses } from "./prepare.ts";
+import { prepareProject, withPresence, pageHeaders } from "./prepare.ts";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -55,6 +55,10 @@ try {
     try {
     if (!browser) await post("projects/context",{conversationId,runtimeEpoch,selection:{...allow,acceptAccountRisk:true}});
     if (!browser) {
+      const count=(await fake.stats()).totalPhysicalRequests;
+      await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey:"without-proof",content:"test"},409);
+      assert.equal(db.prepare("SELECT count(*) n FROM chat_commands WHERE chat_key='without-proof'").get()?.n,0);
+      assert.equal((await fake.stats()).totalPhysicalRequests,count);
       await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey:"invalid",content:"test",attachmentIds:[]},400);
       assert.equal(db.prepare("SELECT count(*) n FROM chat_commands WHERE chat_key='invalid'").get()?.n,0);
     }
@@ -110,13 +114,15 @@ try {
       console.log("before send",await page.evalJs("JSON.stringify([document.querySelector('[data-chat-input]')?.value,document.querySelector('[data-action=send-chat]')?.disabled, document.querySelector('[data-chat-project]')?.open])"));
       if (await page.evalJs("document.querySelector('[data-chat-project]')?.open")) await clickConsole(page,"[data-chat-project] summary");
       assert.equal(await page.evalJs("document.querySelector('[data-chat-input]')?.value"),task);
+      await page.waitFor("!!document.querySelector('[data-local-binding]') && document.body.innerText.includes('可信本机 · 仅原页任务')");
       await clickConsole(page,"[data-action=send-chat]");
       await eventually(async()=>names.every(can),15000);
       await page.waitFor("document.querySelector('[data-managed-files]')?.textContent.includes('测试报告通过 1')",60000);
-    } else await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey,content:task});
-    if (browser) await conv.waitForIdle(ctx);
-    else await withPulses(() => post("projects/context",{runtimeEpoch,conversationId,
-      selection:{mode:"directoryPulse",projectId,revision:3}}), () => conv.waitForIdle(ctx));
+      await conv.waitForIdle(ctx);
+    } else await withPresence(post,conversationId,runtimeEpoch,chatKey,task,async()=>{
+      assert(names.every(can));
+      await conv.waitForIdle(ctx);
+    });
     } finally { await reader.cancel(); await collect; }
     const events = Buffer.concat(frames);
     assert(events.includes("data:"));
@@ -134,8 +140,7 @@ try {
       for (const file of files) assert(!readFileSync(join(data,file)).includes(marker),file);
     }
     console.log("checked",events.length,records.length,files);
-    if (browser) await eventually(async()=>names.every(n=>!can(n)),15000);
-    else assert(names.every(can));
+    await eventually(async()=>names.every(n=>!can(n)),15000);
     for (const other of ["workspace_read_file","workspace_write_managed","managed_read","codemode","run_worker","bash"])
       assert(!can(other),other);
     const results = (await conv.context(ctx)).messages.filter(m=>m.role==="toolResult");
@@ -237,7 +242,7 @@ try {
         const count = (await fake.stats()).totalPhysicalRequests;
         const otherTab = await browser.cdp.evalJs(`(async()=>{
           const submit=async fields=>{
-            const r=await fetch("/api/conversations/${second}/chat",{method:"POST",headers:{"content-type":"application/json"},
+            const r=await fetch("/api/conversations/${second}/chat",{method:"POST",headers:{"content-type":"application/json","x-aegis-page":"b".repeat(64)},
               body:JSON.stringify({runtimeEpoch:${JSON.stringify(runtimeEpoch)},content:"check after close",...fields})});
             const result=await r.json();
             return [r.status,result.code,result.submissionId??null];
@@ -450,7 +455,7 @@ try {
       const history = (await previous!.context(ctx)).messages.filter(m=>m.role==="toolResult");
       assert.deepEqual(history.map(m=>[m.toolName,m.toolCallId]),results.map(m=>[m.toolName,m.toolCallId]));
       await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey:"reopened",content:"retry"},409);
-      const nextChat = (chatKey:string)=>post("conversations/"+second+"/chat",{runtimeEpoch,chatKey,content:"read source"});
+      const nextChat = (chatKey:string)=>post("conversations/"+second+"/chat",{runtimeEpoch,chatKey,content:"read source"},200,pageHeaders());
       const reopened = await app.host.harness.conversation(next.id,ctx);
       for (const key of ["remember-a","remember-b"]) {
         await fake.queue({scripts:[{kind:"tool_call",modelId:router,
@@ -464,7 +469,7 @@ try {
             const retry = await nextChat(key);
             assert(retry.idempotentReplay && retry.submissionId===original.submissionId);
             const endpoint = "conversations/"+second+"/chat";
-            const busy = await post(endpoint,{runtimeEpoch,chatKey:"busy",content:"other"},409);
+            const busy = await post(endpoint,{runtimeEpoch,chatKey:"busy",content:"other"},409,pageHeaders());
             assert.equal(busy.code,"conversation_busy");
             await post(endpoint,{runtimeEpoch,chatKey:"bad",content:"other",attachmentIds:[]},400);
             assert(app.host.canUseTool(second,"read"));
@@ -508,9 +513,7 @@ try {
                 {name,id:key+i,arguments:{path:"absent.cjs"}}) :
               {name,id:key+i,arguments:stalled ? {path:"sum.cjs"} : {...args}}
           }))});
-          await nextChat(key);
-          await withPulses(() => context({mode:"directoryPulse",projectId,revision:5}),
-            () => reopened!.waitForIdle(ctx));
+          await withPresence(post,second,runtimeEpoch,key,"read source",() => reopened!.waitForIdle(ctx));
           await app.host.readConversationLiveState(second);
           const arrivals = (await fake.stats()).records.slice(before);
           const reason = stalled ? "watchdog_loop" : "turn_limit";
@@ -617,12 +620,12 @@ try {
       app.host.config.onAfterChatGovRegister = ()=>{throw Error("synthetic lost admission");};
       try {
         const response = await fetch(app.origin+"/api/"+endpoint,{method:"POST",
-          headers:{origin:app.origin,cookie,"content-type":"application/json"},body:JSON.stringify(original)});
+          headers:{origin:app.origin,cookie,...pageHeaders(),"content-type":"application/json"},body:JSON.stringify(original)});
         await response.arrayBuffer();
         assert.equal(response.status,500);
       } finally { delete app.host.config.onAfterChatGovRegister; }
       for (const key of ["registered","pending"]) {
-        assert.equal((await post(endpoint,{...original,chatKey:key},409)).code,"local_admission_unconfirmed");
+        assert.equal((await post(endpoint,{...original,chatKey:key},409,pageHeaders())).code,"local_admission_unconfirmed");
         assert.equal((await post(endpoint,original,202)).status,"PENDING_RECONCILE");
       }
       assert.equal((await fake.stats()).totalPhysicalRequests,count);
