@@ -39,7 +39,9 @@ static class GitReader {
 #endif
             var info = new ProcessStartInfo(binary,
                 "--no-pager --no-replace-objects cat-file --batch-command") {
-                UseShellExecute = false, CreateNoWindow = true,
+                // Inherit the already hidden console. A separate console would add
+                // another conhost process under Git.
+                UseShellExecute = false, CreateNoWindow = false,
                 RedirectStandardInput = true, RedirectStandardOutput = true
             };
             using (Process git = Process.Start(info)) {

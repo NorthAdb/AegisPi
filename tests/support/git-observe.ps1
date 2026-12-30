@@ -13,6 +13,7 @@ try {
     & $logman create trace $name -ets -o $etl -bs 128 -nb 64 256 -pf $providers | Out-Null
     try {
         $control = [int](& $NodeExe $Observer --observe $Fixture)
+        Start-Sleep -Milliseconds 250 # Include asynchronous OS console teardown.
     } finally {
         & $logman stop $name -ets | Out-Null
     }
@@ -22,7 +23,7 @@ try {
     $network = @{}
     $opened = [Collections.Generic.List[string]]::new()
     $canary = $false
-    $reader = $git = 0
+    $reader = $git = $consoleHost = 0
     Get-WinEvent -Oldest -Path $etl | ForEach-Object {
         $event = $_
         switch ($event.ProviderName) {
@@ -34,6 +35,10 @@ try {
                     $parent = [int]$data.ParentProcessID
                     if ($parent -eq $control -and $data.ImageName -like '*\reader.exe') { $reader = $id }
                     if ($reader -and $parent -eq $reader -and $data.ImageName -match '\\Git\\(mingw64|ucrt64)\\bin\\git\.exe$') { $git = $id }
+                    if ($reader -and $parent -eq $reader -and $data.ImageName -match '^\\Device\\HarddiskVolume\d+\\Windows\\System32\\conhost\.exe$') {
+                        if ($consoleHost) { throw 'Duplicate system console host' }
+                        $consoleHost = $id
+                    }
                     $starts[$parent] += 1
                 }
                 if ($event.Id -eq 2) { $ends[$id] = $true }
@@ -56,11 +61,11 @@ try {
     }
     Write-Host "ETW control file=$canary network=$($network[$control]) supervisor=$([bool]$reader) git=$([bool]$git) opens=$($opened.Count)"
     if (!$canary -or !$network[$control] -or !$reader -or !$git -or !$ends[$git] -or !$ends[$reader]) { throw 'Missing ETW control or lifetime' }
-    if ($starts[$reader] -ne 1 -or $starts[$git] -or $network[$reader] -or $network[$git]) { throw 'Unexpected subprocess or network' }
+    Write-Host "Observed supervisor children=$([int]$starts[$reader]) system console=$([bool]$consoleHost) Git children=$([int]$starts[$git]) network=$([int]$network[$reader])/$([int]$network[$git])"
     $prefix = '^\\Device\\HarddiskVolume\d+\\'
     $scratch = $prefix + 'Users\\runneradmin\\AppData\\Local\\aegis-review-[a-zA-Z0-9]{6}'
     $pack = $scratch + '\\objects\\pack\\pack-[a-f0-9]{40}\.'
-    if (!($opened -match ($pack+'pack$')) -or !($opened -match ($pack+'idx$'))) { throw 'Missing pack reads' }
+    $sawPacks = ($opened -match ($pack+'pack$')) -and ($opened -match ($pack+'idx$'))
     $outside = 0
     foreach ($item in ($opened | Sort-Object -Unique)) {
         if ($item -match ($scratch+'(\\.*)?$') -or $item -match '^\\Device\\(Null|ConDrv)(\\.*)?$') { continue }
@@ -70,8 +75,18 @@ try {
         if ($item -match ($prefix+'(?<suffix>(Windows|Program Files\\Git)\\[a-zA-Z0-9_. \\-]{1,140})$')) {
             Write-Host "Rejected system access $($Matches.suffix)"
         } elseif ($item -match '^\\Device\\([a-zA-Z]+)') {
-            Write-Host "Rejected device class $($Matches[1])"
+            $device = $Matches[1]
+            $kind = if ($item -match '\\aegis-review-[a-zA-Z0-9]{6}') { 'scratch' }
+                elseif ($item -match '\\Users\\') { 'user' }
+                elseif ($item -match '\\ProgramData\\') { 'machine' }
+                elseif ($item -match '\\Windows\\') { 'OS' } else { 'unknown' }
+            Write-Host "Rejected device class $device ($kind)"
         }
+    }
+    if (!$sawPacks) { throw 'Missing pack reads' }
+    if ($starts[$reader] -ne (1 + [int][bool]$consoleHost) -or $starts[$git] -or $network[$reader] -or $network[$git] -or
+        ($consoleHost -and ($starts[$consoleHost] -or $network[$consoleHost] -or !$ends[$consoleHost]))) {
+        throw 'Unexpected subprocess, orphan or network'
     }
     if ($outside) { throw 'Git opened a path outside the private copy and system binaries' }
     Write-Host 'PASS independent Windows Git trace, one bounded Git, no network or external data'

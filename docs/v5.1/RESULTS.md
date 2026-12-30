@@ -580,3 +580,10 @@ ddbcd81 加测试差异。S4/ddbcd81/Windows，工具链同上。233917 指定 C
 - Run 52782600353 attempt 1，PR 13 合并 0f2c854e6ec943a04f465fb459dcdf5b6a9e953e，同树 acf41d0。Windows 163375054140 使用 Git 2.56.1.windows.2。v5-ci 首败 4 通过、1 失败、38 未运行。旧固定路径 mingw64 缺失，实际打包读取和 ETW 未启动。脱敏证据 S4/ddbcd81/Windows/CI52782600353-attempt1。按 [Git for Windows 安装脚本](https://github.com/git-for-windows/build-extra/blob/main/installer/install.iss) 增加固定 ucrt64 分支，禁止 PATH 查找或使用转发程序。S4/a795d16/Windows/234639 类型检查、foundation 退出 0，S4/f993093/Windows/job-20261230-234712 本机 mingw64 管道交互退出 0，ucrt64 分支只验证编译。
 
 **无付费预检。** 234442，用当前 src/runtime/models.ts 的 resolveOperatorModel 与 operatorThinkingLevels 复核 deepseek-flash、api.deepseek.com、high。首次直接调用 pi-ai 根导出 getModel 因不存在而退出 1，转用产品实际入口通过。[官方价格](https://api-docs.deepseek.com/quick_start/pricing/)和[思考档](https://api-docs.deepseek.com/guides/thinking_mode/)与宿主合同相符。按默认 4096 输出和全上下文未命中峰价估算，单笔 304916 微美元，仅作离线对照。历史 quota.sqlite 只读汇总，31 项共 85621 微美元，待结项 0，前后摘要一致。未读密钥、余额或留出题，未发送。真实运行仍须逐笔复核现用配置、授权次数、预留与供应商余额。
+
+### S4 Windows 系统进程对照
+
+6795c09，Run 52784419714 attempt 1，合并 54be5b1 同树 1b2f0f9。Windows 163381337912 两种对象均列全两处变化。首次 ETW 阳性对照文件命中、网络 4、监督与 Git 存在、Git 打开 47 次。进程或网络联合断言失败，4/43 后失败 1、未运行 38，CI52784419714-attempt1 留存摘要。未据此推断网络访问。
+
+- S4/f993093/Windows/job-20261230-235624 和 235635，Node 22.23.5 保持管道开放，按监督 PID 观察进程树。原版监督与 Git 分别有一个 conhost.exe。去掉 Git 单独创建控制台后只剩监督程序的系统控制台，Git 无子进程，两次均退出 0。ETW 验收限定监督程序至多一个 System32 控制台，限制其无后继、无网络且已退出，不允许 Git 有任何子进程。
+- S4/6795c09/Windows/20261230-235117 与 235704，PowerShell 离线判题。分别通过一正六反、两正八反。缺文件或网络对照、缺读包、额外子进程、联网、外部读取及控制台未退出或联网均拒绝。保留实测门禁。
