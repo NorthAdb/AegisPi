@@ -233,6 +233,7 @@ export interface ChatMessage {
   stopped?: boolean;
   stopCode?: string;
   truncated?: boolean;
+  continuation?: boolean;
   timestamp?: number;
   durationMs?: number;
   toolResult?: { callId: string; name: string; failed: boolean };
@@ -427,6 +428,7 @@ export interface OperatorPreferences {
   workerMaxTokens: number;
   gmailMailbox: string | null;
   retryUnsent?: boolean;
+  continueText?: boolean;
   githubWritesEnabled: boolean;
 }
 

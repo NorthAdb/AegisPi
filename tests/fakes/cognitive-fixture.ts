@@ -31,7 +31,7 @@ export async function eventually<T>(read: () => Promise<T | undefined | false>, 
   throw new Error("fixture condition timed out");
 }
 
-type RadarFixture = { temporaryDns?:()=>boolean; handoff?:boolean; onReservationRecorded?: (info: { purpose: string }) => void; now: number; unbound?: boolean; imap?: ImapEndpointConfig };
+type RadarFixture = { continueText?:boolean; temporaryDns?:()=>boolean; handoff?:boolean; onReservationRecorded?: (info: { purpose: string }) => void; now: number; unbound?: boolean; imap?: ImapEndpointConfig };
 export const fixtureImapSecret = "SYNTHETIC_RADAR_IMAP";
 
 export async function openCognitiveFixture(dataDir: string, vaultRoot: string, baseUrl: string, webOrigin?: string,
@@ -58,7 +58,7 @@ export async function openCognitiveFixture(dataDir: string, vaultRoot: string, b
   const cognitive = createCognitivePipeline({ host: () => host, vault: workspace, ...owner });
   ensureVaultStructure(vaultRoot, dataDir);
   const operatorSettings = openOperatorSettings(dataDir, {
-    defaults: {retryUnsent:!!radar?.temporaryDns, routerModelId: roles[0][1], workerModelId: roles[1][1], routerMaxTokens: 4096, workerMaxTokens: 4096,
+    defaults: {continueText:!live && !!radar?.continueText, retryUnsent:!!radar?.temporaryDns, routerModelId: roles[0][1], workerModelId: roles[1][1], routerMaxTokens: 4096, workerMaxTokens: 4096,
       gmailMailbox: null, githubWritesEnabled: false, vaultRoot },
     modelChoices: roles.map(([, id]) => id), outputLimits: { router: 4096, worker: 4096 },
     gmailMailboxes: [], githubWritesAvailable: false,
@@ -70,6 +70,7 @@ export async function openCognitiveFixture(dataDir: string, vaultRoot: string, b
   });
   host = await AegisHostRuntime.start({
     ...(radar ? { now: () => time!, zone: "UTC", imapEndpoint: imap } : {}),
+    continueAfter:operatorSettings.continueAfter,
     retryAfter:operatorSettings.retryAfter,
     shouldFailBeforeTransport: !live && radar?.temporaryDns ? ()=>radar.temporaryDns!()?"fixture_temporary_dns":null : undefined,
     dataDir, vault, egressPolicy, onReservationRecorded: radar?.onReservationRecorded,

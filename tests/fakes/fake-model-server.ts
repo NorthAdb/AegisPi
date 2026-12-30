@@ -11,6 +11,7 @@ export interface ModelArrivalRecord {
   path: string;
   model: string | null;
   stream: boolean;
+  toolCount?:number;
   messageCount: number;
   roles?: string[];
   backgroundRole?: string;
@@ -30,6 +31,7 @@ export interface ModelArrivalRecord {
 export interface ScriptedResponse {
   rejectAdjacentUsers?: boolean;
   modelId?: string;
+  truncated?:boolean;
   kind: "text" | "tool_call" | "http_error" | "stream_error" | "missing_usage" | "hold_then_text" | "redirect";
   text?: string;
   toolCall?: {
@@ -237,6 +239,7 @@ const server = http.createServer(async (req, res) => {
         max_tokens?: number;
         max_completion_tokens?: number;
         thinking?: unknown;
+        tools?:unknown[];
         messages?: Array<{ role?: string; content?: unknown; tool_call_id?:string }>;
       };
       const scriptIndex = scriptedQueue.findIndex((item) => !item.modelId || item.modelId === body["model"]);
@@ -293,6 +296,7 @@ const server = http.createServer(async (req, res) => {
         path: url.pathname,
         model: modelName,
         stream: isStream,
+        toolCount:body.tools?.length ?? 0,
         messageCount: messages.length,
         roles,
         backgroundRole: roles && messages.find(m=>JSON.stringify(m.content)?.includes("aegis-project-context"))?.role,
@@ -481,7 +485,7 @@ const server = http.createServer(async (req, res) => {
           object: "chat.completion.chunk",
           created,
           model: modelName,
-          choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+          choices: [{ index: 0, delta: {}, finish_reason: script.truncated ? "length" : "stop" }],
           ...(usageObj ? { usage: usageObj } : {}),
         });
       }

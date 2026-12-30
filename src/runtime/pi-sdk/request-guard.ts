@@ -1,3 +1,5 @@
+import { sha256Hex } from "../../governance/canonical.ts";
+import { textContinuation, continuationPrompt, plainAnswer } from "./text-continuation.ts";
 import type { Context } from "@earendil-works/chord/context";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import {
@@ -74,6 +76,7 @@ type ToolLike = {
 };
 
 export interface RequestAuthorityGuardOptions {
+  continueAfter?:()=>number|undefined;
   foregroundMaxTurns?: number;
   toolAllowed?: import("../tool-access.ts").ToolCheck;
   govDb: DatabaseSync;
@@ -85,6 +88,11 @@ export interface RequestAuthorityGuardOptions {
 
 export interface RequestAuthorityGuard {
   toolAllowed?: import("../tool-access.ts").ToolCheck;
+  invalidateContinuations:()=>void;
+  finishContinuation:(conversation:string)=>void;
+  isContinuation:(conversation:string,task:number)=>boolean;
+  continuationPermitted:(conversation:string,task:number)=>boolean;
+  claimContinuation:(conversation:string,task:number,provider:string,model:string,url:string)=>boolean;
   readonly extension: Extension;
   onRequestBound(handle: BoundRequestHandle): () => void;
   recordResponseMessage(message: AssistantMessage, handle: BoundRequestHandle): void;
@@ -468,6 +476,7 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
       if (!assistantEntry || assistantEntry.byTaskId !== genTaskId) {
         return deny("Assistant entry attribution does not match owning generation task.");
       }
+      if (continuation.ready.get(String(api.conversationId))?.task===Number(genTaskId)) return deny("Text continuation has no tools.");
       const assistantMsg = assistantEntry.model?.[0];
       const hasMatchingCall =
         assistantMsg?.role === "assistant" &&
@@ -566,10 +575,29 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
     return tools.map((tool) => guardTool(tool));
   }
 
+  let modelChangedAt=0;
+  const continuation=textContinuation({...options,continueAfter:()=>{
+    const since=options.continueAfter?.();
+    return since===undefined ? undefined : Math.max(since,modelChangedAt);
+  }});
+  function currentContinuation(since:number) {
+    const enabled=options.continueAfter?.();
+    return enabled!==undefined && Math.max(enabled,modelChangedAt)===since;
+  }
   const extension = defineExtension({
+    tasks:[continuation.task],
     name: "aegis-request-authority",
     hooks: [
       hook(GenerationTask, {
+        onYield: async (answer,runtime)=>{
+          const enabled=options.continueAfter?.();
+          const since=enabled===undefined ? undefined : Math.max(enabled,modelChangedAt);
+          if (since===undefined || !plainAnswer(answer)) return;
+          const linked=responseMessageMap.get(answer);
+          if (!linked || linked.piTaskId!==String(runtime.taskId) || linked.conversationId!==String(runtime.conversationId) ||
+              !continuation.eligible(linked.requestId,since)) return;
+          return {kind:"tasks",tasks:[{task:continuation.task,input:{request:linked.requestId,since}}]};
+        },
         beforeRequest: async ({ messages }, runtime, context) => {
           const epoch = options.getRuntimeEpoch();
           const convId = String(runtime.conversationId);
@@ -583,6 +611,33 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
           const live = await runtime.snapshot(LiveDoc, runtime.conversationId, context);
           const runFirst = live?.run?.first !== undefined ? Number(live.run.first) : undefined;
           const runTurns = live?.run?.turns ?? 0;
+          const pending=continuation.ready.get(convId);
+          if (pending && pending.first!==runFirst) continuation.ready.delete(convId);
+          const last=messages.findLast(m=>m.role!=="system");
+          const internal=pending && pending.first===runFirst;
+          if (internal && (last?.role!=="user" || last.content!==continuationPrompt)) {
+            preparedLineageByTask.set(taskId,{ok:false,code:"disclosure_denied",reason:"Continuation input changed."});
+            return {messages:[]};
+          }
+          if (last?.role==="user" && last.content===continuationPrompt && runFirst!==undefined && readRunFirstRequestId(options.govDb,epoch,convId,runFirst)) {
+            const original=messages.findLast(m=>m.role==="assistant");
+            const entries=await runtime.entries({minEntryId:runFirst as EntryId,order:"descending"},8,undefined,context);
+            const input=entries.items.find(e=>e.model?.[0]?.role==="user");
+            const previous=entries.items.find(e=>e.kind===AssistantEntry.kind);
+            const owner=pending && readRequestAuthority(options.govDb,pending.request);
+            const user=messages.filter(m=>m.role!=="system").at(-3);
+            if (!owner || !input || input.byTaskId===undefined || previous?.byTaskId!==input.byTaskId ||
+                String(input.byTaskId)!==owner.piTaskId || user?.role!=="user" || typeof user.content!=="string" ||
+                !pending || pending.task!==undefined || pending.first!==runFirst || runTurns ||
+                !original || sha256Hex(JSON.stringify(original.content))!==pending.answer ||
+                !verifyPersistedRequest(pending.request,{runtimeEpoch:epoch,conversationId:convId}).ok ||
+                !currentContinuation(pending.since)) {
+              preparedLineageByTask.set(taskId,{ok:false,code:"disclosure_denied",reason:"Invalid continuation."});
+              return {messages:[]};
+            }
+            pending.task=taskId;
+            inherited.add(pending.request);
+          }
           if (!canContinueLocalTurn(options.govDb,epoch,convId,live?.run?.inputs ?? [])) {
             preparedLineageByTask.set(taskId,{ok:false,code:"disclosure_denied",reason:"Missing local submission."});
             return {messages:[]};
@@ -735,6 +790,7 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
             inheritedRequestIds: [...inherited].sort(),
             ...(runFirst !== undefined ? { firstEntryId: runFirst } : {}),
           });
+          if (pending?.task===taskId) return {messages:messages.filter(m=>m.role!=="system").slice(-3)};
           return undefined;
         },
 
@@ -851,6 +907,7 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
         beforeCompact: async (_compaction, api, context) => {
           const epoch = options.getRuntimeEpoch();
           const convId = String(api.conversationId);
+          if (continuation.ready.has(convId)) return {kind:"decline"};
           const ids = new Set<string>();
           const task = await readTaskRecord(undefined, api.taskId, context);
           if (task?.owner !== undefined) {
@@ -879,6 +936,22 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
 
   return {
     extension,
+    invalidateContinuations:()=>{modelChangedAt=nowFn();},
+    finishContinuation:id=>{continuation.ready.delete(id);},
+    isContinuation:(id,task)=>!!continuation.active(id,task),
+    continuationPermitted(id,task) {
+      const item=continuation.active(id,task);
+      return !item || (currentContinuation(item.since) && !listConversationSources(options.govDb,options.getRuntimeEpoch(),id).length);
+    },
+    claimContinuation(id,task,provider,model,url) {
+      const item=continuation.active(id,task);
+      if (!item) return true;
+      const original=readRequestAuthority(options.govDb,item.request);
+      if (item.sent || !currentContinuation(item.since) || !original ||
+          original.provider!==provider || original.modelId!==model || original.baseUrl!==url.replace(/\/+$/,"")) return false;
+      item.sent=true;
+      return true;
+    },
     toolAllowed: options.toolAllowed,
     onRequestBound,
     recordResponseMessage,

@@ -2,7 +2,7 @@
 
 [任务书](../planning/V5.1-IMPLEMENTATION.md) · [矩阵](../planning/V5.1-ACCEPTANCE.md) · [决策](../adr/0037-v51-evidence.md)
 
-**接续见 [S2.2](#s22)，正在实施 [S2.2](../planning/V5.1-IMPLEMENTATION.md#s2)。** 历史候选见 [candidate03](#candidate03)。下列各批描述当时的提交、授权和实测状态，较早的待测或零费用记录只限原时点。
+**接续见 [S2.3](#s23)，正在实施 [S2.3](../planning/V5.1-IMPLEMENTATION.md#s2)。** 历史候选见 [candidate03](#candidate03)。下列各批描述当时的提交、授权和实测状态，较早的待测或零费用记录只限原时点。
 
 **B00 开始时**　仅本地开发。未接入正式资料，未授权真实模型费用，实际支出 0。没有消费留出题、推送、CI 或发行。本轮证据根为仓库外 `v51-implementation`。每批用 Git 提交、测试时的源码树及构建身份关联，追加记录不覆盖首败。英文 PASS 只适用于表中实际范围。
 
@@ -337,3 +337,12 @@ Windows 同上。S2.2/291d85b/Windows/20261230-*。153750 的 node tests/runtime
 原设置无法独立关闭恢复。复用 operator-settings.json 的本人设置原子保存一个布尔 retryUnsent，缺失和异常关闭，开启只适用于后续任务，重启重新划定起点。未引入密钥和权限。回退先关设置，保留原账，撤回实现与对应指纹。待正式验收决定默认开启条件。
 
 153835 加第二次追加，153951 加跨工具轮及任务总数，154236 接入开关后，同一专项均退出 0。154236 根 node node_modules/typescript/bin/tsc --noEmit 及 npm.cmd --prefix web run build 退出 0。154515 node tests/suites/regression.ts --check-foundation 和恢复专项复跑退出 0。正常结账后恢复，连续两故障一发送、三故障零发送，跨步 2+1+1 后无第五次追加。429、500、断流各一笔 HELD。关开关、撤权、冻结预算零发送。未测真实供应商、同任务续写竞争、全部中断点与跨平台。S1.4 遗留的中断合成目录已核对后移入 151642 证据目录。下一项 S2.3。
+
+<a id="s23"></a>
+
+## S2.3 · 已提交纯文本回答的一次续写
+
+Windows 同上。S2.3/6f977c2/Windows/20261230-*，专项 node tests/runtime/text-continuation.ts。154734 测试清理漏前缀，154805 单次 SETTLED、length 已提交，未续写。155032、155102 初版把决策任务计入模型生成导致误拒，四次退出 1。155127 改查实际预留，退出 0。155159 发现内部 user 条目混入页面，退出 1。按同一生成任务的原答案和内部输入标注续写，保留原始用户消息。
+
+- 使用 Pi onYield 的任务回读 AssistantEntry，不另建循环。只接纳无工具影响、无附加来源、单输入、已结算正文。同一代最多两次重试后一次续写，续写本身禁止重试和递归。沿用当前任务与账本。复用本人设置存储独立 continueText 布尔值，缺失关闭，启用限新任务。决策任务只携带请求编号和启用时点，临时许可与摘要不持久化。回退先关开关，不删除历史回答、任务或预留。
+- 155240、155436、155626 专项和根 node node_modules/typescript/bin/tsc --noEmit 均退出 0。155436 同跑 node tests/runtime/unsent-recovery.ts，155626 同跑 npm.cmd --prefix web run build，均退出 0。两次物理请求工具数 15/0、两次结算，连续截断无第三次，违规工具无结果及后继。关闭后普通消息恢复工具。尚缺 M18 四组合全平台、真实供应商、浏览器送达、重启和撤权窗口的完整证据。下一项 S2.4。

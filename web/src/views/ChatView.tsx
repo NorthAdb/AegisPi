@@ -877,6 +877,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 const stoppedByAuth = message.stopCode === "disclosure_denied" ||
                   (revocationStopped && turn === turns.at(-1) && (message.stopped || message.failed));
                 return <div className="chat-answer" data-message-role={message.role} data-chat-entry={message.entryId} key={index}>
+                  {message.continuation && !answerRedacted && <p className="text-xs text-muted">自动续写 · 独立请求</p>}
                   {stoppedByAuth && !answerRedacted ? <>{content && <ChatMarkdown text={content} />}<p role="status" data-revocation-stop-note>已因原授权撤销而停止，后续内容与工具未继续执行。</p></> :
                     message.stopped && !answerRedacted ? <>{content && <ChatMarkdown text={content} />}<p role="status">已停止，回复可能不完整。未保存的内容不会恢复。</p></> :
                     message.failed ? <p role="alert">模型生成失败。请先核对原任务、文件和费用，避免重复操作。</p> :
@@ -886,7 +887,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     <span>回复达到最大输出长度上限，内容可能不完整。继续会另发请求，可能产生费用或调用工具。</span>
                     {turn === turns.at(-1) && message === turn.answers.at(-1) &&
                       <Button type="button" hierarchy="tertiary" className="btn-framed" disabled={!canChangeHistory}
-                        onClick={() => void handleSend("请从上一条回复中断的位置继续。")}>继续生成</Button>}
+                        onClick={() => void handleSend("请从上一条回复中断的位置继续。")}>另发消息继续</Button>}
                   </div>}
                   {index === turn.answers.length - 1 && <div className="chat-message-actions">
                     {!message.failed && !answerRedacted && (message.entryId !== undefined || !snapshot?.revokedSourceCount) && <>

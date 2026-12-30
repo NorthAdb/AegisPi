@@ -258,6 +258,7 @@ export interface AegisHostConfig {
     payload: EmailSubmissionPayload,
   ) => { payload: EmailSubmissionPayload; target?: string } | null;
   /** Test seam for B06 */
+  continueAfter?:()=>number|undefined;
   retryAfter?:()=>number|undefined;
   shouldFailBeforeTransport?: (requestId: string, owner: ResolvedBudgetOwner) => string | null;
   /** Test seam for B07 */
@@ -1002,6 +1003,7 @@ export class AegisHostRuntime {
       }), () => customMcp, id => background?.sandboxAvailable(id) === true);
       const requestGuard = createRequestAuthorityGuard({
         foregroundMaxTurns: 30,
+        continueAfter:config.continueAfter,
         toolAllowed,
         govDb,
         getRuntimeEpoch: () => epochBox.current,
@@ -1402,6 +1404,7 @@ export class AegisHostRuntime {
           workspaceVaultEnabled: config.vaultWorkspace?.configured,
           resolveSkillLockKey,
           onRunFinished: (conversationId) => {
+            requestGuard.finishContinuation(conversationId);
             void host.#queueConversationIndex(conversationId);
             emitChange({
               conversationId,

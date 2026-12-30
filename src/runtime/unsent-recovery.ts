@@ -1,3 +1,4 @@
+import { readRunFirstRequestId, readRequestAuthority } from "../governance/request-authority.ts";
 import type { DatabaseSync } from "node:sqlite";
 import type { RequestAuthorityBinding } from "../governance/request-authority.ts";
 import { conversationRunId, getConversationRunForTask } from "../governance/runs.ts";
@@ -9,6 +10,9 @@ import { canContinueLocalTurn, localDirectory } from "./foreground/lease.ts";
 export function canRetryUnsent(db:DatabaseSync, binding:RequestAuthorityBinding, attempt:number,enabledAfter:number) {
   const {runtimeEpoch,conversationId,principalId,scopeId,firstEntryId,piTaskId,requestId}=binding;
   if (firstEntryId===undefined || attempt<1 || attempt>2) return false;
+  const anchor=readRunFirstRequestId(db,runtimeEpoch,conversationId,firstEntryId);
+  // A generation following an answer (including onYield) is never a tool round.
+  if (!anchor || (!binding.parentRoundKey && readRequestAuthority(db,anchor)?.piTaskId!==piTaskId)) return false;
   const run=conversationRunId(runtimeEpoch,conversationId,firstEntryId);
   if (getConversationRunForTask(db,runtimeEpoch,piTaskId)!==run) return false;
   const row=db.prepare(`SELECT json_extract(summary_json,'$.inputs[0]') AS submission FROM conversation_runs

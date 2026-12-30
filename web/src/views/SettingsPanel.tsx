@@ -685,6 +685,11 @@ export function SettingsPanel({ onWorkspaceSaved, onBudgetRefresh, onClose, dayL
                   onChange={event=>void save({retryUnsent:event.currentTarget.checked})}/> 自动恢复临时故障
                 <span className="block text-xs text-muted">仅在确认未发送且预留已释放时重试，每步最多两次。开启后仅适用于新任务。实际发送按模型价格计费。</span>
               </label>
+              <label className="block text-sm">
+                <input type="checkbox" data-continue-text checked={settings.active.continueText===true} disabled={busy}
+                  onChange={event=>void save({continueText:event.currentTarget.checked})}/> 自动续写一次纯文本回答
+                <span className="block text-xs text-muted">仅限新任务。正文达到长度上限且已结算时，可能另发一次付费请求。续写不调用工具。</span>
+              </label>
               {settings.modelChoices.length > 0 && <form className="space-y-4" onSubmit={(event) => {
                 event.preventDefault();
                 void save({
