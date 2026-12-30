@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { hasInteractiveConversation } from "./conversation-authority.ts";
 import { verifyProposalSourcesReadAuthorized } from "./policy.ts";
-import { computeRunLedgerCost, type ConversationRunRow } from "./runs.ts";
+import { runLedgerFacts, type ConversationRunRow } from "./runs.ts";
 
 type Target = {principalId:string; runtimeEpoch:string; conversationId:string; scopeId:string};
 
@@ -22,14 +22,17 @@ export function readTaskFacts(db:DatabaseSync,id:Target,chatKey:string) {
     LIMIT 2`).all(runtimeEpoch,conversationId,principalId,scopeId,command.submission_id) as unknown as ConversationRunRow[];
   const run=runs[0];
   if (!run || runs.length!==1) return {...receipt,run:null};
-  const operations=db.prepare(`SELECT p.receipt,p.action,p.local_changes,p.projection,p.local_kind,p.recheck_of,
+  const events=db.prepare(`SELECT a.evidence_ref,p.receipt,p.action,p.local_changes,p.projection,p.local_kind,p.recheck_of,
       p.local_before,p.local_after,p.reviewed_at,p.created_at
     FROM conversation_run_tasks t JOIN audit_events a
       ON a.entity_type='run_tool' AND a.entity_id=t.pi_task_id AND a.event_key='run-tool:'||t.runtime_epoch||':'||t.pi_task_id
-    JOIN project_receipts p ON p.principal_id=? AND p.scope_id=? AND p.receipt=a.evidence_ref
+    LEFT JOIN project_receipts p ON p.principal_id=? AND p.scope_id=? AND p.receipt=a.evidence_ref
     WHERE t.runtime_epoch=? AND t.run_id=? AND a.event_type='run_tool_finished'
       AND json_extract(a.details_json,'$.conversationId')=?
+      AND json_extract(a.details_json,'$.runtimeEpoch')=t.runtime_epoch
+      AND json_extract(a.details_json,'$.piTaskId')=t.pi_task_id
     ORDER BY a.seq`).all(principalId,scopeId,runtimeEpoch,run.run_id,conversationId);
+  const operations=events.filter(row=>row.receipt!=null);
   const byKey=new Map(operations.map(row=>[row.receipt,row]));
   const local=operations.map(row=>{
     const outcome=/^local_exited_verified\/(-?\d+)$/.exec(String(row.action));
@@ -47,7 +50,10 @@ export function readTaskFacts(db:DatabaseSync,id:Target,chatKey:string) {
   });
   return {...receipt,run:{
     id:run.run_id,status:run.status,inputs:JSON.parse(run.summary_json).inputs.length,
-    toolCompletions:run.tool_calls_count,local,cost:computeRunLedgerCost(db,run),
+    startedAt:run.started_at,endedAt:run.ended_at,
+    missingToolEvents:Math.max(0,run.tool_calls_count-events.length),
+    missingReceipts:events.filter(row=>row.evidence_ref!=null && row.receipt==null).length,
+    toolCompletions:run.tool_calls_count,local,...runLedgerFacts(db,run),
     answer:run.answer_entry_id==null ? "unknown" : "recorded",delivery:"unknown",
   }};
 }

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { openGovernanceDb } from "../../src/governance/db.ts";
 import { readTaskFacts } from "../../src/governance/task-facts.ts";
 import { registerOrLookupChatCommand,recordChatCommandAdmitted } from "../../src/governance/chat-commands.ts";
-import { startOrUpdateConversationRun,finishConversationRun } from "../../src/governance/runs.ts";
+import { startOrUpdateConversationRun,finishConversationRun,recordConversationRunTool } from "../../src/governance/runs.ts";
 
 const {db}=openGovernanceDb(":memory:");
 const id={principalId:"one",scopeId:"scope",runtimeEpoch:"epoch",conversationId:"1"};
@@ -29,6 +29,18 @@ try {
   assert.equal(read()?.run?.inputs,2);
   assert.equal(read()?.run?.answer,"unknown");
   assert.equal(read()?.run?.cost.attributed,false);
+  const second = registerOrLookupChatCommand(db,{...id,now,chatKey:"second",content}).command;
+  recordChatCommandAdmitted(db,{commandId:second.command_id,submissionId:43,now});
+  recordConversationRunTool(db,{...start,toolTaskId:"tool-1",step:{callId:"shell-1",name:"shell",status:"DONE"}});
+  assert.equal(read()?.run?.toolCompletions,1);
+  assert.equal(read()?.run?.missingReceipts,1);
+  assert.deepEqual(read()?.run?.local,[]);
+  assert.deepEqual(read()?.run?.requests,{confirmed:0,unconfirmed:0});
+  assert.deepEqual(readTaskFacts(db,id,"second")?.run,read()?.run);
+  db.exec(`UPDATE audit_events SET details_json=json_set(details_json,'$.runtimeEpoch','other')
+    WHERE entity_type='run_tool'`);
+  assert.equal(read()?.run?.missingToolEvents,1);
+  assert.equal(read()?.run?.missingReceipts,0);
   finishConversationRun(db,{runId:"run",status:"DONE",answerEntryId:10,now});
   const changes=()=>db.prepare("SELECT total_changes() n").get()?.n;
   const before=changes();

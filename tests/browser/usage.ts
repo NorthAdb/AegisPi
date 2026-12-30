@@ -196,6 +196,7 @@ try {
       return false;
     })()`,15000);
     assert.equal((await fake.stats()).totalPhysicalRequests,total);
+    assert.equal(await page.evalJs("document.querySelector('[data-task-facts]').innerText.includes('模型请求有回执 1 笔 · 发送待核实 0 笔')"),true);
     await clickConsole(page,send);
     await page.waitFor("!!window.releaseChat");
     const receipts = await page.evalJs<{chatKey:string;status:string;submissionId:number}[]>("window.receipts");

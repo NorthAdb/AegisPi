@@ -7,6 +7,8 @@ type Facts = {
   ok:boolean;runtimeEpoch:string;conversationId:string;admission:string;commandId:string|null;
   run:null|{
     id:string;status:string;inputs:number;toolCompletions:number;cost:ConversationRunSummaryView["cost"];
+    startedAt:number;endedAt:number|null;missingReceipts:number;missingToolEvents:number;
+    requests:{confirmed:number;unconfirmed:number};
     answer:"recorded"|"unknown";delivery:"unknown";
     local:Array<{operation:string;kind:string;exit:number|null;reviewed:boolean;changesObserved:true|null;
       file:null|{before:string|null;after:string};recheckOf:string|null;state:string}>;
@@ -58,6 +60,11 @@ export function TaskFacts({principal,epoch,conversation,latest,refresh}:{
         <div>{admission[current.data.admission] ?? "未查到确切受理记录"} · {current.data.commandId?.slice(-8) ?? "保留原消息，请勿重复提交"}</div>
         {run ? <>
           <div>{labels[run.status] ?? "状态待核实"} · 关联 {run.inputs} 次输入 · 工具记录 {run.toolCompletions} 条 · 本机回执 {run.local.length} 条</div>
+          <div>{new Date(run.startedAt).toLocaleString()} 开始 · {run.endedAt===null?"尚无结束记录":new Date(run.endedAt).toLocaleString()+" 结束"}</div>
+          {run.inputs>1 && <div>以下操作与费用属于共同运行，无法逐条分摊。</div>}
+          <div>模型请求有回执 {run.requests.confirmed} 笔 · 发送待核实 {run.requests.unconfirmed} 笔</div>
+          {!!(run.missingReceipts || run.missingToolEvents) &&
+            <div>缺少 {run.missingToolEvents} 条工具事件、{run.missingReceipts} 条操作回执，无法据此判断是否执行。</div>}
           {run.local.map((op,i)=><div key={i}>{op.operation} · {op.file ? "已核对写入 "+(op.file.before ?? "新文件")+" → "+op.file.after :
             op.exit!==null ? "进程退出 "+op.exit : op.state==="local_denied_not_started"?"未启动":"结果待核实"}
             {op.recheckOf && " · 复验 "+op.recheckOf}{op.changesObserved && " · 检测到变化"}{op.reviewed && " · 已人工核实"}</div>)}

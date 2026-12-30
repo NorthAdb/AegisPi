@@ -517,7 +517,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   const renderRunDetails = (run: ConversationRunSummaryView) => (
     <div className="space-y-1">
-      <div>模型请求 {run.cost.attributed ? run.modelRequestsCount : "待核对"} · 工具调用 {run.toolCallsCount}</div>
+      <div>有回执的模型请求 {run.modelRequestsCount || "待核对"} · 工具记录 {run.toolCallsCount}</div>
       {run.cost.promptCache && <div data-receipt-prompt-cache>{formatPromptCache(run.cost.promptCache)}</div>}
       {run.waitMs > 0 && <div>等待答复 {(run.waitMs / 1000).toFixed(1)} 秒</div>}
       {run.steps.length > 0 && (

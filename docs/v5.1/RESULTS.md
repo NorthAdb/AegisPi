@@ -2,7 +2,7 @@
 
 [任务书](../planning/V5.1-IMPLEMENTATION.md) · [矩阵](../planning/V5.1-ACCEPTANCE.md) · [决策](../adr/0037-v51-evidence.md)
 
-**接续见 [S1.1](#s11)，正在实施 [S1.2](../planning/V5.1-IMPLEMENTATION.md#s1)。** 历史候选见 [candidate03](#candidate03)。下列各批描述当时的提交、授权和实测状态，较早的待测或零费用记录只限原时点。
+**接续见 [S1.2](#s12)，正在实施 [S1.2](../planning/V5.1-IMPLEMENTATION.md#s1)。** 历史候选见 [candidate03](#candidate03)。下列各批描述当时的提交、授权和实测状态，较早的待测或零费用记录只限原时点。
 
 **B00 开始时**　仅本地开发。未接入正式资料，未授权真实模型费用，实际支出 0。没有消费留出题、推送、CI 或发行。本轮证据根为仓库外 `v51-implementation`。每批用 Git 提交、测试时的源码树及构建身份关联，追加记录不覆盖首败。英文 PASS 只适用于表中实际范围。
 
@@ -292,3 +292,11 @@ Windows，Node 22.23.5、SQLite 3.54.1、npm 10.9.9，Pi 1.12.0。基线 6f52952
 - 首败 145515 浏览器断言返回 DOM 导致序列化失败。改为布尔值。145814 首发 202 后重试键 0/2，145841 普通消息 202 后再编辑提交，前键丢失。三次退出 1。未观察到重复计费。
 - 两入口复用状态与身份核验。按主体、运行代、会话和插入模式保留多笔未决键，沿用标签页存储和敏感值过滤，未发送首稿只在内存。确定受理只移除对应键。超出每槽 64 个未决时阻止新增。创建与派发分开，仅用 facts 刷新。回退时需保留未决清单，旧版单键页面无法解释多笔未决，勿用旧页重交。
 - 150024 的 Web 构建、浏览器 usage、runtime/first-chat-recovery、governance/task-facts 退出 0。150211 扩展浏览器用例退出 0。150254 再跑 `npm.cmd --prefix web run build`、`node tests/browser/usage.ts` 均退出 0。实际浏览器覆盖创建回包丢失、首发 503、两入口 202、刷新、宿主接纳后丢回包、显式同键重交和迟到 200。逐次核对相同提交编号与新草稿，两笔原输入共两次合成模型请求，核对及重交无新增。插入模式共用实现，独立插入、原生 Linux 与最终候选仍待验。下一步补任务事实缺行及归属。
+
+<a id="s12"></a>
+
+## S1.2 · 原任务只读证据
+
+S1.1 提交 3197472，150254 的 operations、stream-recovery 退出 0。随后根 tsc 已读入 S1.2 新反例，四个新字段尚不存在，退出 2。Windows 工具链同上。S1.2/3197472/Windows/20261230-150515 的 task-facts 首败退出 1，缺行时未报告缺失回执。150635 在本节对应改动上串行运行 node tests/governance/task-facts.ts、npm.cmd --prefix web run build、node tests/browser/usage.ts、node node_modules/typescript/bin/tsc --noEmit、node tests/runtime/stream-host.ts 均退出 0。
+
+复用输入集合与账本，核对主体、根会话、作用域、运行代与任务。逐笔按发送证据或供应商用量回执确认，预留数另列。合成浏览器两笔各有 1 笔回执，独立物理计数 2。缺失工具事件、缺操作回执、无终态、多输入共同费用分别展示。客户端实际收到回答由浏览器独立核实，服务端未补造送达。未改存储，回退需同步页面与投影。文件版本连续性和中断联验仍待 S1.4、S2.4、S3。下一项 S1.3。

@@ -285,24 +285,32 @@ export function summarizeLowCacheCost(rows: Array<Pick<BudgetReservationRow,
   return { chargedMu, lowHitMu, percent: chargedMu > 0 ? lowHitMu / chargedMu * 100 : null };
 }
 
-export function computeRunLedgerCost(db: DatabaseSync, run: ConversationRunRow): RunCostLedgerBreakdown {
+export function runLedgerFacts(db: DatabaseSync, run: ConversationRunRow) {
   // The Pi task ID in the reservation comes from the trusted budget wrapper.
   const rows = db
     .prepare(
       `SELECT CASE WHEN b.state='CHARGED_BOUND' AND ${correctedBillSql("b")} THEN 'SETTLED'
-                   ELSE b.state END state, b.upper_mu, b.actual_mu, b.input_tokens, b.cache_read_tokens, b.cache_write_tokens
+                   ELSE b.state END state, b.upper_mu, b.actual_mu, b.input_tokens, b.cache_read_tokens, b.cache_write_tokens,
+              b.usage_kind, (b.send_evidence IS NOT NULL OR EXISTS (
+                SELECT 1 FROM audit_events a WHERE a.entity_type='budget_reservation'
+                AND a.entity_id=b.request_id AND a.event_key='provider_usage:'||b.request_id
+                AND a.event_type IN ('budget_settled','budget_bill_corrected'))) confirmed
          FROM budget_reservations b
          JOIN conversation_run_tasks t ON t.runtime_epoch = b.runtime_epoch
           AND t.pi_task_id = CAST(json_extract(b.binding_json, '$.piTaskId') AS TEXT)
-        WHERE t.run_id = ? AND b.state <> 'RELEASED'`,
+        WHERE t.run_id = ? AND b.state <> 'RELEASED' AND b.runtime_epoch=?
+          AND b.principal_id=? AND b.scope_id=? AND b.root_conversation_id=?`,
     )
-    .all(run.run_id) as unknown as Array<Pick<BudgetReservationRow,
-      "state" | "upper_mu" | "actual_mu" | "input_tokens" | "cache_read_tokens" | "cache_write_tokens">>;
+    .all(run.run_id,run.runtime_epoch,run.principal_id,run.scope_id,run.conversation_id) as unknown as Array<Pick<BudgetReservationRow,
+      "state" | "upper_mu" | "actual_mu" | "input_tokens" | "cache_read_tokens" | "cache_write_tokens"> &
+      {usage_kind:string|null;confirmed:number}>;
 
   let settledMu = 0;
   let heldMu = 0;
   let conservativeMu = 0;
+  const requests = {confirmed:0,unconfirmed:0};
   for (const r of rows) {
+    if (r.usage_kind === "model") requests[r.confirmed ? "confirmed" : "unconfirmed"]++;
     if (r.state === "SETTLED") {
       settledMu += Number(r.actual_mu ?? 0);
     } else if (r.state === "HELD") {
@@ -311,8 +319,8 @@ export function computeRunLedgerCost(db: DatabaseSync, run: ConversationRunRow):
       conservativeMu += Number(r.actual_mu ?? r.upper_mu ?? 0);
     }
   }
-  return { settledMu, heldMu, conservativeMu, requestCount: rows.length, attributed: rows.length > 0,
-    promptCache: summarizePromptCache(rows) };
+  return {requests,cost:{ settledMu, heldMu, conservativeMu, requestCount: rows.length, attributed: rows.length > 0,
+    promptCache: summarizePromptCache(rows) }};
 }
 
 export function listConversationRunsForPrincipal(
@@ -345,7 +353,7 @@ export function listConversationRunsForPrincipal(
     } catch {
       summary = {};
     }
-    const cost = computeRunLedgerCost(db, row);
+    const {cost,requests} = runLedgerFacts(db, row);
     const waits = db.prepare(
       `SELECT COUNT(*) AS count, SUM(CASE WHEN d.state = 'PENDING' THEN 1 ELSE 0 END) AS pending,
               SUM(MAX(0, COALESCE(d.answered_at, d.updated_at) - d.created_at)) AS total
@@ -386,7 +394,7 @@ export function listConversationRunsForPrincipal(
       durationMs: row.ended_at !== null ? Math.max(0, row.ended_at - row.started_at) : null,
       waitMs: Math.max(row.wait_ms, waits.total ?? 0),
       toolCallsCount: Math.max(row.tool_calls_count, actions.length + waits.count),
-      modelRequestsCount: cost.requestCount,
+      modelRequestsCount: requests.confirmed,
       routineId: row.routine_id,
       triggerId: row.trigger_id,
       artifacts: [...new Set([...files.map((f) => f.target_rel_path), ...(Array.isArray(summary.artifacts) ? summary.artifacts : [])])],
