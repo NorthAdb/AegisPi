@@ -13,7 +13,7 @@ export function isolatedGit(root:string) {
   mkdirSync(join(dir,"objects"));
   writeFileSync(join(dir,"HEAD"),"ref: refs/heads/fixture\n");
   const win=process.platform==="win32";
-  const exe=win ? "C:/Program Files/Git/mingw64/bin/git.exe" : "/usr/bin/git";
+  const exe=win ? "C:/Program Files/Git/bin/git.exe" : "/usr/bin/git";
   const env={
     ...(win ? {SystemRoot:"C:/Windows"} : {}),HOME:dir,XDG_CONFIG_HOME:dir,
     GIT_DIR:dir,GIT_OBJECT_DIRECTORY:join(root,".git","objects"),GIT_INDEX_FILE:join(dir,"index"),
@@ -29,7 +29,8 @@ export function isolatedGit(root:string) {
       cwd:dir,env,shell:false,windowsHide:true,timeout:3000,maxBuffer:1024*1024,input,
       stdio:["pipe","pipe","pipe"]
     });
-    assert.equal(result.status,0);
+    if (result.error) throw result.error;
+    assert.equal(result.status,0,`Git ${args[0]} exited ${result.status}, signal ${result.signal}`);
     assert.equal(result.stderr.length,0);
     bytes+=result.stdout.length;
     return new TextDecoder("utf8",{fatal:true,ignoreBOM:true}).decode(result.stdout);
