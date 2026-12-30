@@ -154,6 +154,11 @@ export function listWorkspaceFilePaths(root: string, options: PathListing = {}):
   return enumeratePaths(root, options, MAX_ENTRIES);
 }
 
+// Explicit local review only. Model-facing readers retain their original limits.
+export function listReviewPaths(root:string,options:PathListing) {
+  return enumeratePaths(root,options,4096);
+}
+
 // Host index maintenance only. No recursion, file content or model exposure.
 // Abort before returning a partial set: reconciliation treats absence as deletion.
 export function listWikiTopicPaths(root: string, mayRead: (path: string) => boolean): string[] {

@@ -22,7 +22,7 @@ const put=(path:string,text:string|Buffer)=>writeFileSync(join(dir,path),text);
 git("init","--initial-branch=study");
 put("value.txt","before");
 git("add","value.txt");
-assert(!localReview(dir,"sample",[],"git").commit);
+assert(!(await localReview(dir,"sample",[],"git")).commit);
 put("old.txt","retained");
 git("add","old.txt");
 git("commit","-m","initial");
@@ -44,13 +44,13 @@ execFileSync("git",["update-index","--index-info"],{cwd:dir,windowsHide:true,
   env:{...Object.fromEntries(Object.entries(process.env).filter(([key])=>!/^GIT_/i.test(key))),
     GIT_CONFIG_NOSYSTEM:"1",GIT_CONFIG_GLOBAL:join(root,"no-config")},
   input:"100644 "+blob+" 2\tconflict.txt\n100644 "+changed+" 3\tconflict.txt\n"});
-const conflict=localReview(dir,"sample",[],"git").items.find(r=>r.path==="conflict.txt");
+const conflict= (await localReview(dir,"sample",[],"git")).items.find(r=>r.path==="conflict.txt");
 assert(conflict?.conflict);
-assert.throws(()=>localReview(dir,"sample",[],"git",{path:conflict.path,version:conflict.version}));
+await assert.rejects(()=>localReview(dir,"sample",[],"git",{path:conflict.path,version:conflict.version}));
 const corrupt=Buffer.from(originalIndex);
 corrupt[20]=corrupt[20]!^1;
 put(".git/index",corrupt);
-assert.throws(()=>localReview(dir,"sample",[],"git"));
+await assert.rejects(()=>localReview(dir,"sample",[],"git"));
 put(".git/index",originalIndex);
 const huge=readFileSync(join(dir,"static.gif"));
 huge.writeUInt16LE(4000,6);

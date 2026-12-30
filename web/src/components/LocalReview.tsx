@@ -7,7 +7,7 @@ import { AUTH_ENDED } from "../client/tab-drafts";
 type Identity={conversationId:string;runtimeEpoch:string;projectId:string;revision:number};
 type Row={path:string;version:string;staged?:boolean;working?:boolean;outside?:boolean;conflict?:boolean;
   deleted?:boolean;from?:string;size?:number;head?:string;index?:string;current?:string};
-type Snapshot={items:Row[];skipped:number;branch?:string;commit?:string;
+type Snapshot={reviewStamp?:string;items:Row[];skipped:number;branch?:string;commit?:string;
   detail?:{originals?:string;staged?:string;working?:string;image?:string;width?:number;height?:number}};
 type Mode="directoryPictures"|"directoryGit";
 const button="rounded-lg border border-line px-3 py-2 text-sm text-accent disabled:opacity-50";
@@ -35,7 +35,8 @@ export function LocalReview({identity}:{identity:Identity}) {
     select(row && {path:row.path,version:row.version});
     bump(n=>n+1);
   }
-  useProjectRefresh(()=>{if(mode) bump(n=>n+1)},()=>reset());
+  const renew=useRef<()=>void>(()=>{});
+  useProjectRefresh(()=>renew.current(),()=>reset());
   useEffect(()=>{
     if (!mode) return;
     const node=dialog.current!;
@@ -48,19 +49,32 @@ export function LocalReview({identity}:{identity:Identity}) {
     if (!mode) return;
     const controller=new AbortController();
     let timer=0;
+    let stamp:string|undefined;
+    let busy=false;
     async function check(){
+      if (busy || controller.signal.aborted) return;
+      busy=true;
+      clearTimeout(timer);
       try {
         const {directory}=await projectPost<{directory:Snapshot}>("context",{
-          runtimeEpoch,conversationId,selection:{projectId,revision,mode,selected}},
-          AbortSignal.any([controller.signal,AbortSignal.timeout(4000)]));
+          runtimeEpoch,conversationId,selection:{projectId,revision,mode:stamp ? 'directoryGitAccess' : mode,selected}},
+          AbortSignal.any([controller.signal,AbortSignal.timeout(!stamp && mode==='directoryGit' ? 20000 : 4000)]));
         if (controller.signal.aborted || document.hidden) return;
-        if (selected && (!directory.detail || !directory.items.some(r=>r.path===selected.path && r.version===selected.version))) throw Error();
-        set(directory);fail(false);
+        if (stamp) {
+          if (directory.reviewStamp!==stamp) throw Error();
+        } else {
+          if (mode==="directoryGit" && !directory.reviewStamp) throw Error();
+          stamp=directory.reviewStamp;
+          if (selected && (!directory.detail || !directory.items.some(r=>r.path===selected.path && r.version===selected.version))) throw Error();
+          set(directory);fail(false);
+        }
+        busy=false;
         timer=window.setTimeout(check,4000);
       } catch {if (!controller.signal.aborted) {set(undefined);fail(true)}}
     }
+    renew.current=()=>{void check()};
     void check();
-    return ()=>{controller.abort();clearTimeout(timer)};
+    return ()=>{renew.current=()=>{};controller.abort();clearTimeout(timer)};
   },[mode,selected,attempt,projectId,revision,runtimeEpoch,conversationId]);
   const git=mode==="directoryGit";
   const detail=snapshot?.detail;
@@ -80,7 +94,7 @@ export function LocalReview({identity}:{identity:Identity}) {
             <button type="button" className={button} data-close-local onClick={()=>reset()}>返回</button>
           </div>
           <p className="text-xs text-muted">{git?
-            "比较普通文本的原始字节。未应用忽略规则或换行转换，索引外可能含忽略项。变化归属待核实。":
+            "列表按上次主动查看时的普通文本原始字节比较，工作区有变动请刷新。未应用忽略规则或换行转换，索引外可能含忽略项。变化归属待核实。":
             "选择后仅在本机查看，限 1 MiB、单边 2000 像素、静态 PNG、JPEG、WebP 或 GIF。"} 不发送模型请求。</p>
           {git && snapshot && <p className="break-all">{snapshot.branch ?? "分离的 HEAD"} · {snapshot.commit?.slice(0,12) ?? "未找到分支提交"}</p>}
           <p role="status" className="text-xs text-muted">{!snapshot ? failed?

@@ -1,8 +1,8 @@
 import { sha256Hex } from "../../governance/canonical.ts";
 import { validateAttachmentImage } from "../attachments/images.ts";
 import { checkOrdinaryText,ordinaryPath } from "./managed-files.ts";
-import { listWorkspaceFilePaths,readReviewBytes,workspaceFileIdentity } from "./reader.ts";
-import { blobId,gitReview } from "./git-review.ts";
+import { listWorkspaceFilePaths,listReviewPaths,readReviewBytes,WorkspaceReadError,workspaceFileIdentity } from "./reader.ts";
+import { blobId,gitReview,gitMetadata } from "./git-review.ts";
 import { validateAndResolveWorkspacePath } from "./path-jail.ts";
 
 function check(condition:unknown):asserts condition {
@@ -31,8 +31,9 @@ function staticGif(bytes:Buffer) {
   return {width,height,bytes};
 }
 
-export function localReview(root:string,binding:string,secrets:readonly string[],kind:"pictures"|"git",
-    selected?:unknown) {
+export async function localReview(root:string,binding:string,secrets:readonly string[],kind:"pictures"|"git",
+    selected?:unknown,pulse=false,checkAccess:()=>boolean=()=>true,readGit=gitReview) {
+  const deadline=performance.now()+15000;
   const pictures=kind==="pictures";
   const suffix=pictures ? /\.(?:png|jpe?g|webp|gif)$/i :
     /\.(?:txt|md|tsv|csv|tsx?|jsx?|cjs|mjs|py|java|json|ya?ml|css|sql|toml|lock|go|rs|cpp|c|h)$/i;
@@ -42,20 +43,47 @@ export function localReview(root:string,binding:string,secrets:readonly string[]
     if (!resolved.ok || resolved.normalizedRelPath!==path) return false;
     try {checkOrdinaryText(path,secrets);return true} catch {return false}
   };
-  const git=pictures ? undefined : gitReview(root,eligible);
-  if (git?.branch) checkOrdinaryText(git.branch,secrets);
-  const paths=listWorkspaceFilePaths(root,{mayRead:eligible,mayWalk:ordinaryPath});
-  const work=new Set(paths);
-  const names=new Set([...paths,...(git?.base.keys() ?? []),...(git?.index.keys() ?? []),...(git?.conflicts ?? [])]);
-  check(names.size<=128);
-  const rows:Array<{path:string;version:string;size?:number;staged:boolean;working:boolean;outside:boolean;
-    deleted:boolean;conflict?:boolean;head?:string;index?:string;current?:string}>=[];
-  let remaining=8*1024*1024,skipped=git?.skipped ?? 0;
   const request=selected as {path:string;version:string}|undefined;
   if (selected!==undefined) check(request && typeof request.path==="string" &&
     typeof request.version==="string" && Object.keys(request).length===2);
+  function witness(stamp:string) {
+    let version;
+    if (request) {
+      check(eligible(request.path));
+      try {
+        const file=readReviewBytes(root,request.path,256*1024);
+        version=[file.contentDigest,workspaceFileIdentity(file)];
+      } catch(error) {
+        if (!(error instanceof WorkspaceReadError && error.code==="workspace_file_missing")) throw error;
+      }
+    }
+    return sha256Hex(JSON.stringify([binding,stamp,request?.path,version]));
+  }
+  if (pulse) {
+    check(!pictures);
+    const meta=gitMetadata(root);
+    const reviewStamp=witness(meta.stamp);
+    meta.confirm();
+    return {reviewStamp,items:[],skipped:0,detail:undefined,commit:undefined,branch:undefined};
+  }
+  const git=pictures ? undefined : readGit(root,eligible);
+  if (git?.branch) checkOrdinaryText(git.branch,secrets);
+  const paths=(pictures ? listWorkspaceFilePaths : listReviewPaths)(root,{mayRead:eligible,mayWalk:ordinaryPath});
+  const work=new Set(paths);
+  const names=new Set([...paths,...(git?.base.keys() ?? []),...(git?.index.keys() ?? []),...(git?.conflicts ?? [])]);
+  check(names.size<=(pictures ? 128 : 4096));
+  const rows:Array<{path:string;version:string;size?:number;staged:boolean;working:boolean;outside:boolean;
+    deleted:boolean;conflict?:boolean;head?:string;index?:string;current?:string}>=[];
+  let remaining=8*1024*1024,skipped=git?.skipped ?? 0;
+  const reviewStamp=git && witness(git.stamp);
   let detail;
+  let slice=performance.now();
   for (const path of [...names].sort()) {
+    if (performance.now()-slice>40) {
+      await new Promise<void>(resolve=>setImmediate(resolve));
+      slice=performance.now();
+      check(slice<deadline && checkAccess());
+    }
     const limit=pictures ? 1024*1024 : 256*1024;
     let file;
     try {
@@ -87,6 +115,9 @@ export function localReview(root:string,binding:string,secrets:readonly string[]
       detail={originals,staged,working};
     }
   }
+  if (git && request) check(reviewStamp===witness(git.stamp));
+  git?.confirm();
+  check(checkAccess());
   if (request) check(detail);
   const removed=rows.filter(r=>r.head && !r.index && !r.conflict);
   const items=rows.map(r=>{
@@ -94,5 +125,5 @@ export function localReview(root:string,binding:string,secrets:readonly string[]
     const from=source && source.length===1 && rows.filter(s=>!s.head && s.index===r.index).length===1 ? source[0]?.path : undefined;
     return {...r,from};
   });
-  return {items,skipped,branch:git?.branch,commit:git?.commit,detail};
+  return {reviewStamp,items,skipped,branch:git?.branch,commit:git?.commit,detail};
 }

@@ -39,9 +39,10 @@ export function referenceFile(host:AegisHostRuntime, id:Identity, ref:unknown) {
   return JSON.stringify({path,version});
 }
 
+let reviewing=false;
 export function directoryConsole(host:AegisHostRuntime,store:ReturnType<typeof createProjectStore>,auth:Identity,
   projectId:string,revision:number,linkId:string,session:string,request?:Record<string,unknown>,direct=false,
-  consoleSecrets:readonly string[]=[]) {
+  consoleSecrets:readonly string[]=[],current:()=>boolean=()=>false) {
   const {config,govDb:db} = host;
   const {runtimeEpoch,conversationId} = auth;
   const source = managedRecord(db,runtimeEpoch,conversationId);
@@ -60,18 +61,21 @@ export function directoryConsole(host:AegisHostRuntime,store:ReturnType<typeof c
       return {files:taskReview(db,auth,[...config.vault.registeredSecretMarkersForAudit(),...consoleSecrets,
         ...(config.consoleCredentials?.values() ?? [])])};
     }
-    if (request?.mode==="directoryPictures" || request?.mode==="directoryGit") {
+    if (request?.mode==="directoryPictures" || request?.mode==="directoryGit" || request?.mode==="directoryGitAccess") {
       if (!canReview || Object.keys(request).some(k=>!["projectId","revision","mode","selected"].includes(k))) return denied();
       const access=()=>managedAccess(db,auth,undefined,config.now?.() ?? Date.now());
       const initial=access();
       if (!initial) return denied();
-      try {
-        const result=localReview(initial.root,source.content_digest,
-          [...config.vault.registeredSecretMarkersForAudit(),...consoleSecrets,...(config.consoleCredentials?.values() ?? [])],
-          request.mode==="directoryPictures"?"pictures":"git",request.selected);
-        if (access()?.root!==initial.root || managedRecord(db,runtimeEpoch,conversationId)?.record_id!==source.record_id) return denied();
-        return result;
-      } catch {return denied()}
+      const pulse=request.mode==="directoryGitAccess";
+      if (!pulse && reviewing) return denied();
+      const valid=()=>current() && !workspacePaused(db,auth) &&
+        scopeAllows(db,auth.scopeId,pin.local?"read":"managed_read") && access()?.root===initial.root &&
+        managedRecord(db,runtimeEpoch,conversationId)?.record_id===source.record_id;
+      const secrets=[...config.vault.registeredSecretMarkersForAudit(),...consoleSecrets,...(config.consoleCredentials?.values() ?? [])];
+      if (!pulse) reviewing=true;
+      return localReview(initial.root,JSON.stringify([source.record_id,source.content_digest]),secrets,
+        request.mode==="directoryPictures"?"pictures":"git",request.selected,pulse,valid)
+        .catch(denied).finally(()=>{if (!pulse) reviewing=false});
     }
     if (pin.local && request?.mode==="directoryReview") {
       const root=db.prepare("SELECT root FROM directory_bindings WHERE binding_id=? AND generation=? AND detached_at IS NULL")

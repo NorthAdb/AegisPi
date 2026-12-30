@@ -13,28 +13,20 @@ function utf8(bytes:Buffer) {return new TextDecoder("utf-8",{fatal:true,ignoreBO
 
 // Inspect only conventional, bounded local metadata. No Git invocation,
 // repository configuration, external object stores or conversion filters.
-export function gitReview(root:string,eligible:(path:string)=>boolean) {
+export function gitMetadata(root:string) {
   let remaining=4*1024*1024, objects=0;
+  const metadata=new Map<string,string|undefined>();
   function read(path:string,optional=false) {
     try {
       const file=readReviewBytes(root,".git/"+path,Math.min(remaining,256*1024));
       requireGit(file.relPath===".git/"+path);
       remaining-=file.sizeBytes;
+      if (!path.startsWith("objects/")) metadata.set(path,file.contentDigest);
       return file;
     } catch(error) {
-      if (optional && error instanceof WorkspaceReadError && error.code==="workspace_file_missing") return;
+      if (optional && error instanceof WorkspaceReadError && error.code==="workspace_file_missing") {metadata.set(path,undefined);return}
       throw error;
     }
-  }
-  function object(id:string,type:string) {
-    requireGit(/^[a-f0-9]{40}$/.test(id) && ++objects<=128 && remaining>0);
-    const raw=read("objects/"+id.slice(0,2)+"/"+id.slice(2))!;
-    const data=inflateSync(raw.bytes,{maxOutputLength:Math.min(remaining,256*1024+64)});
-    remaining-=data.length;
-    const split=data.indexOf(0);
-    requireGit(split>0 && split<32 && sha1(data)===id &&
-      data.subarray(0,split).equals(Buffer.from(type+" "+(data.length-split-1))));
-    return data.subarray(split+1);
   }
   const head=utf8(read("HEAD")!.bytes).trimEnd();
   let branch:string|undefined, commit:string|undefined;
@@ -53,6 +45,25 @@ export function gitReview(root:string,eligible:(path:string)=>boolean) {
       }
     }
   } else commit=head;
+  const file=read("index",true);
+  function confirm() {
+    for (const [path,digest] of [...metadata]) requireGit(read(path,true)?.contentDigest===digest);
+  }
+  function object(id:string,type:string) {
+    requireGit(/^[a-f0-9]{40}$/.test(id) && ++objects<=512 && remaining>0);
+    const raw=read("objects/"+id.slice(0,2)+"/"+id.slice(2))!;
+    const data=inflateSync(raw.bytes,{maxOutputLength:Math.min(remaining,256*1024+64)});
+    remaining-=data.length;
+    const split=data.indexOf(0);
+    requireGit(split>0 && split<32 && sha1(data)===id &&
+      data.subarray(0,split).equals(Buffer.from(type+" "+(data.length-split-1))));
+    return data.subarray(split+1);
+  }
+  return {branch,commit,file,confirm,object,stamp:sha1(Buffer.from(JSON.stringify([...metadata])))};
+}
+
+export function gitReview(root:string,eligible:(path:string)=>boolean) {
+  const {branch,commit,file,confirm,object,stamp}=gitMetadata(root);
   const base=new Map<string,string>(),index=new Map<string,string>(),conflicts=new Set<string>();
   let skipped=0,entries=0;
   function tree(id:string,prefix:string,depth:number) {
@@ -60,7 +71,7 @@ export function gitReview(root:string,eligible:(path:string)=>boolean) {
     const data=object(id,"tree");
     for (let i=0;i<data.length;) {
       const end=data.indexOf(0,i);
-      requireGit(++entries<=256 && end>i && end+21<=data.length);
+      requireGit(++entries<=4096 && end>i && end+21<=data.length);
       const match=/^([0-7]+) ([^/\\\0\r\n]+)$/u.exec(utf8(data.subarray(i,end)));
       requireGit(match && match[2]!=="." && match[2]!=="..");
       const hash=data.subarray(end+1,end+21).toString("hex");
@@ -78,13 +89,13 @@ export function gitReview(root:string,eligible:(path:string)=>boolean) {
     requireGit(ref);
     tree(ref[1]!,"",0);
   }
-  const file=read("index",true);
+
   if (file) {
     const data=file.bytes.subarray(0,-20);
     requireGit(data.subarray(0,4).toString()==="DIRC" && data.readUInt32BE(4)===2 &&
       sha1(data)===file.bytes.subarray(-20).toString("hex"));
     const count=data.readUInt32BE(8);
-    requireGit(count<=256);
+    requireGit(count<=4096);
     let start=12;
     for(let n=0;n<count;n++) {
       const mode=data.readUInt32BE(start+24);
@@ -106,6 +117,6 @@ export function gitReview(root:string,eligible:(path:string)=>boolean) {
       requireGit(start<=data.length);
     }
   }
-  return {branch,commit,base,index,conflicts,skipped,indexVersion:file?.contentDigest,
+  return {stamp,confirm,branch,commit,base,index,conflicts,skipped,indexVersion:file?.contentDigest,
     blob:(id:string)=>utf8(object(id,"blob"))};
 }
