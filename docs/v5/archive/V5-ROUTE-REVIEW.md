@@ -44,10 +44,10 @@
 
 | 比较对象 | AegisPi 可查入口 | 对两条路线都要核对 |
 |---|---|---|
-| 主应用与使用体验 | [真实试用](../v4/releases/V4.1.0-IMPLEMENTATION.md#live-results)、[对话页](../../web/src/views/ChatView.tsx)、[认证](../../src/web/auth.ts) | 能直接获得的操作、要重建的页面或插件、首次设置、登录和升级摩擦 |
-| 运行、工具与恢复 | [Harness](../../src/runtime/harness.ts)、[Code Mode](../../src/runtime/code-mode.ts)、[请求守卫](../../src/runtime/pi-sdk/request-guard.ts)、[Worker](../../src/runtime/background-workers.ts) | 父子任务、工具真正执行点、脚本重放、停止与恢复。区分仅影响下一次请求和能否处理在途工作 |
-| 模型、许可与费用 | [模型出口](../../src/runtime/models.ts)、[授权](../../src/governance/policy.ts)、[原依据](../../src/governance/request-authority.ts)、[预算](../../src/governance/budget.ts) | 真实目标及用途、最后发送、交付、撤权及结算由谁负责。能否只用公开接口覆盖，缺证时如何降级 |
-| 个人资产与退出 | [项目状态](../../src/governance/project-store.ts)、[项目背景](../../src/runtime/project-context.ts)、[记忆](../../src/capabilities/memory/store.ts)、[恢复](../../src/governance/recovery.ts) | Markdown、治理记录、会话轨迹、审批、在途工作分别能否原样用、迁移、只读保留或需要重建。双向迁移和失败回退分别说明 |
+| 主应用与使用体验 | [真实试用](../../v4/releases/V4.1.0-IMPLEMENTATION.md#live-results)、[对话页](../../../web/src/views/ChatView.tsx)、[认证](../../../src/web/auth.ts) | 能直接获得的操作、要重建的页面或插件、首次设置、登录和升级摩擦 |
+| 运行、工具与恢复 | [Harness](../../../src/runtime/harness.ts)、[Code Mode](../../../src/runtime/code-mode.ts)、[请求守卫](../../../src/runtime/pi-sdk/request-guard.ts)、[Worker](../../../src/runtime/background-workers.ts) | 父子任务、工具真正执行点、脚本重放、停止与恢复。区分仅影响下一次请求和能否处理在途工作 |
+| 模型、许可与费用 | [模型出口](../../../src/runtime/models.ts)、[授权](../../../src/governance/policy.ts)、[原依据](../../../src/governance/request-authority.ts)、[预算](../../../src/governance/budget.ts) | 真实目标及用途、最后发送、交付、撤权及结算由谁负责。能否只用公开接口覆盖，缺证时如何降级 |
+| 个人资产与退出 | [项目状态](../../../src/governance/project-store.ts)、[项目背景](../../../src/runtime/project-context.ts)、[记忆](../../../src/capabilities/memory/store.ts)、[恢复](../../../src/governance/recovery.ts) | Markdown、治理记录、会话轨迹、审批、在途工作分别能否原样用、迁移、只读保留或需要重建。双向迁移和失败回退分别说明 |
 
 ### 证据能支持哪些推断
 
@@ -58,7 +58,7 @@
 | [§8 H8-1/2](V5-VALIDATION.md#h8-results)、[§12 H8-3](V5-VALIDATION.md#h83-results) | 六包 1.10.0 → 1.11.0 调用层兼容，旧标准配置有 42 项无法解析，88 项费率变化。配对错配被拒，旧程序误开由探针拦截。请分别估算 SDK 更新与整体应用迁移 |
 | [§9 H4](V5-VALIDATION.md#h4-results)、[§13 Job 补证](V5-VALIDATION.md#h4-job) | Windows 裸 Node 的 P6 有 12 次取消后末级仍活。WSL 静默后代也有残留。独立 Job 样本可回收，未触发真实 daemon 内部降级。区分短命令与刻意保留的终端 |
 | [§10 H2](V5-VALIDATION.md#h2-results) | 原名候选、模糊编辑、混合行尾、重叠命中、硬链接与并发手改。F2 能检出部分错误，最后检查后仍存在竞争。需查两种宿主实际调用路径 |
-| [§11 H9](V5-VALIDATION.md#h9-results)、[§14 组合补证](V5-VALIDATION.md#h9-combined)与[复验](V5-VALIDATION.md#h9-recheck)、[§15 5A–5C](V5-VALIDATION.md#h9-maintenance) | 这里包含修复前反例。对照[0026](../adr/0026-in-flight-revocation.md)及[维护验收](../v4/V4.1.1-IMPLEMENTATION.md#status)，区分需要保留的行为、可换掉的机制和可以重议的要求 |
+| [§11 H9](V5-VALIDATION.md#h9-results)、[§14 组合补证](V5-VALIDATION.md#h9-combined)与[复验](V5-VALIDATION.md#h9-recheck)、[§15 5A–5C](V5-VALIDATION.md#h9-maintenance) | 这里包含修复前反例。对照[0026](../../adr/0026-in-flight-revocation.md)及[维护验收](../../v4/V4.1.1-IMPLEMENTATION.md#status)，区分需要保留的行为、可换掉的机制和可以重议的要求 |
 | [§16 H8 × 0026](V5-VALIDATION.md#h8-adr26) | 合并修复后两端各 9 组交叉恢复。核查 Windows Worker 次数差异、WSL 与 Docker Desktop 的边界、未测的真实压缩中断。不能推断 Roam 或新工具具备相同结果 |
 | [尚待产品验收](V5-PROPOSAL.md#acceptance) | H1 同模型独立完成度、H3 计算、H5 资料保护、H6 持续许可、H7 长循环及其余组合仍有缺测。区分真实试用、替身、源码推断和产品设想 |
 
@@ -68,10 +68,10 @@
 
 | 决议 | 重点核对 |
 |---|---|
-| [0027 SDK 与执行环境](../adr/0027-pi-sdk-and-execution-environment.md) | 版本、平台、进程回收、模型目录、数据切换和退出成本 |
-| [0028 工作方式与本机信任](../adr/0028-work-modes-and-local-trust.md) | 账户级委托、受管与隔离的必要性、精确编辑、启动与工作台 |
-| [0029 计算与工具结果](../adr/0029-computation-and-tool-results.md) | 纯计算、工具发现、输出范围、图片、恢复和长循环 |
-| [0030 持续许可与项目接续](../adr/0030-project-continuity-and-grants.md) | 业务归属、用途与撤销、数据迁移量、跨重启接续 |
+| [0027 SDK 与执行环境](../../adr/0027-pi-sdk-and-execution-environment.md) | 版本、平台、进程回收、模型目录、数据切换和退出成本 |
+| [0028 工作方式与本机信任](../../adr/0028-work-modes-and-local-trust.md) | 账户级委托、受管与隔离的必要性、精确编辑、启动与工作台 |
+| [0029 计算与工具结果](../../adr/0029-computation-and-tool-results.md) | 纯计算、工具发现、输出范围、图片、恢复和长循环 |
+| [0030 持续许可与项目接续](../../adr/0030-project-continuity-and-grants.md) | 业务归属、用途与撤销、数据迁移量、跨重启接续 |
 
 ## 三、两份报告共用的交付格式
 
@@ -85,7 +85,7 @@
 
 ## 四、实证后的独立判断与处置
 
-**裁决。** AegisPi 作为唯一主应用，继续使用同一套 Pi Durable 会话。六包目标 1.12.0，前台命令采用 Node 加独立回收保护，首版不加 pi-env。保留个人业务与必要保护，约束通用层和前端的投入。[R1–R5 与长期原则](V5-PROPOSAL.md#verdict)和[四份 ADR](../README.md#v5-adrs)为准。
+**裁决。** AegisPi 作为唯一主应用，继续使用同一套 Pi Durable 会话。六包目标 1.12.0，前台命令采用 Node 加独立回收保护，首版不加 pi-env。保留个人业务与必要保护，约束通用层和前端的投入。[R1–R5 与长期原则](V5-PROPOSAL.md#verdict)和[四份 ADR](../../README.md#v5-adrs)为准。
 
 **采纳意见如何验收。** 上游复用、历史兼容退出、前端克制、个人业务独立分别落实到[逐批精简和讨论追踪](V5-IMPLEMENTATION.md#trace)与[M7.5](V5-IMPLEMENTATION.md#m75)。按[全仓清单](V5-IMPLEMENTATION.md#cost-map)复核接替者、调用方和独有反例，仍有合同的旧路径见[历史退出计划](V5-IMPLEMENTATION.md#retirement)。评审及后续讨论中的整库重建、按比例删测试、一次性拆包等建议仍按下文处置，不作为代码量指标。
 
@@ -119,7 +119,7 @@
 | 013 | 限制新增耦合 | 不新增私有表、文件头、memo 格式依赖。已有代码待有公开替代和恢复对照再迁移。旧请求审计依据不能替代当前授权表 |
 | 016 | 延期 | 专用规则按真实误判与使用量评估。停止扩张低频功能，不在首版同时替换分类、连接器、影子评测和 Docker 管线 |
 
-**历史负担复核。** 在 `35dc5e6` 的 191 个测试 TS 文件上，忽略大小写匹配 `strict`、`stage[12]`、`trustProfile` 或 `view1`，可得到 167 个命中。165 个文件引用 `node:assert/strict`，去掉该导入字符串再做同样搜索降至 84 个，精确的带引号 `strict` 值命中 20 个。此为独立复算，不能确定评审原脚本的所有细节，三个数字均非行为耦合数。[历史提交差异检查](../../tests/suites/regression.ts#L26) 对应 approvals.ts 与 effects.ts，另有锁和完整性清单。不能据该统计推导大批测试必须退役。[view1 仍有入口](../../src/web/server.ts#L537)。先确认调用方、等价替代、数据可用性和独有断言，再单独退役。
+**历史负担复核。** 在 `35dc5e6` 的 191 个测试 TS 文件上，忽略大小写匹配 `strict`、`stage[12]`、`trustProfile` 或 `view1`，可得到 167 个命中。165 个文件引用 `node:assert/strict`，去掉该导入字符串再做同样搜索降至 84 个，精确的带引号 `strict` 值命中 20 个。此为独立复算，不能确定评审原脚本的所有细节，三个数字均非行为耦合数。[历史提交差异检查](../../../tests/suites/regression.ts#L26) 对应 approvals.ts 与 effects.ts，另有锁和完整性清单。不能据该统计推导大批测试必须退役。[view1 仍有入口](../../../src/web/server.ts#L537)。先确认调用方、等价替代、数据可用性和独有断言，再单独退役。
 
 **补充建议。** 采纳上游优先、Web 克制、业务与宿主解耦。治理工作看能否消除重复判断与重复数据归属，不按删除百分比、表数、包大小或代码行数验收。Markdown 保存长期可读成果，结构化记录保存版本、证据和治理事实。先独立测试与读回，暂不拆 npm 包，不承诺带着权限一键换宿主。
 

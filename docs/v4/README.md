@@ -6,11 +6,11 @@
 
 ## 当前任务
 
-**在 v5 分支接手时**，先看[任务书](../planning/V5-IMPLEMENTATION.md)和 [M8 交接](../planning/V5-M8-ACCEPTANCE.md#handoff)。M0–M7 的[专项记录](../planning/V5-IMPLEMENTATION.md#record)按原时点理解。[M7.5 V30](../planning/V5-M75-CLOSURE.md#v30)与 [M7.6 最终 B1–B3](../planning/V5-M76-REVIEW.md#m76-final-b)已本地签收。当前使用[全新安装与同构建恢复](../planning/V5-INSTALLATION.md)，可信本机按 [0035](../adr/0035-trusted-local-execution.md)默认关闭。[M8 候选](../planning/V5-M8-RESULTS.md)已完成真实模型取样。短时冷开、纠正、项目隔离和受控时钟已核对，[自然跨周](../planning/V5-M8-ACCEPTANCE.md#week)由用户发布后另验。[三项结论](../planning/V5-M8-RESULTS.md#decision)按用户调整后的范围分别记录。Python 真实模型自主复验未验，移至 v5.1。后续核对见 [v5.0.0 发行说明](../v5/CHANGELOG.md)与[最终候选复核](../planning/V5-M8-RESULTS.md#release-checks)。
+本目录保留 v4 手册与历史验收。维护请使用 [v4 分支](https://github.com/NorthAdb/AegisPi/tree/v4)。v5.1 开发直接看[当前任务](../planning/V5.1-IMPLEMENTATION.md#s0)，v5.0 发行记录查[研发档案](../v5/archive/README.md)。
+
+[设计](AEGISPI-V4-MASTER-BLUEPRINT.md) · [架构](ARCHITECTURE.md) · [开发手册](DEVELOPMENT.md) · [测试入口](../../tests/README.md) · [历史审计](releases/V4.1.0-GEMINI-REVIEW.md)
 
 **v4.1.1 独立维护**　[在途撤权 ADR-0026](../adr/0026-in-flight-revocation.md) 已采纳。[维护任务书](V4.1.1-IMPLEMENTATION.md)列出[三批实施](V4.1.1-IMPLEMENTATION.md#batches)与[验收矩阵](V4.1.1-IMPLEMENTATION.md#acceptance)。[原始交接记录](V4.1.1-GEMINI-HANDOFF.md)保留审计前状态。[PR #10](https://github.com/NorthAdb/AegisPi/pull/10) 已合入 v4，v4 系列发行基线仍为 v4.1.0。
-
-**v5 设计与前置证据。** [愿景与流程](../planning/V5-PROPOSAL.md#flows)说明工作路径。[五项裁决与长期原则](../planning/V5-PROPOSAL.md#verdict)确定 AegisPi 为唯一主应用，六包已升至 1.12.0，首版不加 pi-env。见[v5 ADR 与共同放行条件](../README.md#v5-adrs)、[Web 设想](../planning/V5-PROPOSAL.md#web)、[选型复核](../planning/V5-ROUTE-REVIEW.md#outcome)和 [E1–E3 实证](../planning/V5-VALIDATION.md#evidence-e)。下文仍记录 v4.1 的开发与验收基线，v5 分支按 [ADR-0027](../adr/0027-pi-sdk-and-execution-environment.md) 锁定 1.12.0。
 
 **v4.1.0 已发布**　[版本说明与限制](CHANGELOG.md#v410) · [交付与验收档案](releases/V4.1.0-IMPLEMENTATION.md#status) · [PR #9 检查](https://github.com/NorthAdb/AegisPi/pull/9/checks)。[隔离实例试用记录](releases/V4.1.0-IMPLEMENTATION.md#live-trial)列出真实模型表现、修复与未验证项。试用已停机，取消研究的一笔请求保留费用上界，实际费用待核。
 

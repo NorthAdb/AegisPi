@@ -2,7 +2,7 @@
 
 这一版围绕项目接续、资料使用和可信本机工作展开。新建一个项目，保存目标、限制和下一步。以后选回项目，可以从已确认的进度继续。执行程序时，可以从回执核对实际退出状态及后续验证。
 
-[安装与恢复](../planning/V5-INSTALLATION.md) · [工程与真实取样](../planning/V5-M8-RESULTS.md#release-checks) · [v4 维护分支](https://github.com/NorthAdb/AegisPi/tree/v4)
+[安装与恢复](INSTALLATION.md) · [工程与真实取样](archive/V5-M8-RESULTS.md#release-checks) · [v4 维护分支](https://github.com/NorthAdb/AegisPi/tree/v4)
 
 ## 从 v4 到 v5
 

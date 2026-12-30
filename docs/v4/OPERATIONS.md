@@ -1,6 +1,6 @@
 # AegisPi v4.1 部署与维护
 
-> v5 候选使用[全新目录与同构建配对恢复](../planning/V5-INSTALLATION.md)。本页保留 v4.1 维护步骤和早期隔离演练记录。请勿对 v5 使用旧版升级命令或旧数据目录。
+> v5 使用[全新目录与同构建配对恢复](../v5/INSTALLATION.md)。本页保留 v4.1 维护步骤和早期隔离演练记录。请勿对 v5 使用旧版升级命令或旧数据目录。
 
 [首次安装](../../README.md#双端快速启动) · [Windows](#windows) · [Linux](#linux) · [备份](#backup) · [旧数据兼容](#upgrade) · [恢复](#restore) · [排障](#trouble) · [停用](#retire)
 

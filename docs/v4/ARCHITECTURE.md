@@ -1,6 +1,6 @@
 # AegisPi v4.1 系统架构
 
-> v5 分支请先看[候选说明与验证范围](../planning/V5-M8-RESULTS.md)和[全新安装与配对恢复](../planning/V5-INSTALLATION.md)。以下保留 v4 记录。
+> 以下为 v4 记录。v5.1 开发查[当前阶段](../planning/V5.1-IMPLEMENTATION.md#s0)，v5.0 使用查[安装与恢复](../v5/INSTALLATION.md)。
 
 [项目首页](../../README.md) · [使用指南](GUIDE.md) · [设计决议](../README.md#架构决策) · [测试入口](../../tests/README.md)
 
@@ -12,7 +12,7 @@
 
 **v5 分支的受管目录。** 在标准档 Stage 3 空白对话中关联普通项目，展开「受管目录」，输入独立资料目录的绝对路径，核对版本范围、是否允许另存和前台模型目标。确认后仅本会话有效，最多七天。重新为同一项目绑定目录会替换原许可。默认仅当前版本，目录变化后需重新核对。勾选包含新增和修改后，才可选择新建与另存。旧文件保留，可在「查看文件和产物」引用版本。已读取的文件失效会限制原对话。默认不授予索引、命令、后台处理、压缩或摘要。严格档不开放此入口。
 
-**纯计算。** 标准前台在范围允许时默认使用 QuickJS。配置 `codeModeEnabled: false` 关闭，只有显式 true 才可按原合同使用只读桥接。计算不提供宿主文件、命令、网络或持久存储。受管直接工具负责读取和落盘。具体限制见 [M5 记录](../planning/V5-IMPLEMENTATION.md#m5-evidence)。
+**纯计算。** 标准前台在范围允许时默认使用 QuickJS。配置 `codeModeEnabled: false` 关闭，只有显式 true 才可按原合同使用只读桥接。计算不提供宿主文件、命令、网络或持久存储。受管直接工具负责读取和落盘。具体限制见 [M5 记录](../v5/archive/V5-IMPLEMENTATION.md#m5-evidence)。
 
 **v5 分支差异。** [工具判断](../../src/runtime/tool-access.ts)按现行配置、范围与会话限制过滤 Pi 提供的工具，发现、脚本和直接调用各取允许的集合。授权与效果提交仍在执行点复核。按 [ADR-0030](../adr/0030-project-continuity-and-grants.md)，标准档普通项目可另选持续许可，绑定当前项目、事实版本、确切目标和用途。新对话从当前关联重建，按需另授必要压缩。独立摘要、导出与单次原句核对仍各自确认。下文的进程内确认对应 v4.1 及 v5 保留的临时路径。
 
@@ -148,6 +148,6 @@ sequenceDiagram
 - **治理库** `aegis-gov.sqlite` 保存业务记录，使用 WAL、FULL 和外键检查。检索索引可以重建，来源、授权和账务需要保留。
 - **执行库** `pi-durable.sqlite` 使用 WAL 和 NORMAL，由 Pi 持有。运行时通过适配器接入，业务模块不直接读取私有表。
 
-先停机，再备份整个数据目录、Vault 和恢复凭据所需的材料。按[升级与恢复](OPERATIONS.md#upgrade)在隔离副本中核对两库配对、恢复权限和未决账务。首次打开 v24 治理库时[迁移到 v25](../../src/governance/project-schema.ts)。旧版可能不拒绝高版本，禁止用旧程序打开升级后的双库。
+先停机，再备份整个数据目录、Vault 和恢复凭据所需的材料。按[升级与恢复](OPERATIONS.md#upgrade)在隔离副本中核对两库配对、恢复权限和未决账务。首次打开 v24 治理库时[迁移到 v25](https://github.com/NorthAdb/AegisPi/blob/5318c4136f1f5e25889cb20676c161edd94779f3/src/governance/project-schema.ts)。旧版可能不拒绝高版本，禁止用旧程序打开升级后的双库。
 
 [双库配对决议](../adr/0003-week1-budget-attribution-and-paired-recovery.md) · [运行时边界](../adr/0008-v3-runtime-boundary-and-cross-platform-governance.md) · [存储和迁移契约](DEVELOPMENT.md#storage) · [本版验收范围](CHANGELOG.md#v410)

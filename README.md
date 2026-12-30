@@ -2,7 +2,9 @@
 
 **v5.0.0 · 运行在自己电脑上的个人 AI 工作台**
 
-[快速启动](#双端快速启动) · [安装与恢复](docs/planning/V5-INSTALLATION.md) · [版本变化](docs/v5/CHANGELOG.md) · [验证与限制](#开发与验证) · [文档中心](docs/README.md) · [v4 维护分支](https://github.com/NorthAdb/AegisPi/tree/v4)
+> 本页介绍[已发布的 v5.0.0](https://github.com/NorthAdb/AegisPi/tree/v5.0.0)。当前分支为 v5.1 开发版，使用全新隔离目录。见[试用说明](docs/v5.1/PREVIEW.md)与[开发接续](docs/planning/V5.1-IMPLEMENTATION.md#s0)。
+
+[快速启动](#双端快速启动) · [安装与恢复](docs/v5/INSTALLATION.md) · [版本变化](docs/v5/CHANGELOG.md) · [验证与限制](#开发与验证) · [文档中心](docs/README.md) · [v4 维护分支](https://github.com/NorthAdb/AegisPi/tree/v4)
 
 AegisPi 把对话、资料和执行结果放在项目里。学到一半的课程，换个对话还能从上次确认过的进度继续。整理一批资料，可以追到原文再决定是否更新知识页。修复一段程序，可以核对它读了什么、改了哪里、检查有没有真的跑过。
 
@@ -35,7 +37,7 @@ npm run typecheck
 npm run build --prefix web
 ```
 
-把下文的 `<新目录>` 换成属于自己的全新绝对路径，放在仓库外。两次检查应分别返回 `empty` 和 `current`。若不符合预期，先看[安装身份和恢复限制](docs/planning/V5-INSTALLATION.md#普通重启和恢复)，保留现场。
+把下文的 `<新目录>` 换成属于自己的全新绝对路径，放在仓库外。两次检查应分别返回 `empty` 和 `current`。若不符合预期，先看[安装身份和恢复限制](docs/v5/INSTALLATION.md#普通重启和恢复)，保留现场。
 
 ```sh
 node src/index.ts --data-dir "<新目录>" --check-installation
@@ -56,7 +58,7 @@ export AEGISPI_DATA_DIR="<新目录>"
 bash scripts/manage-local.sh open
 ```
 
-[取得本机登录口令、检查状态和停机](docs/planning/V5-INSTALLATION.md#console) · [配对备份与离线核对](docs/planning/V5-INSTALLATION.md#普通重启和恢复)
+[取得本机登录口令、检查状态和停机](docs/v5/INSTALLATION.md#console) · [配对备份与离线核对](docs/v5/INSTALLATION.md#普通重启和恢复)
 
 首次登录后，在设置中选择供应商、模型和接收地址，填入专用 API Key 并核对授权范围。搜索框可留空。根据模型支持的能力在对话中选择思考档。调用供应商可能产生费用。
 
@@ -73,11 +75,11 @@ bash scripts/manage-local.sh open
 
 供应商会收到经授权的对话与资料。可以本地读取的内容仍需单独核对模型披露许可。可信本机的项目资料、账户执行委托和一般命令诊断分开授权。只对自己信任的代码和脚本开放执行权限。
 
-停止任务不会回滚已发生的效果。一笔已经开始的文件写入可能完成。若显示未决，先核实实际文件、命令回执或外部记录，再决定如何处理。详见[可信前台的限制](docs/planning/V5-INSTALLATION.md#local)。
+停止任务不会回滚已发生的效果。一笔已经开始的文件写入可能完成。若显示未决，先核实实际文件、命令回执或外部记录，再决定如何处理。详见[可信前台的限制](docs/v5/INSTALLATION.md#local)。
 
 ## 开发与验证
 
-[工程测试入口](tests/README.md) · [架构决策](docs/README.md#v5-adrs) · [M8 验收记录](docs/planning/V5-M8-RESULTS.md#release-checks) · [GitHub Actions](https://github.com/NorthAdb/AegisPi/actions/workflows/ci.yml)
+[工程测试入口](tests/README.md) · [架构决策](docs/README.md#v5-adrs) · [M8 验收记录](docs/v5/archive/V5-M8-RESULTS.md#release-checks) · [GitHub Actions](https://github.com/NorthAdb/AegisPi/actions/workflows/ci.yml)
 
 v5.0.0 的工程验收覆盖 Windows、原生 Linux、真实浏览器和容器。短时冷启动、纠正项目进度和切换项目已用真实模型取样。**自然跨周尚未实测**。Python 工程正反例已通过，真实模型自行诊断、修复、按原参数复验并核对产物的完整过程仍未验，留待 v5.1。
 

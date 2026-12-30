@@ -1,6 +1,6 @@
 # AegisPi v4.1 使用指南
 
-> v5 分支请先看[候选说明与验证范围](../planning/V5-M8-RESULTS.md)和[全新安装与配对恢复](../planning/V5-INSTALLATION.md)。以下保留 v4 记录。
+> 以下为 v4 记录。v5.1 开发查[当前阶段](../planning/V5.1-IMPLEMENTATION.md#s0)，v5.0 使用查[安装与恢复](../v5/INSTALLATION.md)。
 
 [功能全景](FEATURES.md) · [安装与启动](../../README.md#双端快速启动) · [首次试用](#trial) · [模型设置](#models) · [遇到异常](#遇到异常) · [部署维护](OPERATIONS.md) · [已知限制](CHANGELOG.md#limits)
 
