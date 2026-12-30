@@ -2,7 +2,7 @@
 
 [任务书](../planning/V5.1-IMPLEMENTATION.md) · [矩阵](../planning/V5.1-ACCEPTANCE.md) · [决策](../adr/0037-v51-evidence.md)
 
-**接续见 [S3.5](#s35)，正在实施 [S3.5](../planning/V5.1-IMPLEMENTATION.md#s3)。** 历史候选见 [candidate03](#candidate03)。下列各批描述当时的提交、授权和实测状态，较早的待测或零费用记录只限原时点。
+**接续见 [S4](#s4)，正在实施 [S4](../planning/V5.1-IMPLEMENTATION.md#s4)。** 历史候选见 [candidate03](#candidate03)。下列各批描述当时的提交、授权和实测状态，较早的待测或零费用记录只限原时点。
 
 **B00 开始时**　仅本地开发。未接入正式资料，未授权真实模型费用，实际支出 0。没有消费留出题、推送、CI 或发行。本轮证据根为仓库外 `v51-implementation`。每批用 Git 提交、测试时的源码树及构建身份关联，追加记录不覆盖首败。英文 PASS 只适用于表中实际范围。
 
@@ -424,3 +424,13 @@ Windows 同上。S3.5/a704ef7/Windows/20261230-*。164818 的 node tests/browser
 - 任务面板使用已有授权快照最近 64 次登记及全部未决键，按原键只读核对。搜索面板隔离组合按键，失去对应能力时不显示旧结果。165014 的 npm.cmd --prefix web run build、node tests/browser/usage.ts、node tests/browser/search-interactions.ts、node tests/browser/learning-note.ts、node tests/browser/todo-draft.ts 均退出 0。
 - 真实浏览器核对打开、登录过期、草稿、原键、键盘定位与焦点恢复、触屏双倍缩放、项目学习与纠正、时区、例程草稿取消。检索冷开聊天 643 ms、工作区 220 ms，纯键盘定位零指针操作。原键切换保持两笔请求，学习五笔，取消例程无调度和模型。开发路径见 S3.1、S3.3。组合事件为注入，未覆盖系统中文输入法、v5.0 同口径点击对照和全部实机条件。
 - 已核草稿 PR 13 开放，head 6b48b90，base 3f246d5，尚未推送。下一项 S4 工程检查。S3.2 打包产品能力与双平台证明等缺口仍阻塞最终验收。
+
+<a id="s4"></a>
+
+## S4 · 工程验证进行中
+
+首个工程检出 12c5f3609b4e670886b06fa8c1f4c24bf391c8d5。树 4ce574c03a253bee9c63fef55e1a6f84e70d9e94，src f94ad5f84f546b6f43db530964eb069d66694544，web/src ad5708bbb85867f1dff1768eefec80a19582146b。构建 0344aab4e32c9147c3ed008188b5900ee49136f291aed8c6111311fc33e22322。Windows Node 22.23.5、SQLite 3.54.1、npm 10.9.9。证据 S4/12c5f36/Windows。
+
+- 独立检出 20261230-165328 两端 npm ci --prefer-offline --no-audit --no-fund（前端加 --prefix web）、npm run typecheck、npm run build --prefix web、node tests/suites/regression.ts --check-foundation 均退出 0。node tests/check-infrastructure.ts 退出 1，独立清单漏列桌面快捷方式、历史、续写、Git 规模和写回反例。165719 原检出 quick 在同项失败，其余两项未运行。修订独立清单保留负例，165641 主工作区同命令复验退出 0。
+- 17 个待公开提交审查后首次推送连接被重置，核实远端未变，以单次 HTTP/1.1 正常追加成功。草稿 PR 13 头同检出，基线 3f246d5，合并测试 88b53c393721177d26d8f431eb59966f167f62bd 双亲与树核实。Run 52716029835 attempt 1 的清单自检同败，三个下游作业跳过。其他作业待核实。
+- 两个 Watchdog 作业均成功。每端交替 60 对，脚本逐会话断言恰好两次物理请求，额外请求零。读取两个原始数组按相同下标相减并排序，取第 30 和 57 项，Windows 1.871 / 12.719 ms，Ubuntu −2.722 / 45.661 ms，与原结果一致。原始数值与复算见 CI52716029835-attempt1 下 163149761169、163149761387。未启动 S5，未增加真实模型费用。
