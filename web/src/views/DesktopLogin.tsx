@@ -40,6 +40,10 @@ async function enter(token?:string) {
 export function DesktopLogin(){
   const [phase,setPhase]=useState<"checking"|"manual"|"expired"|"error">("checking");
   const [token,setToken]=useState("");
+  useEffect(()=>{
+    document.title="AegisPi · "+(phase==="checking" ? "正在核对本机启动" :
+      phase==="expired" ? "请重新打开" : phase==="error" ? "登记未完成" : "本机登录");
+  },[phase]);
   useEffect(()=>{void enter().then(ok=>{if(!ok)setPhase("manual")}).catch(()=>setPhase("expired"))},[]);
   return <main className="login-screen"><section className="login-card space-y-4">
     <h1 className="text-xl font-semibold">AegisPi · 本机桌面</h1>

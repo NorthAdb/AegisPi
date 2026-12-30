@@ -483,3 +483,15 @@ Run 52716029835 attempt 1 最终 6 成功、3 失败、3 跳过。另两项失�
 - 20261230-201914，隔离检出 node evals/v5-m7/host-recovery.ts --browser、node evals/v5-m7/continuation.ts --browser、node evals/v5-m5/report.ts --browser、node tests/browser/local-review.ts、node tests/browser/desktop.ts、node tests/browser/learning-note.ts 均退出 0。四切点各重开两次，未知效果禁止续接，保留草稿。迟到 A 拒绝，B 去重。两种报告、Git 暂存与手改、撤权、原索引、新宿主与新浏览器配对、学习进度纠正与撤销通过。未进行整机重启、真实休眠或正式数据接入。
 - Windows 163259164009、Ubuntu 163259164097 各 60 对 Watchdog，原始数组独立复算 p50 / p95 增量 0.102 / 12.259、5.917 / 164.654 ms，额外请求 0，见 CI52748483129-attempt1。
 - 202151，加测试修正，node evals/v5-m6/projects.ts --account-only、npm.cmd run typecheck、node tests/suites/regression.ts --check-foundation 均退出 0。仅委托、有无诊断两种选择，执行中 shell 可用且禁止读文件，命令实际写入一次，结束后 shell 和读取均不可用，持久授权分别保留。
+- Run 52748483129 attempt 1，已核 12 项合并检出，10 通过、2 失败。Windows 163259164024 通过系统管理与配对备份，后在 projects.ts:155 复现结束后失权断言不符。Ubuntu 163259163850 进入 v5-ci 后 local-review.ts:119 等待项目面板超时，3 通过、1 失败、39 未运行。两端关注作业及 Windows Chrome 通过。
+
+### S4 第五轮工程检出
+
+审查一提交两文件后普通推送，380166b96eb5bb756827a515ab9bff8efec703c8，合并测试 5889c76851d0718b1ad16fa0bee6928cc75dd6bc，双亲核实，树 bd09c27d08f85a1dde3c8aa04ec8679ecd67e5e5 与 head 相同。隔离检出 checkProgram 通过，构建仍为 cc15aff858dac73cb01f80d7dd4d88cf1398248948815fe6165cfff4be9a1fc0。Run 52749164882。S4/380166b/Windows 分列。
+
+- 20261230-202312，Python 3.12.9、JDK 与 javac 21.0.10、Git 2.54.0.windows.1，锁定 Node、SQLite 和 npm。node evals/v5-m6/files.ts 及 node evals/v5-m6/projects.ts 分别 --environment-only、--java-only、--ts-only、--docs-only、--git-only 均退出 0。--python-only 退出 1，F08 一正八反、带空格路径回溯通过，创建虚拟环境后缩进修复的首次失败触发可能变化保护，未编辑、未复验。
+- 202911 独立探针三次真实非零，未见文件元数据差异。202931 临时诊断加载器观察版本扫描，--python-only 退出 0。缩进反例 25 个条目，非零命令前后无差异，仅编辑改变原脚本。未放宽保护，首败原因未确定。203147 的 --association-only 退出 0。
+- Windows 163261457775、Ubuntu 163261458109 各 60 对，逐会话两次物理请求，原始数组独立复算增量 p50 / p95 为 1.3135 / 9.9126、1.7768 / 24.8822 ms，额外请求 0。Ubuntu 163261457895 再现文件审阅等待超时。
+- Run 52749164882 attempt 1 结束，11/12，Windows 项目与安装恢复已通过。203147 的 node evals/v5-m6/projects.ts --python-only 无诊断加载退出 0，含缩进修复、字面参数、无缓存包导入及隔离解释器。保留 202312 间歇首败。
+- 380166b 加工作区差异，204133 的 node tests/browser/local-review.ts 在 Edge 和 Chrome 分别退出 0，npm.cmd run typecheck 退出 0。显式前置页面、等待在线可见、当前会话、快照与项目控件，待原生 Linux 分辨失败阶段。
+- 203657–203939 的隔离 Windows Shell 探针先遇 SQLite 警告，随后未在观察期内识别登记表单。204251 的 npm.cmd run build --prefix web 与 node tests/browser/desktop.ts 退出 0，浏览器验证阶段标题、过期、复登与注销锁定。204332 实际 .lnk 识别登记页。204446 中断后无对应进程，原库只读核对桌面会话与预留均 0。204842 探针编码解析失败，204853 修正探针 BOM 后 powershell.exe -NoProfile -NonInteractive -File desktop.ps1 退出 0。隔离 Edge 专用资料，经真实快捷方式及表单登记，关闭浏览器及受管宿主，再启动同一快捷方式免输口令，桌面会话 1 → 2，预留始终 0。未测物理双击及整机重启。

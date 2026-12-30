@@ -113,9 +113,14 @@ try {
     await page.send("Emulation.setDeviceMetricsOverride",{width:1280,height:860,deviceScaleFactor:1,mobile:false});
     await page.send("Network.setCookie",{url:origin,name:cookie.slice(0,equals),value:cookie.slice(equals+1),httpOnly:true});
     await page.send("Page.navigate",{url:origin});
+    await page.send("Page.bringToFront");
     const click=(s:string)=>clickConsole(page,s);
-    await page.waitFor("!!document.querySelector('[data-nav-view=chat]')");
-    await click('[data-conversation-item="'+conversationId+'"]');
+    await page.waitFor("!document.hidden && navigator.onLine && !!document.querySelector('[data-nav-view=chat]')");
+    const thread='[data-conversation-item="'+conversationId+'"]';
+    await click(thread);
+    await page.waitFor(`document.querySelector(${JSON.stringify(thread)})?.getAttribute('aria-current')==='true'`);
+    await page.waitFor("!!document.querySelector('[data-action=compact-context]')");
+    await page.waitFor("!!document.querySelector('[data-chat-project] summary')");
     await click("[data-chat-project] summary");
     await click("[data-managed-files] summary");
     await click("[data-review-git]");

@@ -45,6 +45,7 @@ try {
   };
   await visit();
   await page.waitFor("!!document.querySelector('input[type=password]')");
+  await page.waitFor("document.title==='AegisPi · 本机登录'");
   assert.equal(count(),0);
   await page.evalJs("document.querySelector('input').focus()");
   await page.send("Input.insertText",{text:token});
@@ -60,6 +61,7 @@ try {
   host.govDb.exec("UPDATE sessions SET expires_at=1");
   await visit();
   await page.waitFor("!!document.querySelector('[role=alert]')");
+  await page.waitFor("document.title==='AegisPi · 请重新打开'");
   assert.equal(count(),1);
   const oldIdentity={pin,url,profile:browser.profileDir,pid:browser.child.pid};
   await page.send("Page.navigate",{url:"about:blank"});
