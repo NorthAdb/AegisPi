@@ -463,3 +463,10 @@ Run 52716029835 attempt 1 最终 6 成功、3 失败、3 跳过。另两项失�
 - 358c7b1/Windows/20261230-195616，node tests/runtime/operations.ts 退出 0，保持原 10 秒导航时限并记录子进程状态。实际检测到导航和并发拒绝共用 6743 ms，错误实例与端口被拒，停机、备份和八组页面观测通过。首败原因未确定。node evals/v5-m6/projects.ts 分别 --withdraw-only、--effects-only 退出 0，含两轮终态写入失败与撤权后零追加。--iterative-only 首败退出 1，未显式请求文件详情。
 - 4653ff0/Windows/20261230-200044，补显式文件选择和转发拒绝，node evals/v5-m6/projects.ts --iterative-only 再次退出 1。命令正常返回时未核对命令期间变化，重命名缺少原路径。200204 同入口退出 0。成功且结果可用时复用版本扫描，仅补观察，不新增未决效果。原路径消失、新增路径、事后重建分列。跨轮 7/7/0 与独立命令、连续编辑 2 到 3 到 5、单步与任务净差异、用户后改保全、清理后不可读取均通过。npm.cmd run typecheck 退出 2，历史比较函数未保持作用域收窄，改为校验之后定义闭包。
 - 4653ff0/Windows/20261230-200319，npm.cmd run typecheck、npm.cmd run build --prefix web、node tests/suites/regression.ts --check-foundation、node evals/v5-m6/host.ts --browser 均退出 0。前端主包 529.44 kB 有体积提示。原页面隐藏 18071 ms 继续，关闭、刷新、断网、冻结、进程退出分别 133、103、87、14645、116 ms 观察到失权。停止后单次派发，故障注入丢失接纳后原草稿保留、待核实键一个、额外请求零。
+
+### S4 第三轮工程检出
+
+27a911dae8e60c2d6be54ccb563cc9c6937a429c，树 2b68596af283a7c5c85937c4074c4887fd1bd294，src 6a51233427438b6dc487d17df1bea8d2b37ec7e0，web/src 8e87ee958321c18339f8e62d02425b145136e15e。隔离检出 checkProgram 通过，构建 cc15aff858dac73cb01f80d7dd4d88cf1398248948815fe6165cfff4be9a1fc0。审查两个提交 14 文件后普通推送，PR 13 草稿对 v5，合并测试 c3506b932f16ed5adeb10a9e85d3db1939236f3e 双亲和树一致，Run 52746485789。S4/27a911d/Windows 下分列。
+
+- CI52746485789-attempt1，Windows 163252387117、Ubuntu 163252387125 各 60 对，脚本逐会话断言两次物理请求，原始数组成对相减排序独立复算增量 p50 / p95 为 0.999 / 12.921、1.283 / 13.335 ms，额外请求均为零。
+- 20261230-200641 npm.cmd run build --prefix web 退出 0，node tests/runtime/operations.ts 退出 1，较长检出路径导致快捷方式验证失败。200740 COM 试验 240、259、260、280、340、510 字符，GetLink.Arguments 最长读回 259，System.Link.Arguments 均完整。200749 的 node tests/governance/desktop-shortcut.ts --occupied 加长多语言路径退出 1。改用完整扩展属性严格比对，200805 同命令、node tests/runtime/operations.ts、node tests/suites/regression.ts --check-foundation 退出 0，热开及并发检查 6744 ms。

@@ -35,9 +35,11 @@ if (windows) {
       $link.Arguments = $env:LINK_ARGS
       $link.WorkingDirectory = $env:LINK_REPO
       $link.Save($env:LINK_PATH)
-      $saved = $folder.ParseName($name).GetLink
+      # GetLink.Arguments truncates at 259 UTF-16 units.
+      $item = $folder.ParseName($name)
+      $saved = $item.GetLink
       if ($saved.Path -ne $env:LINK_EXE -or $saved.WorkingDirectory -ne $env:LINK_REPO -or
-          ![string]::Equals($saved.Arguments,$env:LINK_ARGS,[StringComparison]::Ordinal)) { throw 'Invalid shortcut' }
+          ![string]::Equals($item.ExtendedProperty('System.Link.Arguments'),$env:LINK_ARGS,[StringComparison]::Ordinal)) { throw 'Invalid shortcut' }
     `],{windowsHide:true,env:{...process.env,LINK_PATH:temp,LINK_EXE:exe,LINK_ARGS:args,LINK_REPO:repo}});
   } catch (error) {unlinkSync(temp);throw error}
 } else {

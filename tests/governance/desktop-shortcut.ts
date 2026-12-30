@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { removeTestScratch } from "../support/scratch.ts";
 
 const root=realpathSync.native(mkdtempSync(join(tmpdir(),"aegis-shortcut-")));
-const data=join(root,process.platform==="win32"?"新 实例 한글 🧪":"新 实例");
+const data=join(root,process.platform==="win32"?"新 实例 한글 🧪 "+ "long-".repeat(12):"新 实例");
 const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!/^AEGISPI_/i.test(key)));
 const run=(file:string,args:string[])=>spawnSync(file,args,{encoding:"utf8",timeout:120000,windowsHide:true,env});
 const init=run(process.execPath,["src/index.ts","--data-dir",data,"--initialize-only"]);
@@ -46,7 +46,7 @@ try {
     assert.equal(realpathSync.native(cwd),realpathSync.native(process.cwd()));
     assert.equal(args,'-NoProfile -WindowStyle Hidden -File "'+join(process.cwd(),"scripts/manage-local.ps1")+
       '" -Action desktop -NodeExe "'+process.execPath+'" -DataDir "'+data+'" -Port '+port);
-    assert(before.includes(Buffer.from(args,"utf16le")));
+    assert(args.length>259 && before.includes(Buffer.from(args,"utf16le")));
     if (process.argv.includes("--occupied")) {
       const child=spawn(target,["-NoProfile","-NonInteractive","-Command",[
         "$ErrorActionPreference='Stop'",
