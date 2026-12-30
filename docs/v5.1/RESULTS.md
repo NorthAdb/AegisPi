@@ -2,7 +2,7 @@
 
 [任务书](../planning/V5.1-IMPLEMENTATION.md) · [矩阵](../planning/V5.1-ACCEPTANCE.md) · [决策](../adr/0037-v51-evidence.md)
 
-**接续见 [S3.3](#s33)，正在实施 [S3.3](../planning/V5.1-IMPLEMENTATION.md#s3)。** 历史候选见 [candidate03](#candidate03)。下列各批描述当时的提交、授权和实测状态，较早的待测或零费用记录只限原时点。
+**接续见 [S3.4](#s34)，正在实施 [S3.4](../planning/V5.1-IMPLEMENTATION.md#s3)。** 历史候选见 [candidate03](#candidate03)。下列各批描述当时的提交、授权和实测状态，较早的待测或零费用记录只限原时点。
 
 **B00 开始时**　仅本地开发。未接入正式资料，未授权真实模型费用，实际支出 0。没有消费留出题、推送、CI 或发行。本轮证据根为仓库外 `v51-implementation`。每批用 Git 提交、测试时的源码树及构建身份关联，追加记录不覆盖首败。英文 PASS 只适用于表中实际范围。
 
@@ -406,3 +406,11 @@ Windows 同上。S3.3/6b9f81b/Windows/20261230-*。使用独占实例目录下 f
 - 163706 的 node tests/governance/file-history.ts、根 tsc 退出 0。163835 宿主首败退出 1，期待一条而实际为零。原回执只存两端各 12 位摘要。保留回执格式，按原操作及绑定定位，密文内的完整摘要验证重建。163932 同单测与 node evals/v5-m6/host.ts 均退出 0。
 - 164037 的 npm.cmd --prefix web run build、node evals/v5-m6/host.ts --browser 退出 0，真实浏览器可打开并收起编辑差异。此后列表改为仅解密时间头。164301 的历史单测、node node_modules/typescript/bin/tsc --noEmit、node tests/governance/installation.ts、node evals/v5-m6/host.ts 均退出 0。含 UTF-8、BOM、混合换行、密钥替换、两种篡改、重开、容量与到期边界、重复清理。真实配对还原不带可选正文或开关，7 种坏清单、3 处切断、错配执行库防护通过。
 - 到期拒读，手动清理才释放空间。仍缺清理崩溃、长期规模、原生 Linux 及最新浏览器联合验证。未签收完整 FR。下一项 S3.4。
+
+<a id="s34"></a>
+
+## S3.4 · 单文件撤销与轻量保存的独立关闭依据
+
+Windows 同上。S3.4/26f4085/Windows/20261230-*。164459 与 164521 的 node tests/runtime/writeback-races.ts 均退出 0。两种操作分别在真实文件版本核对后由独立进程完成手改、同名替换、硬链接和改后还原。版本核对能发现变化，但不能阻止核对和实际写入之间出现新写者。没有调用覆盖原件的实现。
+
+164521 的 node evals/v5-m6/host.ts、node node_modules/typescript/bin/tsc --noEmit 与 npm.cmd --prefix web run build 均退出 0。两类模拟确认分别重复请求两次均被拒绝，核原字节、任务证据、模型笔数不变。按 0046 独立关闭撤销和轻量保存，保留只读比较，界面及试用说明披露。未证明任一平台具备提交临界区的保护条件。下一项 S3.5。

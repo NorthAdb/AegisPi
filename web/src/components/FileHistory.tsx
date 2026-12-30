@@ -44,6 +44,7 @@ export function FileHistory({identity}:{identity:Identity}) {
   return <details ref={panel} data-file-history onToggle={e=>e.currentTarget.open?void load("list"):hide()}>
     <summary>本机加密历史 · 只读比较</summary>
     <p>开启后，本实例仅保留后续合资格直接编辑的写前内容及差异。保留 30 天，总容量 256 MiB。普通配对备份不含正文，恢复后可能无法查看。关闭停止新增，已有记录可单独清理。</p>
+    <p>单文件撤销和轻量保存均未开放，无法排除其他程序在确认后修改原件。</p>
     {status && history ? <div className="space-y-2">
       <p>全实例{status.enabled?"已开启":"已关闭"} · {status.used} 字节 · {status.count} 条
         {status.halted && " · 容量不足或存储异常，已停止新增"}</p>

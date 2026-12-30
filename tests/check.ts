@@ -29,7 +29,7 @@ const groups = {
   "v5-ci": ["v5 自足增量",
     "tests/runtime/work-baseline.ts", "tests/browser/launch-boundary.ts",
     "tests/browser/todo-draft.ts",
-    "tests/browser/local-review.ts","tests/runtime/git-scale.ts",
+    "tests/browser/local-review.ts","tests/runtime/git-scale.ts","tests/runtime/writeback-races.ts",
     "tests/governance/file-history.ts","tests/governance/task-facts.ts","tests/runtime/unsent-recovery.ts","tests/runtime/text-continuation.ts","tests/governance/learning-note.ts","tests/browser/learning-note.ts","tests/governance/desktop-device.ts","tests/governance/desktop-shortcut.ts","tests/browser/desktop.ts",
     "evals/v5-m1/catalog.ts", "evals/v5-m1/open.ts", "evals/v5-m1/missing-price.ts","evals/v5-m1/wire.ts",
     "evals/v5-m2/admission.ts","evals/v5-m2/check.ts","evals/v5-m3/choices.ts",

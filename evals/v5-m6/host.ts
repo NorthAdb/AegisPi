@@ -177,6 +177,13 @@ try {
     assert.equal(change.changedSince,false);
     assert.deepEqual((await facts()).files,summary);
     if (!browser) {
+      for (const mode of ["directoryUndo","directorySave"]) {
+        for(let attempt=0;attempt<2;attempt++) await post("projects/context",{conversationId,runtimeEpoch,
+          selection:{mode,projectId,revision:store.get(owner,projectId).revision,path:"sum.cjs",confirmed:true}},409);
+        assert.equal(readFileSync(join(root,"sum.cjs"),"utf8"),"module.exports = n => n >= 100 ? n - 1 : n;");
+        assert.deepEqual((await facts()).files,summary);
+        assert.equal((await fake.stats()).records.length,records.length);
+      }
       const changes=(await history("list")).directory.items;
       assert.equal(changes.length,1);
       const detail=(await history("read",changes[0].version)).directory.detail;
