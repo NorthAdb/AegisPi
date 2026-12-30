@@ -32,7 +32,12 @@ static class GitReader {
             BitConverter.GetBytes(134217728L).CopyTo(limits, 112);
             if (job == IntPtr.Zero || !SetInformationJobObject(job, 9, limits, limits.Length)
                 || !AssignProcessToJobObject(job, Process.GetCurrentProcess().Handle)) return 2;
-            var info = new ProcessStartInfo(@"C:\Program Files\Git\mingw64\bin\git.exe",
+#if UCRT
+            const string binary = @"C:\Program Files\Git\ucrt64\bin\git.exe";
+#else
+            const string binary = @"C:\Program Files\Git\mingw64\bin\git.exe";
+#endif
+            var info = new ProcessStartInfo(binary,
                 "--no-pager --no-replace-objects cat-file --batch-command") {
                 UseShellExecute = false, CreateNoWindow = true,
                 RedirectStandardInput = true, RedirectStandardOutput = true

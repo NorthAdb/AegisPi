@@ -33,7 +33,7 @@ try {
                 if ($event.Id -eq 1) {
                     $parent = [int]$data.ParentProcessID
                     if ($parent -eq $control -and $data.ImageName -like '*\reader.exe') { $reader = $id }
-                    if ($reader -and $parent -eq $reader -and $data.ImageName -like '*\Git\mingw64\bin\git.exe') { $git = $id }
+                    if ($reader -and $parent -eq $reader -and $data.ImageName -match '\\Git\\(mingw64|ucrt64)\\bin\\git\.exe$') { $git = $id }
                     $starts[$parent] += 1
                 }
                 if ($event.Id -eq 2) { $ends[$id] = $true }
@@ -61,11 +61,19 @@ try {
     $scratch = $prefix + 'Users\\runneradmin\\AppData\\Local\\aegis-review-[a-zA-Z0-9]{6}'
     $pack = $scratch + '\\objects\\pack\\pack-[a-f0-9]{40}\.'
     if (!($opened -match ($pack+'pack$')) -or !($opened -match ($pack+'idx$'))) { throw 'Missing pack reads' }
-    foreach ($item in $opened) {
+    $outside = 0
+    foreach ($item in ($opened | Sort-Object -Unique)) {
         if ($item -match ($scratch+'(\\.*)?$') -or $item -match '^\\Device\\(Null|ConDrv)(\\.*)?$') { continue }
-        if ($item -match ($prefix+'(Windows\\(System32|WinSxS)\\|Program Files\\Git\\mingw64\\(bin|libexec)\\)[^:]*\.(dll|exe|mui|nls)$')) { continue }
-        throw 'Git opened a path outside the private copy and system binaries'
+        if ($item -match ($prefix+'(Windows\\(System32|WinSxS)\\|Program Files\\Git\\(mingw64|ucrt64)\\(bin|libexec)\\)[^:]*\.(dll|exe|mui|nls)$')) { continue }
+        $outside++
+        # Report only fixed OS/program path suffixes, never the fixture or user profile.
+        if ($item -match ($prefix+'(?<suffix>(Windows|Program Files\\Git)\\[a-zA-Z0-9_. \\-]{1,140})$')) {
+            Write-Host "Rejected system access $($Matches.suffix)"
+        } elseif ($item -match '^\\Device\\([a-zA-Z]+)') {
+            Write-Host "Rejected device class $($Matches[1])"
+        }
     }
+    if ($outside) { throw 'Git opened a path outside the private copy and system binaries' }
     Write-Host 'PASS independent Windows Git trace, one bounded Git, no network or external data'
 } finally {
     if (Test-Path -LiteralPath $providers) { Remove-Item -LiteralPath $providers }

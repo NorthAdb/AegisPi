@@ -45,9 +45,6 @@ function temporaryRoot(root:string) {
     check(/^C:\\Users\\[^\\]+\\AppData\\Local$/i.test(base) &&
       !(base+"\\").toLowerCase().startsWith((root.endsWith("\\")?root:root+"\\").toLowerCase()));
     validateWorkspaceReadRoot(base);
-    for(const exe of ["C:\\Program Files\\Git\\mingw64\\bin\\git.exe",compiler]) {
-      check(realpathSync.native(exe).toLowerCase()===exe.toLowerCase() && lstatSync(exe).isFile());
-    }
     return base;
   }
   check(process.platform==="linux" && process.getuid!()>0 && process.geteuid!()>0);
@@ -64,11 +61,17 @@ function temporaryRoot(root:string) {
 const compiler="C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe";
 const system={SystemRoot:"C:\\Windows",PATH:"C:\\Windows\\System32"};
 async function prepareWindows(dir:string) {
+  // Git for Windows uses ucrt64 on newer x64 installations. No PATH or shim.
+  const binary=(layout:string)=>join("C:\\Program Files\\Git",layout,"bin","git.exe");
+  const ucrt=!!lstatSync(binary("ucrt64"),{throwIfNoEntry:false});
+  for (const exe of [binary(ucrt?"ucrt64":"mingw64"),compiler]) {
+    check(realpathSync.native(exe).toLowerCase()===exe.toLowerCase() && lstatSync(exe).isFile());
+  }
   // Compile only the installed supervisor, before copying any repository bytes.
   const source=readFileSync(new URL("./GitReader.cs",import.meta.url));
   writeFileSync(join(dir,"reader.cs"),source,{flag:"wx"});
   await new Promise<void>((resolve,reject)=>execFile(compiler,["/noconfig","/nologo","/platform:x64",
-    "/r:System.dll","/out:reader.exe","reader.cs"],{cwd:dir,windowsHide:true,timeout:6000,maxBuffer:8192,
+    ...(ucrt?["/define:UCRT"]:[]),"/r:System.dll","/out:reader.exe","reader.cs"],{cwd:dir,windowsHide:true,timeout:6000,maxBuffer:8192,
       env:{...system,TEMP:dir,TMP:dir}},error=>error?reject(Error("unsupported_git_pack")):resolve()));
 }
 

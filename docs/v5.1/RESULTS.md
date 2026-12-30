@@ -576,3 +576,7 @@ f993093 加本次差异，S4/f993093/Windows，Node 22.23.5、SQLite 3.54.1、np
 ### S4 Windows 跨应用与真人验证准备
 
 ddbcd81 加测试差异。S4/ddbcd81/Windows，工具链同上。233917 指定 Chrome 为 AEGISPI_BROWSER_EXE，node evals/v5-m6/host.ts --browser --switch-app 退出 0。默认 Edge 使用不同程序和独立临时资料，半秒采样双方焦点，切换 18236 ms 后原权限仍在，请求未增加。隐藏 18029 ms，关闭、刷新、离线、冻结和进程退出分别在 115/114/86/14619/120 ms 观察失权，未启动受阻命令。日志 synthetic lost admission 为故意注入。234222 的 npm.cmd run typecheck、node tests/check-infrastructure.ts 均退出 0。增加本人操作的 --hands-on 和 --sleep-only 入口，仅做静态检查，未据此确认系统输入法、系统睡眠或整机重启。
+
+- Run 52782600353 attempt 1，PR 13 合并 0f2c854e6ec943a04f465fb459dcdf5b6a9e953e，同树 acf41d0。Windows 163375054140 使用 Git 2.56.1.windows.2。v5-ci 首败 4 通过、1 失败、38 未运行。旧固定路径 mingw64 缺失，实际打包读取和 ETW 未启动。脱敏证据 S4/ddbcd81/Windows/CI52782600353-attempt1。按 [Git for Windows 安装脚本](https://github.com/git-for-windows/build-extra/blob/main/installer/install.iss) 增加固定 ucrt64 分支，禁止 PATH 查找或使用转发程序。S4/a795d16/Windows/234639 类型检查、foundation 退出 0，S4/f993093/Windows/job-20261230-234712 本机 mingw64 管道交互退出 0，ucrt64 分支只验证编译。
+
+**无付费预检。** 234442，用当前 src/runtime/models.ts 的 resolveOperatorModel 与 operatorThinkingLevels 复核 deepseek-flash、api.deepseek.com、high。首次直接调用 pi-ai 根导出 getModel 因不存在而退出 1，转用产品实际入口通过。[官方价格](https://api-docs.deepseek.com/quick_start/pricing/)和[思考档](https://api-docs.deepseek.com/guides/thinking_mode/)与宿主合同相符。按默认 4096 输出和全上下文未命中峰价估算，单笔 304916 微美元，仅作离线对照。历史 quota.sqlite 只读汇总，31 项共 85621 微美元，待结项 0，前后摘要一致。未读密钥、余额或留出题，未发送。真实运行仍须逐笔复核现用配置、授权次数、预留与供应商余额。
