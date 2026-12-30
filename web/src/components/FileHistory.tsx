@@ -7,7 +7,7 @@ type History={status:{enabled:boolean;halted:boolean;count:number;used:number;ca
   items:{version:string;path:string;at:number}[];
   detail?:{path:string;version:string;before:string;after:string}};
 type Identity={runtimeEpoch:string;conversationId:string;projectId:string;revision:number};
-export function FileHistory({identity}:{identity:Identity}) {
+export function FileHistory({identity,manageOnly=false}:{identity:Identity;manageOnly?:boolean}) {
   const [history,set]=useState<History>();
   const [busy,wait]=useState(false);
   const panel=useRef<HTMLDetailsElement>(null);
@@ -33,29 +33,30 @@ export function FileHistory({identity}:{identity:Identity}) {
     finally {if (pending.current===request) {pending.current=undefined;wait(false)}}
   }
   const selected=history?.detail?.version;
-  function refresh(){void load(selected?"read":"list",selected,true)}
+  const initial=manageOnly?"status":"list";
+  function refresh(){void load(selected?"read":initial,selected,true)}
   useProjectRefresh(refresh,hide);
   useEffect(()=>{
     window.addEventListener(AUTH_ENDED,hide);
     const timer=window.setInterval(refresh,4000);
     return ()=>{pending.current?.abort();clearInterval(timer);window.removeEventListener(AUTH_ENDED,hide)};
-  },[selected]);
+  },[selected,initial]);
   const status=history?.status,detail=history?.detail;
-  return <details ref={panel} data-file-history onToggle={e=>e.currentTarget.open?void load("list"):hide()}>
-    <summary>本机加密历史 · 只读比较</summary>
+  return <details ref={panel} data-file-history onToggle={e=>e.currentTarget.open?void load(initial):hide()}>
+    <summary>本机加密历史 · {manageOnly?"管理占用":"只读比较"}</summary>
     <p>开启后，本实例仅保留后续合资格直接编辑的写前内容及差异。保留 30 天，总容量 256 MiB。普通配对备份不含正文，恢复后可能无法查看。关闭停止新增，已有记录可单独清理。</p>
     <p>单文件撤销和轻量保存均未开放，无法排除其他程序在确认后修改原件。</p>
     {status && history ? <div className="space-y-2">
       <p>全实例{status.enabled?"已开启":"已关闭"} · {status.used} 字节 · {status.count} 条
         {status.halted && " · 容量不足或存储异常，已停止新增"}</p>
-      <button type="button" className="underline" data-history-toggle onClick={()=>{
+      {(!manageOnly || status.enabled) && <button type="button" className="underline" data-history-toggle onClick={()=>{
         if (status.enabled || window.confirm("为此实例开启后续普通文本和代码编辑的本地加密历史？"))
           void load(status.enabled?"disable":"enable");
-      }}>{status.enabled?"关闭新增":"开启历史"}</button>
+      }}>{status.enabled?"关闭新增":"开启历史"}</button>}
       <button type="button" className="ml-3 underline" onClick={()=>{
         if(window.confirm("永久清理本实例所有项目的可选文件历史？任务回执仍会保留。")) void load("clear");
       }}>清理全部历史</button>
-      <p>当前授权下最近 32 次直接编辑中可核实的记录</p>
+      <p>{manageOnly?"管理占用无需授予目录权限。开启和查看差异需要当前目录读权。":"当前授权下最近 32 次直接编辑中可核实的记录"}</p>
       {history.items.map(item=><button key={item.version} type="button" className="block break-all underline"
         onClick={()=>void load("read",item.version)}>{item.path} · {new Date(item.at).toLocaleString()}</button>)}
       {detail && <section><strong>{detail.path} · 本次编辑前后</strong>

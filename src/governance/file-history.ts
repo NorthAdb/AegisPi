@@ -71,16 +71,19 @@ export function fileHistory(dataDir:string,now=Date.now,capacity=historyLimit) {
     const files=[];
     for(const name of readdirSync(dir)) {
       if (name==="operator-credentials" || name==="state") continue;
-      requireHistory(/^[a-f0-9]{64}\.bin$/.test(name));
+      const published=/^[a-f0-9]{64}\.bin$/.test(name);
+      // atomicOperatorWrite may leave a private ciphertext after a hard stop.
+      // Charge it until explicit cleanup, never treat it as a published edit.
+      requireHistory(published || /^(?:[a-f0-9]{64}\.bin|state)\.[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\.tmp$/.test(name));
       const path=join(dir,name);
-      files.push({path,size:info(path).size});
+      files.push({path,size:info(path).size,published});
     }
     return files;
   }
   function status() {
     const s=readState();
     const files=s ? entries() : [];
-    return {enabled:!!s?.enabled,count:files.length,used:files.reduce((n,f)=>n+f.size,0),capacity};
+    return {enabled:!!s?.enabled,count:files.filter(f=>f.published).length,used:files.reduce((n,f)=>n+f.size,0),capacity};
   }
   function configure(enabled:boolean) {
     let s:{ref:string;key:Buffer}|undefined=readState();

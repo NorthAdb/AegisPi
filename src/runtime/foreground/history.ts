@@ -8,10 +8,14 @@ import {analysisOnly,workspacePaused} from "../../governance/conversation-worksp
 import {checkOrdinaryText,ordinaryPath} from "../../capabilities/workspace/managed-files.ts";
 import {localDirectory,localGrant,localScope} from "./lease.ts";
 
-const stores=new WeakMap<DatabaseSync,ReturnType<typeof fileHistory>>();
+const stores=new WeakMap<DatabaseSync,{owner:string;history:ReturnType<typeof fileHistory>}>();
 const halted=new WeakSet<DatabaseSync>();
-export function attachHistory(db:DatabaseSync,dataDir:string) {
-  stores.set(db,fileHistory(dataDir));
+export function attachHistory(db:DatabaseSync,dataDir:string,owner:string) {
+  stores.set(db,{owner,history:fileHistory(dataDir)});
+}
+function ownerStore(db:DatabaseSync,id:Identity) {
+  const store=stores.get(db);
+  return store?.owner===id.principalId ? store.history : undefined;
 }
 function eligible(path:string) {
   return ordinaryPath(path) && /\.(?:txt|md|tsx?|jsx?|cjs|mjs|py|java|css|go|rs|cpp|c|h)$/i.test(path) &&
@@ -33,7 +37,7 @@ function receipt(db:DatabaseSync,b:HistoryBinding) {
 }
 export function preserveEdit(db:DatabaseSync,id:Identity,source:string,operation:string,path:string,before:string,after:string) {
   try {
-    const store=stores.get(db);
+    const store=ownerStore(db,id);
     if (!store || halted.has(db) || !eligible(path) || !store.status().enabled) return;
     const scope=context(db,id);
     if (scope?.source!==source) return;
@@ -42,12 +46,19 @@ export function preserveEdit(db:DatabaseSync,id:Identity,source:string,operation
   } catch {halted.add(db)}
 }
 export function historyConsole(db:DatabaseSync,id:Identity,action:unknown,selected:unknown,secrets:readonly string[]) {
-  const store=stores.get(db),scope=context(db,id);
-  if (!store || !scope) throw Error("unavailable");
-  if (action==="enable" || action==="disable") store.configure(action==="enable");
-  else if (action==="clear") {store.clear();halted.delete(db)}
+  const store=ownerStore(db,id);
+  if (!store) throw Error("unavailable");
+  const statusOf=()=>({...store.status(),halted:halted.has(db)});
+  if (action==="status" || action==="disable" || action==="clear") {
+    if (action==="disable") store.configure(false);
+    if (action==="clear") {store.clear();halted.delete(db)}
+    return {status:statusOf(),items:[]};
+  }
+  const scope=context(db,id);
+  if (!scope) throw Error("unavailable");
+  if (action==="enable") store.configure(true);
   else if (action!=="list" && action!=="read") throw Error("unavailable");
-  const status={...store.status(),halted:halted.has(db)};
+  const status=statusOf();
   const rows=db.prepare(`SELECT receipt,local_object,local_before,local_after,created_at FROM project_receipts
     WHERE principal_id=? AND scope_id=? AND project_id=? AND local_binding=? AND local_generation=?
     AND action='local_file_verified' AND local_kind='edit' ORDER BY created_at DESC,rowid DESC LIMIT 32`)

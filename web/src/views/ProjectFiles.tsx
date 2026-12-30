@@ -97,6 +97,8 @@ export function ProjectFiles({directory,identity,disabled,refresh,reference}:{
   }
   return <details className="my-2" data-managed-files>
     <summary className="cursor-pointer">{local ? "可信本机 · 项目任务" : <>受管目录 · {directory.bound ? (directory.active ? directory.write ? "可读和另存" : "只读" : "不可用") : "未授权"}</>}</summary>
+    {(directory.bound ? directory.local && !directory.canReview : directory.localAvailable) &&
+      <FileHistory manageOnly identity={identity} key={"manage"+JSON.stringify(identity)}/>}
     <fieldset disabled={(!local && disabled)||busy} className="min-w-0 space-y-2 py-2 [overflow-wrap:anywhere]">
       {directory.bound && directory.canReview && <LocalReview key={JSON.stringify(identity)} identity={identity}/>}
       {directory.bound && <button data-withdraw-directory type="button" className="underline text-critical" onClick={()=>{

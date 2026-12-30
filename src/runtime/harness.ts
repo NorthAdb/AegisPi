@@ -1932,7 +1932,7 @@ export class AegisHostRuntime {
 
       // Enable Pi scheduler ONLY AFTER Steps 1-5 and beforeResume connector readiness passed
       if (generation === "empty") recordGeneration(lock.dataDir);
-      attachHistory(govDb,lock.dataDir);
+      attachHistory(govDb,lock.dataDir,defaultPrincipalId);
       if (config.initializeOnly) return host;
       host.#releaseScheduling();
       host.#dreaming?.start();

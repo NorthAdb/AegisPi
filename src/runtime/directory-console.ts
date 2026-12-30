@@ -52,6 +52,14 @@ export function directoryConsole(host:AegisHostRuntime,store:ReturnType<typeof c
   if (request && (request.projectId!==projectId || request.revision!==revision)) return denied();
   const base = {projectId,expectedRevision:revision,receipt:randomUUID(),action:"continuity" as const};
   const localAvailable = direct && localScope(db,auth.scopeId) && !analysisOnly(db,auth) && !workspacePaused(db,auth);
+  // The owner can stop collection or discard optional ciphertext without
+  // granting file access. Never enumerate receipts on this path.
+  if (request?.mode==="directoryHistory" &&
+      (request.action==="status" || request.action==="disable" || request.action==="clear")) {
+    if (!direct || !current() || auth.principalId!==(config.defaultPrincipalId ?? "owner") ||
+        Object.keys(request).some(k=>!["projectId","revision","mode","action"].includes(k))) return denied();
+    try {return historyConsole(db,auth,request.action,undefined,[])} catch {return denied()}
+  }
   if (source) {
     if (source.source_id!==projectId) return denied();
     const pin = directoryPin(source);

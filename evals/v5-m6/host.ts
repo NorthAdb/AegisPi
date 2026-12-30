@@ -56,10 +56,16 @@ try {
     const browser = process.argv.includes("--browser") ?
       await (await import("../../tests/support/cli-helpers.ts")).launchReliableHeadlessBrowser() : undefined;
     try {
-    if (!browser) await post("projects/context",{conversationId,runtimeEpoch,selection:{...allow,acceptAccountRisk:true}});
-    const history=(action:string,selected?:string)=>post("projects/context",{conversationId,runtimeEpoch,
-      selection:{mode:"directoryHistory",projectId,revision:store.get(owner,projectId).revision,action,selected}});
+    const history=(action:string,selected?:string,status=200)=>post("projects/context",{conversationId,runtimeEpoch,
+      selection:{mode:"directoryHistory",projectId,revision:store.get(owner,projectId).revision,action,selected}},status);
     if (!browser) {
+      for (const action of ["enable","list","read"]) await history(action,undefined,409);
+      for (const action of ["status","disable","clear"]) {
+        const {directory}=await history(action);
+        assert(!directory.status.enabled && !directory.detail);
+        assert.deepEqual(directory.items,[]);
+      }
+      await post("projects/context",{conversationId,runtimeEpoch,selection:{...allow,acceptAccountRisk:true}});
       assert(!(await history("list")).directory.status.enabled);
       assert((await history("enable")).directory.status.enabled);
       const count=(await fake.stats()).totalPhysicalRequests;
@@ -104,6 +110,11 @@ try {
       await clickConsole(page,"[data-chat-project] summary");
       const panel = "[data-managed-files]";
       await clickConsole(page,panel+" summary");
+      await clickConsole(page,panel+" [data-file-history] summary");
+      await page.waitFor("document.querySelector('[data-file-history]')?.innerText.includes('全实例已关闭')");
+      assert(!await page.evalJs("!!document.querySelector('[data-file-history] [data-history-toggle], [data-file-history] pre')"));
+      await clickConsole(page,panel+" [data-file-history] summary");
+      await page.waitFor("!document.querySelector('[data-file-history] button')");
       await clickConsole(page,panel+" input");
       await page.send("Input.insertText",{text:root});
       assert.equal(await page.evalJs("document.querySelector('[data-managed-files] select').value"),"");
@@ -504,6 +515,13 @@ try {
       for (const grant of [two.read,two.write,two.disclose,two.local!.directory,two.local!.delegate])
         assert(revoked(grant!));
       assert.equal(revoked(one.read!),null);
+      const management=async(action:string,status=200)=>post("projects/context",{conversationId:second,runtimeEpoch,
+        selection:{mode:"directoryHistory",projectId,revision:store.get(owner,projectId).revision,action}},status);
+      for (const action of ["enable","list","read"]) await management(action,409);
+      const usage=(await management("status")).directory;
+      assert(usage.status.used>0 && !usage.status.enabled && !usage.items.length && !usage.detail);
+      assert.equal((await management("clear")).directory.status.used,0);
+      console.log("PASS owner cleanup after withdrawal without history access");
       console.log("PASS withdraw this directory only, other binding grants unchanged");
     } else {
       await post("auth/logout",{});
