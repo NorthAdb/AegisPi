@@ -6,9 +6,7 @@ import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync,symlinkSync,unli
 import {join,resolve} from "node:path";
 import {readdirSync} from "node:fs";
 import {createHash} from "node:crypto";
-import {localReview} from "../../src/capabilities/workspace/local-review.ts";
-import {withPackReader} from "../../src/capabilities/workspace/git-pack.ts";
-import {gitReview} from "../../src/capabilities/workspace/git-review.ts";
+import {explicitGitReview,localReview} from "../../src/capabilities/workspace/local-review.ts";
 
 const root=realpathSync.native(mkdtempSync(resolve("aegis-scale-")));
 const git=(...args:string[])=>execFileSync("git",["-c","core.autocrlf=false","-c","user.name=Fixture",
@@ -16,8 +14,8 @@ const git=(...args:string[])=>execFileSync("git",["-c","core.autocrlf=false","-c
   env:{...Object.fromEntries(Object.entries(process.env).filter(([key])=>!/^GIT_/i.test(key))),
     GIT_CONFIG_NOSYSTEM:"1",GIT_CONFIG_GLOBAL:join(root,"no-config")}}).toString();
 const put=(path:string,text:string)=>writeFileSync(join(root,path),text);
-const packedReview=(selected?:unknown,pulse=false,valid=()=>true)=>withPackReader(root,valid,
-  read=>localReview(root,"sample",[],"git",selected,pulse,valid,(dir,eligible)=>gitReview(dir,eligible,read)));
+const packedReview=(selected?:unknown,pulse=false,valid=()=>true)=>pulse
+  ? localReview(root,"sample",[],"git",selected,true,valid) : explicitGitReview(root,"sample",[],selected,valid);
 function snapshot() {
   // Independent byte inventory, including config, refs, objects and untracked files.
   return readdirSync(root,{recursive:true,withFileTypes:true}).map(entry=>{

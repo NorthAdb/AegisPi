@@ -84,6 +84,7 @@ export function LocalReview({identity}:{identity:Identity}) {
       <button type="button" data-review-git className={button} onClick={()=>reset("directoryGit")}>审阅 Git 变化</button>
       <button type="button" data-review-pictures className={button} onClick={()=>reset("directoryPictures")}>查看本机图片</button>
     </div>
+    <p className="text-xs">仅在你主动审阅时，受支持的 Linux 环境会调用只读 Git 读取打包对象。Windows 仅支持松散对象。</p>
     {mode && createPortal(<dialog ref={dialog} data-local-review onCancel={e=>{e.preventDefault();reset()}}
       className="m-auto h-[94dvh] w-[96vw] max-w-5xl rounded-xl border border-line bg-surface p-0 text-sm text-ink backdrop:bg-black/40">
       <div className="flex h-full flex-col">
@@ -98,7 +99,7 @@ export function LocalReview({identity}:{identity:Identity}) {
             "选择后仅在本机查看，限 1 MiB、单边 2000 像素、静态 PNG、JPEG、WebP 或 GIF。"} 不发送模型请求。</p>
           {git && snapshot && <p className="break-all">{snapshot.branch ?? "分离的 HEAD"} · {snapshot.commit?.slice(0,12) ?? "未找到分支提交"}</p>}
           <p role="status" className="text-xs text-muted">{!snapshot ? failed?
-            "权限、文件版本或格式无法核实。打包仓库及超限输入暂不支持，请核对原文件。":"正在核对…" :
+            "权限、文件版本或格式无法核实。请刷新或核对原文件。":"正在核对…" :
             "可见 "+snapshot.items.length+" 项 · 跳过 "+snapshot.skipped+" 项 · 仅覆盖受支持路径"}</p>
         </header>
         {snapshot && <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[35%_1fr] md:grid-cols-[32%_1fr] md:grid-rows-1">

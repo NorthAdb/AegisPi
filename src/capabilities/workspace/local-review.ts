@@ -2,6 +2,7 @@ import { sha256Hex } from "../../governance/canonical.ts";
 import { validateAttachmentImage } from "../attachments/images.ts";
 import { checkOrdinaryText,ordinaryPath } from "./managed-files.ts";
 import { listWorkspaceFilePaths,listReviewPaths,readReviewBytes,WorkspaceReadError,workspaceFileIdentity } from "./reader.ts";
+import { withPackReader } from "./git-pack.ts";
 import { blobId,gitReview,gitMetadata } from "./git-review.ts";
 import { validateAndResolveWorkspacePath } from "./path-jail.ts";
 
@@ -29,6 +30,18 @@ function staticGif(bytes:Buffer) {
   while(i<bytes.length && bytes[i]) i+=1+bytes[i]!;
   check(i+2===bytes.length && bytes[i]===0 && bytes[i+1]===59);
   return {width,height,bytes};
+}
+
+// Only the owner's explicit local Git action may use this reader.
+export async function explicitGitReview(root:string,binding:string,secrets:readonly string[],selected:unknown,valid:()=>boolean) {
+  let packed=false;
+  const result=await withPackReader(root,valid,read=>
+    localReview(root,binding,secrets,"git",selected,false,valid,(dir,eligible)=>
+      gitReview(dir,eligible,(...args)=>{packed=true;return read(...args)})));
+  // Recheck the selected file and metadata after waiting for the child to exit.
+  check(valid());
+  if (packed) check(result.reviewStamp===(await localReview(root,binding,secrets,"git",selected,true,valid)).reviewStamp);
+  return result;
 }
 
 type Snapshot=Awaited<ReturnType<typeof gitReview>>;

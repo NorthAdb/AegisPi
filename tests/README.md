@@ -2,6 +2,8 @@
 
 **v5.1 选测。** 先看[阶段与增量入口](../docs/planning/V5.1-ACCEPTANCE.md#execution)，按改动查[功能表](#从改动找到测试)、[组合验收](#组合验收)或 [Docker 与性能](#docker-与性能)。每批先验证直接影响和共享保护，[S4](../docs/planning/V5.1-IMPLEMENTATION.md#s4)集中完整回归。仅用合成数据，真实取样另按[放行规则](../docs/planning/V5.1-ACCEPTANCE.md#live-rules)执行。
 
+**Git 只读审阅。** `node tests/runtime/git-scale.ts` 验证松散和打包对象，Linux 使用非 root 账户、系统 Git、prlimit、strace 与 /dev/shm。`node tests/browser/local-review.ts` 走实际 HTTP 和浏览器。无浏览器的补充环境可传 `--http-only`，不计浏览器通过。
+
 **怎样读旧批次。** 下方 M 和 v4 编号追溯现有脚本出处。实际分组查 [check.ts](check.ts)，平台与漏选查 [CI](../.github/workflows/ci.yml) 和[选择自检](check-infrastructure.ts)。安装按[当前格式](../docs/v5/INSTALLATION.md)，历史成绩见[按候选记录](../docs/v5.1/RESULTS.md#candidate03)。work-baseline 和 launch-boundary 只证明环境与协议前提，产品认证、撤权与停止另验。
 
 在仓库根运行 `node tests/check.ts` 查看分组。只给组名会显示实际命令，追加 `--run` 执行。单个脚本也可直接用 Node 启动。先在完整 Git 检出中安装锁定依赖。

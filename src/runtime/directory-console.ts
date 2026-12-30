@@ -16,7 +16,7 @@ import { directoryPin, managedRecord } from "../governance/managed-directory.ts"
 import { ProjectError, type createProjectStore } from "../governance/project-store.ts";
 import type { Identity } from "../governance/project-disclosure.ts";
 import { managedFiles } from "../capabilities/workspace/managed-files.ts";
-import { localReview } from "../capabilities/workspace/local-review.ts";
+import { explicitGitReview,localReview } from "../capabilities/workspace/local-review.ts";
 import { validateVaultRoot } from "../capabilities/workspace/path-jail.ts";
 import type { AegisHostRuntime } from "./harness.ts";
 import { scopeAllows } from "./tool-access.ts";
@@ -90,9 +90,11 @@ export function directoryConsole(host:AegisHostRuntime,store:ReturnType<typeof c
         managedRecord(db,runtimeEpoch,conversationId)?.record_id===source.record_id;
       const secrets=[...config.vault.registeredSecretMarkersForAudit(),...consoleSecrets,...(config.consoleCredentials?.values() ?? [])];
       if (!pulse) reviewing=true;
-      return localReview(initial.root,JSON.stringify([source.record_id,source.content_digest]),secrets,
-        request.mode==="directoryPictures"?"pictures":"git",request.selected,pulse,valid)
-        .catch(denied).finally(()=>{if (!pulse) reviewing=false});
+      const binding=JSON.stringify([source.record_id,source.content_digest]);
+      const review=request.mode==="directoryGit" && process.platform==="linux"
+        ? explicitGitReview(initial.root,binding,secrets,request.selected,valid)
+        : localReview(initial.root,binding,secrets,request.mode==="directoryPictures"?"pictures":"git",request.selected,pulse,valid);
+      return review.catch(denied).finally(()=>{if (!pulse) reviewing=false});
     }
     if (pin.local && request?.mode==="directoryReview") {
       const root=db.prepare("SELECT root FROM directory_bindings WHERE binding_id=? AND generation=? AND detached_at IS NULL")

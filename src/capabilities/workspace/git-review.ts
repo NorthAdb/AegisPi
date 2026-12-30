@@ -12,8 +12,8 @@ export function blobId(data:Buffer) {
 }
 function utf8(bytes:Buffer) {return new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(bytes)}
 
-// Inspect only conventional, bounded local metadata. No Git invocation,
-// repository configuration, external object stores or conversion filters.
+// Inspect only conventional, bounded local metadata. Packed objects require an injected reader.
+// No repository configuration, external object stores or conversion filters.
 export function gitMetadata(root:string) {
   let remaining=4*1024*1024, objects=0;
   const metadata=new Map<string,string|undefined>();

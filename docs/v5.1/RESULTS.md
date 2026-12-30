@@ -540,3 +540,12 @@ f91e333cfe577b9b84311a265fcac757cfe19c05，合并测试 a87c05109c1ed54ddd86f904
 
 - 20261230-221706、221930 加实窗测试差异，分别用 Chrome、Edge 运行 node evals/v5-m6/host.ts --browser --minimize，均退出 0。前者显式 AEGISPI_BROWSER_EXE，后者使用默认，后者 npm.cmd run typecheck 退出 0。以浏览器窗口状态和原页可见性共同核实最小化 18012 / 18017 ms，原页仍授权，无新增请求。恢复再切换标签隐藏 18149 / 18156 ms，另一页不能续权或停止。关闭、刷新、断网、冻结及浏览器进程退出分别在 118/104/87/14653/113 和 113/104/89/14672/228 ms 观察失权。保留中断草稿和唯一原键，无重复派发。未触发系统睡眠或重启。
 - Windows 163325080386、Ubuntu 163325080205 各 60 对，逐会话两次物理请求。独立复算 p50/p95 为 0.4458/20.5387、2.3095/24.9873 ms，额外请求 0，原始数组在 CI52767960963-attempt1。
+- Run 52767960963 attempt 1 已完成 12/12。逐作业核对检出、Node 22.23.5、npm 10.9.9、SQLite 3.54.1 和步骤结果。原生 Ubuntu 163325080290 的 v5-ci 43/43，打包与松散规模验证、解压上限通过，独立跟踪 50 个事件，仅一个受限进程，无网络及外部数据读取。此提交只验证隔离读取器。
+
+### S4 Linux 打包对象接入
+
+基线 1ece723100ef04a9ce34bbe7efa476e79554d8a0，证据 S4/1ece723，工具链同上。仅本人直连、显式选择 directoryGit 走 Linux 受限读取器，进程退出后重核授权、元数据和所选文件。定时核权、普通预览、图片、模型和 Windows 均不启动 Git。
+
+- WSL Ubuntu 24.04 的 20261230-222428、222509、222613 分别因测试工作目录、依赖链接和离线缓存不足未完成。222643 空目录 npm ci 后，新增打包用例在旧入口 projects/context 得到 409，期望 200。223420 在独立目录使用 git archive 和当次差异，npm ci --prefer-offline --fetch-retries=1 --fetch-timeout=20000 --ignore-scripts --no-audit --no-fund、node tests/browser/local-review.ts --http-only 和 node tests/runtime/git-scale.ts 退出 0。三份内容、代理拒绝、核权不返回正文、索引不变、零模型请求及 44 个跟踪事件通过。WSL 未计真实浏览器。
+- Windows 222806，Docker Desktop 状态命令异常，现有引擎 29.9.2 能启动隔离只读、无网络、自动移除的 Node 探针，退出 0，无残留。未修改服务。
+- Windows 223520，npm.cmd run typecheck、npm.cmd run build --prefix web、node tests/browser/local-review.ts、node tests/runtime/git-scale.ts、node tests/suites/regression.ts --check-foundation 均退出 0。实测松散对象浏览器入口、失权清屏、无派发、冲突和索引损坏拒绝。820 条索引与 820 个文件的打包对照仅属隔离夹具。
