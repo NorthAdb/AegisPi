@@ -237,7 +237,7 @@ const server = http.createServer(async (req, res) => {
         max_tokens?: number;
         max_completion_tokens?: number;
         thinking?: unknown;
-        messages?: Array<{ role?: string; content?: unknown }>;
+        messages?: Array<{ role?: string; content?: unknown; tool_call_id?:string }>;
       };
       const scriptIndex = scriptedQueue.findIndex((item) => !item.modelId || item.modelId === body["model"]);
       const requested = scriptIndex === -1 ? defaultScript : scriptedQueue.splice(scriptIndex, 1)[0]!;
@@ -350,9 +350,20 @@ const server = http.createServer(async (req, res) => {
       const id = `chatcmpl-fake-${seq}`;
       const created = Math.floor(Date.now() / 1000);
 
+      // Resolve a reference only from the tool response actually delivered to this model.
+      function checkArguments(args:Record<string,unknown>) {
+        for (const field of ["forCheck","recheck"]) {
+          const value=args[field];
+          if (typeof value!=="string" || !value.startsWith("$check:")) continue;
+          const message=messages.find(m=>m.role==="tool" && m.tool_call_id===value.slice(7));
+          const ref=typeof message?.content==="string" ? /"checkRef":"([a-f0-9]{24})"/.exec(message.content)?.[1] : undefined;
+          return {...args,[field]:ref ?? "missing_reference"};
+        }
+        return args;
+      }
       const toolCalls = (script.toolCalls ?? (script.toolCall ? [script.toolCall] : [])).map((call) => ({
         ...call,
-        arguments: call.deadlineOffsetMs === undefined ? call.arguments :
+        arguments: call.deadlineOffsetMs === undefined ? checkArguments(call.arguments) :
           { ...call.arguments, deadlineMs: Date.now() + call.deadlineOffsetMs },
       }));
       if (!isStream) {

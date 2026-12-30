@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { ordinaryPath } from "../../capabilities/workspace/managed-files.ts";
 import { diagnosticReferences, entryLinks, observeRepair, references, rememberLinks, verificationStamp } from "../foreground/verification.ts";
 import { type ToolRegistration } from "@earendil-works/pi-durable";
@@ -39,8 +40,15 @@ export function localTools(options:AegisPolicyExtensionOptions,resolve:ResolveAu
       "The result code is provided automatically. Before ANY repair, reproduce the failure with a safe repeatable check, even if the cause looks obvious. For direct programs prefer command=node, python, python3, java or javac with args as separate strings (no shell expansion). Python bytecode caching is disabled by default. Choose verification before every launch. Use false for discovery or one-off work. When fixing a program, its first reproducible failure is a check: run it alone with verification=true from the first attempt, including local data processing scripts. Avoid creating caches during diagnosis. Preserve their exit status. Do not pipe, filter or append commands to a check. Never mark append, import or external effects as verification. After a nonzero exit inspect effects, use read on the failing entry and linked sources, then edit in a later turn. Recheck in another turn with identical arguments. If project changes need review, stop and ask. Never retry blocked or uncertain operations.",
     parameters:{type:"object",properties:{command:{type:"string",minLength:1,maxLength:2048,description:"One command. If diagnosing a program to repair and rerun, set verification=true now."},args:{type:"array",items:{type:"string"},maxItems:64,description:"For direct programs only. One literal argument per entry. Do not add quotes around paths with spaces. Omit for shell syntax."},cwd:{type:"string"},
       verification:{type:"boolean",description:"Required. False for discovery or one-off work. True from the first run of a repeatable local check, including a script you will repair and rerun. Run it alone, without pipes or trailing commands such as echo. After a failure, earlier reads do not count. Read the entry and affected source again before editing."},
-      timeoutMs:{type:"integer",minimum:1,maximum:120000}},required:["command","verification"],additionalProperties:false}};
-  return [...nativeDefinitions(),shell].map(definition=>({
+      recheck:{type:"string",description:"Use a checkRef from this task with verification=true instead of command, args, cwd and timeoutMs."},
+      timeoutMs:{type:"integer",minimum:1,maximum:120000}},required:["verification"],additionalProperties:false}};
+  const files=nativeDefinitions().map(tool=>{
+    if (tool.name!=="edit") return tool;
+    const schema=tool.parameters as {properties:object};
+    return {...tool,parameters:{...schema,properties:{...schema.properties,
+      forCheck:{type:"string",description:"When failures share a file, choose exactly one relevant checkRef before editing."}}}};
+  });
+  return [...files,shell].map(definition=>({
     ...definition,executionMode:"sequential",replay:"unsafe",callers:["model"],
     async execute(args,api,context) {
       const name = definition.name;
@@ -49,6 +57,7 @@ export function localTools(options:AegisPolicyExtensionOptions,resolve:ResolveAu
       const id = {...resolve(conversationId),runtimeEpoch:options.getRuntimeEpoch(),conversationId};
       const guard = options.requestGuard;
       const denied = {isError:true,output:[{type:"text" as const,text:"local_unavailable"}]};
+      if (!args || typeof args!=="object" || Array.isArray(args)) return denied;
       try {
         const lease = currentLocalSubmission(db,id);
         const source = managedRecord(db,id.runtimeEpoch,conversationId);
@@ -90,7 +99,16 @@ export function localTools(options:AegisPolicyExtensionOptions,resolve:ResolveAu
             const started=Date.now();
             const {delegate,result} = access.pin.local;
 
-            const input=args as CommandInput;
+            let input=args as CommandInput;
+            const unavailable={isError:true,output:[{type:"text" as const,text:"Not started. Check reference unavailable or arguments conflict."}]};
+            if ("recheck" in args) {
+              if (input.verification!==true || Object.keys(args).some(k=>k!=="recheck" && k!=="verification")) return unavailable;
+              const ref=args.recheck;
+              const found=[...lease.repairs.values()].find(r=>r.ref===ref);
+              if (!found || !result) return unavailable;
+              input=found.input;
+            }
+            if (typeof input.command!=="string") return unavailable;
             if (typeof input.verification!=="boolean")
               return {isError:true,output:[{type:"text",text:"Not started. Choose verification=false for ordinary work or true for a repeatable local check."}]};
             let command:string;
@@ -99,7 +117,7 @@ export function localTools(options:AegisPolicyExtensionOptions,resolve:ResolveAu
             }
             if (input.args===undefined && printsStatus(command))
               return {isError:true,output:[{type:"text",text:"Not started. Printing the status masks the program exit code. The host returns it automatically. Run the program alone, use cwd for the directory and choose verification=true for a repeatable repair check."}]};
-            const key=sha256Hex(JSON.stringify([input.cwd ?? ".",command]));
+            const key=sha256Hex(JSON.stringify([input.cwd ?? ".",input.command,input.args ?? null,input.timeoutMs ?? 30000]));
             const repair=lease.repairs.get(key);
             const observe=()=>current() && !!managedAccess(db,id,target,Date.now(),false,false);
             const planned=input.verification===true && !!result && observe();
@@ -129,7 +147,7 @@ export function localTools(options:AegisPolicyExtensionOptions,resolve:ResolveAu
               },
               version:pin.version,delegate,current,signal:context.abortSignal ?? new AbortController().signal,
               result:result ? {grantId:result,target} : undefined
-            },args as CommandInput).catch(error=>{
+            },input).catch(error=>{
               // A failed receipt write may follow a real dispatch. Never infer non-execution.
               lease.halted=true;
               lease.lastCommand = {status:"unknown"};
@@ -156,34 +174,51 @@ export function localTools(options:AegisPolicyExtensionOptions,resolve:ResolveAu
             const hint=!failed ? (repair ? "The recheck exited with code 0. Inspect the result without launching the program again." : undefined) : lease.checkEffects ? "Review project changes before further actions." :
               !before || !planned || receipt.disposition!=="prepared" ? "No automatic repeat. Independent investigation is allowed." :
               "Read again after this failure, even if you already inspected the files. Read the failing entry and relevant sources. In a later turn edit only the proven cause. Leave unrelated helpers, tests and inputs unchanged. Recheck separately with identical shell arguments.";
-            const text = JSON.stringify({...receipt.projection,hint});
+            const eligible=failed && planned && before && !lease.checkEffects && receipt.disposition==="prepared";
+            const checkRef=eligible && lease.repairs.size<32 ? randomBytes(12).toString("hex") : undefined;
+            const text = JSON.stringify({...receipt.projection,checkRef,
+              hint:eligible && !checkRef ? "Check limit reached. Stop and report the unresolved checks." : hint});
             lease.halted=true;
             record("local_command",receipt.operation,pin.version,sha256Hex(text));
             lease.halted=false;
             if (failed) lease.observedFailures.add(key);
             else lease.observedFailures.delete(key);
-            if (failed && planned && before && !lease.checkEffects && receipt.disposition==="prepared") {
+            if (checkRef && before) {
               const diagnostics=receipt.projection.diagnostics;
               if (diagnostics && "stdout" in diagnostics)
                 diagnosticReferences(root,cwd,diagnostics.stdout+"\n"+diagnostics.stderr,paths);
-              lease.repairs.set(key,{operation:receipt.operation,stamp:before,references:paths,modules,reads:new Map(),edits:new Map()});
+              lease.repairs.set(key,{ref:checkRef,input:structuredClone(input),operation:receipt.operation,stamp:before,references:paths,modules,reads:new Map(),edits:new Map()});
             }
             return {isError:failed,output:[{type:"text",text}]};
           }
           // A write without a post-failure read cannot be reconciled with the
           // project stamp later. Ask while the old version is still available.
-          if (name==="edit" && lease.repairs.size) {
+          let selected;
+          let expectedVersion:string|undefined;
+          if (name==="edit") {
             const path=(args as {path:string}).path.replace(/^\.\//,"");
-            for (const repair of lease.repairs.values()) {
-              const read=repair.reads.get(path);
-              if (!read || read.request===request)
+            const candidates=[...lease.repairs.values()].filter(r=>r.references.has(path));
+            if ("forCheck" in args) {
+              const {forCheck,...native}=args;
+              selected=candidates.find(r=>r.ref===forCheck);
+              if (!selected) return {isError:true,output:[{type:"text",text:"Not started. Check reference unavailable for this edit."}]};
+              args=native;
+            } else if (candidates.length>1) {
+              return {isError:true,output:[{type:"text",text:JSON.stringify({started:false,reason:"choose_forCheck",
+                candidates:candidates.map(r=>r.ref)})}]};
+            } else selected=candidates[0];
+            if (lease.repairs.size) {
+              const read=selected ? selected.reads.get(path) : [...lease.repairs.values()].find(r=>r.reads.has(path))?.reads.get(path);
+              if (!read || read.request===request || (selected?.edits.has(path) && selected.edits.get(path)?.current!==read.version))
                 return {isError:true,output:[{type:"text",text:"Not started. This edit did not run. Use read on the failing entry and each file you intend to edit now. Submit the edit in a separate turn after those reads."}]};
+              expectedVersion=read.version;
             }
           }
           let write:ReturnType<typeof localOperation>|undefined;
           let observed:Evidence|undefined;
-          const tool = nativeFiles({root,check,secrets,beforeWrite:evidence=>{
+          const tool = nativeFiles({root,check,secrets,beforeWrite:(evidence,version)=>{
             check();
+            if (expectedVersion && expectedVersion!==version) throw Error("repair_version_changed");
             write=localOperation(db,
             {...id,projectId:source.source_id,taskId,callId:api.callId},
             {name,args,binding:pin.binding,version:pin.version,delegate:pin.local!.delegate,evidence});
@@ -205,7 +240,7 @@ export function localTools(options:AegisPolicyExtensionOptions,resolve:ResolveAu
             if (observed) {
               const text=(result.output ?? []).flatMap(part=>part.type==="text" ? [part.text] : []).join("\n");
               if (name==="read") rememberLinks(lease.discovery,observed,text);
-              observeRepair(lease.repairs.values(),name,observed,request,text);
+              observeRepair(lease.repairs.values(),name,observed,request,text,selected);
             }
             success.push(api.callId);
           }

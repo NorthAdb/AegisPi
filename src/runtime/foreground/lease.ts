@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { Discovery, Repair } from "./verification.ts";
+import type { CommandInput } from "./shell.ts";
 import type { DatabaseSync } from "node:sqlite";
 import type { Identity } from "../../governance/project-disclosure.ts";
 import { selectChoice } from "../../governance/continuity.ts";
@@ -11,7 +12,7 @@ type Lease = Identity & {
   owner?:{proof:string;answer?:string;waiting:boolean;completed?:boolean};
   round?:{request:string;success:string[]}; halted?:boolean;
   lastCommand?:{status:string;cleanup?:string;code?:number;passed?:number;failed?:number;elapsedMs?:number;projection?:string;operation?:string};
-  repairs:Map<string,Repair>;
+  repairs:Map<string,Repair & {ref:string;input:CommandInput}>;
   discovery:Discovery;
   observedFailures:Set<string>;
   checkEffects?:boolean;

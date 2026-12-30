@@ -25,9 +25,10 @@ const goals:Record<string,string>={
   iterative:"找出项目验证失败的原因，逐步修复，保留原测试并核对最终结果。"
 };
 const subset=process.argv.slice(2);
-assert(subset.length===0 || (subset.length===1 && (subset[0]==="--iterative-only" || subset[0]==="--python-only")));
+const checks=["single","singleRef","dualA","dualB","reverseA","reverseB"];
+assert(subset.length===0 || (subset.length===1 && ["--iterative-only","--python-only","--checks-only"].includes(subset[0]!)));
 if (subset.length) console.log("SUBSET",subset[0]);
-for (const group of subset.length ? [subset[0]==="--python-only"?"python":"iterative"] : ["iterative","association","environment","java","ts","docs","git","python","effects","only","blind","withdraw"]) {
+for (const group of subset[0]==="--checks-only" ? checks : subset.length ? [subset[0]==="--python-only"?"python":"iterative"] : [...checks,"iterative","association","environment","java","ts","docs","git","python","effects","only","blind","withdraw"]) {
   const dir=mkdtempSync(join(tmpdir(),"m76-"));
   const root=realpathSync.native(mkdtempSync(resolve(group==="docs" ? ".." : ".","aegis-projects-")));
   const win=process.platform==="win32";
@@ -100,6 +101,51 @@ for (const group of subset.length ? [subset[0]==="--python-only"?"python":"itera
         assert(results[3]!.text.includes(oldText) && get(path).includes(newText));
         assert.equal(JSON.parse(results[5]!.text).code,0);
         return {fail,success:JSON.parse(results[5]!.text),checks:results.slice(6).map(r=>JSON.parse(r.text))};
+      }
+      if (checks.includes(group)) {
+        const single=group.startsWith("single");
+        const selected=group.endsWith("B")?"B":"A";
+        const dirs=single?["A"]:group.startsWith("reverse")?["B","A"]:["A","B"];
+        const counter=join(dir,"launches");
+        const path="共享 入口.py";
+        const original="from pathlib import Path\nwith open("+JSON.stringify(counter)+",'ab') as log: log.write(Path.cwd().name.encode())\n"+
+          "n=int(Path('input').read_text())\nPath('output').write_text(str(n//0))\n";
+        put(path,original);
+        for(const cwd of dirs) {
+          mkdirSync(join(root,cwd));
+          put(cwd+"/input",cwd==="A"?"14":"22");
+        }
+        const call=(cwd:string)=>({name:"shell",arguments:{command:win?"python":"python3",args:["../"+path],cwd,verification:true}});
+        const edit=change(path,"n//0","n//2");
+        const ref="$check:checks"+dirs.indexOf(selected)+"x0";
+        const choose=(forCheck:string)=>({...edit,arguments:{...edit.arguments,forCheck}});
+        const recheck={name:"shell",arguments:{verification:true,recheck:ref}};
+        const results=await series("checks",[...dirs.map(cwd=>[call(cwd)]),[read(path)],
+          ...(single ? [[edit]] : [[edit],[choose("not-issued")],[choose(ref)]]),
+          [group==="single" || group==="dualA" ? call(selected) : recheck]]);
+        const launches=readFileSync(counter,"utf8");
+        console.log(group,launches,results.map(r=>r.failed),get(path)===original?"unchanged":"edited");
+        for(const [i,cwd] of dirs.entries()){
+          assert.notEqual(JSON.parse(results[i]!.text).code,0);
+          assert.match(results[i]!.text,/ZeroDivisionError/);
+          assert.equal(get(cwd+"/input"),cwd==="A"?"14":"22");
+        }
+        if(!single) {
+          assert.deepEqual(results.slice(3,6).map(r=>r.failed),[true,true,false],JSON.stringify(results.slice(3,6)));
+          assert.deepEqual(JSON.parse(results[3]!.text).candidates,results.slice(0,2).map(r=>JSON.parse(r.text).checkRef));
+        }
+        assert.equal(launches,single?"AA":dirs.join("")+selected);
+        assert.equal(get(path),original.replace("n//0","n//2"));
+        assert.equal(get(selected+"/output"),selected==="A"?"7":"11");
+        assert(!existsSync(join(root,selected==="A"?"B":"A","output")));
+        assert.equal(JSON.parse(results.at(-1)!.text).code,0);
+        const receipts=host.govDb.prepare("SELECT receipt,action,recheck_of,reviewed_at FROM project_receipts WHERE project_id=? AND local_kind='shell' ORDER BY rowid").all(projectId);
+        assert.equal(receipts.length,dirs.length+1);
+        assert.equal(receipts.at(-1)!.recheck_of,receipts[dirs.indexOf(selected)]!.receipt);
+        assert.equal(receipts.filter(r=>r.recheck_of).length,1);
+        assert.equal(host.govDb.prepare("SELECT COUNT(*) n FROM project_receipts WHERE project_id=? AND local_kind='edit'").get(projectId)?.n,1);
+        assert(receipts.every(r=>r.reviewed_at===null));
+        continue;
       }
       if (only) {
         const call=shell("node once.cjs");

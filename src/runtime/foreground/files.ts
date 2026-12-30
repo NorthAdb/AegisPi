@@ -44,7 +44,9 @@ function blockShape(text:string) {
 }
 
 export function repairBodies(path:string,before:string|undefined,after:string) {
-  const digest=(text:string)=>sha256Hex(withoutComments(text).replace(/\s+/g,""));
+  // Keep floor division in the existing indentation-sensitive comparison.
+  const digest=(text:string)=>sha256Hex((path.endsWith(".py")
+    ? text.replace(/#[^\n]*/g," ") : withoutComments(text)).replace(/\s+/g,""));
   const originalBody=before===undefined ? undefined : digest(before);
   const currentBody=digest(after);
   if (path.endsWith(".py") && before!==undefined && originalBody===currentBody) {
@@ -60,7 +62,7 @@ type Access = {
   root:string;
   secrets():readonly string[];
   check(name:string, path:string):void;
-  beforeWrite?(evidence:{path:string;before?:string;after:string}):void;
+  beforeWrite?(evidence:{path:string;before?:string;after:string},version:string):void;
   uncertain?():void;
   record(evidence:Evidence):void;
 };
@@ -212,7 +214,7 @@ export function nativeFiles(access:Access, state={created:new Map<string,string>
             before = sha256Hex(bytes.toString());
           }
           requireExact(check(actual).version===current.version);
-          access.beforeWrite?.({path,...(before ? {before} : {}),after:sha256Hex(content)});
+          access.beforeWrite?.({path,...(before ? {before} : {}),after:sha256Hex(content)},current.version);
           write.state = "unknown";
           requireExact(!ctx.abortSignal?.aborted && check(actual).version===current.version);
           // Pi 1.12 forwards cancellation past the truncating open. Finish

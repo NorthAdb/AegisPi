@@ -2,7 +2,7 @@
 
 [任务书](../planning/V5.1-IMPLEMENTATION.md) · [矩阵](../planning/V5.1-ACCEPTANCE.md) · [决策](../adr/0037-v51-evidence.md)
 
-**接续见 [S1.2](#s12)，正在实施 [S1.2](../planning/V5.1-IMPLEMENTATION.md#s1)。** 历史候选见 [candidate03](#candidate03)。下列各批描述当时的提交、授权和实测状态，较早的待测或零费用记录只限原时点。
+**接续见 [S1.3](#s13)，正在实施 [S1.3](../planning/V5.1-IMPLEMENTATION.md#s1)。** 历史候选见 [candidate03](#candidate03)。下列各批描述当时的提交、授权和实测状态，较早的待测或零费用记录只限原时点。
 
 **B00 开始时**　仅本地开发。未接入正式资料，未授权真实模型费用，实际支出 0。没有消费留出题、推送、CI 或发行。本轮证据根为仓库外 `v51-implementation`。每批用 Git 提交、测试时的源码树及构建身份关联，追加记录不覆盖首败。英文 PASS 只适用于表中实际范围。
 
@@ -300,3 +300,12 @@ Windows，Node 22.23.5、SQLite 3.54.1、npm 10.9.9，Pi 1.12.0。基线 6f52952
 S1.1 提交 3197472，150254 的 operations、stream-recovery 退出 0。随后根 tsc 已读入 S1.2 新反例，四个新字段尚不存在，退出 2。Windows 工具链同上。S1.2/3197472/Windows/20261230-150515 的 task-facts 首败退出 1，缺行时未报告缺失回执。150635 在本节对应改动上串行运行 node tests/governance/task-facts.ts、npm.cmd --prefix web run build、node tests/browser/usage.ts、node node_modules/typescript/bin/tsc --noEmit、node tests/runtime/stream-host.ts 均退出 0。
 
 复用输入集合与账本，核对主体、根会话、作用域、运行代与任务。逐笔按发送证据或供应商用量回执确认，预留数另列。合成浏览器两笔各有 1 笔回执，独立物理计数 2。缺失工具事件、缺操作回执、无终态、多输入共同费用分别展示。客户端实际收到回答由浏览器独立核实，服务端未补造送达。未改存储，回退需同步页面与投影。文件版本连续性和中断联验仍待 S1.4、S2.4、S3。下一项 S1.3。
+
+<a id="s13"></a>
+
+## S1.3 · 双目录写前选择与原操作复验
+
+Windows 同上，Python 3.12.9。S1.3/20f16ab/Windows/20261230-*。150901 单目录实际只启动 A 一次，整除运算符后修改被注释清理误消除。150934 改用独立变量隔离判据，单目录 AA，双目录 AB，未选先写入且复验拒绝。两次退出 1。保留原整除反例，修正已有正文比较；归属机制对所有程序通用。
+
+- 复用现有委托保存上限 32 个合格失败的原调用快照。随机引用只在该提交有效。写前验证目标与实际重读版本，剥离 forCheck 后交给 Pi。两种 shell 请求均走原监督、实体检查、意图与唯一后继。无新增持久字段。回退关闭引用、保留原回执，未决操作不得重放。
+- 本节提交的前一轮 151120，node evals/v5-m6/projects.ts --checks-only 退出 0，根 tsc 因工具参数 unknown 退出 2。补对象检查，151310 的 node node_modules/typescript/bin/tsc --noEmit、node evals/v5-m6/files.ts、同一 checks 专项均退出 0。两种单入口 AA，双入口 ABA、ABB、BAA、BAB，未选和伪造选择拒绝，输入保全、一次编辑、选中项唯一后继和实际输出通过。合成模型只从实收工具结果取引用。未运行 LIVE。继续 S1.4 共享读证与反例。

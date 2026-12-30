@@ -87,7 +87,7 @@ export function entryLinks(files:Discovery,root:string,cwd:string,command:string
   };
 }
 
-export function observeRepair(pending:Iterable<Repair>, name:string, seen:Evidence, request:string, text:string) {
+export function observeRepair(pending:Iterable<Repair>, name:string, seen:Evidence, request:string, text:string, selected?:Repair) {
   const {path,version,originalBody:before,currentBody:after}=seen;
   const candidates=Array.from(pending);
   const linked=candidates.filter(r=>r.references.has(path));
@@ -111,7 +111,8 @@ export function observeRepair(pending:Iterable<Repair>, name:string, seen:Eviden
     const prior=repair.edits.get(path);
     if (prior && prior.current!==read.version) continue;
     // Account for every verified delta, but credit at most one failure.
-    repair.edits.set(path,{linked:linked.length===1 && linked[0]===repair,
+    const target=selected ?? (linked.length===1 ? linked[0] : undefined);
+    repair.edits.set(path,{linked:target===repair && linked.includes(repair) && (before!==after || !prior || prior.linked),
       original:prior?.original ?? read.version,current:version,before:prior?.before ?? before,after,request});
     repair.reads.delete(path);
   }
