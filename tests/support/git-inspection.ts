@@ -1,11 +1,51 @@
 // Isolation experiment only. The caller owns the synthetic object store.
 // Never point this helper at an operator workspace.
 import {spawnSync} from "node:child_process";
-import {mkdirSync,mkdtempSync,writeFileSync,rmSync} from "node:fs";
+import {mkdirSync,mkdtempSync,writeFileSync,rmSync,lstatSync,realpathSync,opendirSync} from "node:fs";
 import {join} from "node:path";
 import {tmpdir} from "node:os";
 import assert from "node:assert/strict";
 import {blobId,gitMetadata,type gitReview} from "../../src/capabilities/workspace/git-review.ts";
+import {readReviewBytes} from "../../src/capabilities/workspace/reader.ts";
+
+// Synthetic inputs only. Keep Git away from the source object directory,
+// including alternates, partial-clone metadata and links. Bound the copy.
+function fixtureObjects(root:string,dir:string) {
+  const source=join(root,".git","objects");
+  const verify=(path:string)=>{
+    const entry=lstatSync(path);
+    assert(entry.isDirectory() && !entry.isSymbolicLink() && realpathSync.native(path)===path,"object directory");
+  };
+  verify(join(root,".git"));
+  verify(source);
+  const target=mkdtempSync(join(dir,"snapshot-"));
+  let remaining=8*1024*1024,entries=0;
+  function visit(name:string) {
+    const path=join(source,name);
+    verify(path);
+    const listing=opendirSync(path);
+    try {
+      for(let entry;(entry=listing.readSync());){
+        assert(++entries<=4096,"object count");
+        const part=entry.name;
+        if (!name) {
+          assert(/^(?:pack|info|[a-f0-9]{2})$/.test(part),"object layout");
+          mkdirSync(join(target,part));
+          visit(part);
+          continue;
+        }
+        assert(entry.isFile() && (name==="info" ? /^(?:packs|commit-graph)$/ :
+          name==="pack" ? /^pack-[a-f0-9]{40}\.(?:pack|idx|rev|bitmap)$/ :
+          /^[a-f0-9]{38}$/).test(part),"object layout");
+        const file=readReviewBytes(root,".git/objects/"+name+"/"+part,Math.min(remaining,1024*1024));
+        remaining-=file.sizeBytes;
+        if(name!=="info") writeFileSync(join(target,name,part),file.bytes,{flag:"wx"});
+      }
+    } finally {listing.closeSync()}
+  }
+  visit("");
+  return target;
+}
 
 export function isolatedGit(root:string) {
   const dir=mkdtempSync(join(tmpdir(),"review-git-"));
@@ -16,7 +56,7 @@ export function isolatedGit(root:string) {
   const exe=win ? "C:/Program Files/Git/bin/git.exe" : "/usr/bin/git";
   const env={
     ...(win ? {SystemRoot:"C:/Windows"} : {}),HOME:dir,XDG_CONFIG_HOME:dir,
-    GIT_DIR:dir,GIT_OBJECT_DIRECTORY:join(root,".git","objects"),GIT_INDEX_FILE:join(dir,"index"),
+    GIT_DIR:dir,GIT_OBJECT_DIRECTORY:join(dir,"objects"),GIT_INDEX_FILE:join(dir,"index"),
     GIT_CONFIG_GLOBAL:join(dir,"empty"),GIT_CONFIG_NOSYSTEM:"1",GIT_ATTR_NOSYSTEM:"1",
     GIT_TERMINAL_PROMPT:"0",GIT_OPTIONAL_LOCKS:"0",GIT_NO_REPLACE_OBJECTS:"1",
     GIT_NO_LAZY_FETCH:"1",GIT_ALLOW_PROTOCOL:"",GIT_EXEC_PATH:dir,LC_ALL:"C"
@@ -39,6 +79,7 @@ export function isolatedGit(root:string) {
     assert.equal(source,root);
     const {file,commit,branch,confirm,stamp}=gitMetadata(root);
     assert(file && commit && /^[a-f0-9]{40}$/.test(commit));
+    env.GIT_OBJECT_DIRECTORY=fixtureObjects(root,dir);
     writeFileSync(join(dir,"index"),file.bytes);
     const base=new Map<string,string>(),index=new Map<string,string>(),conflicts=new Set<string>();
     let skipped=0;

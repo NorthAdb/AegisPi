@@ -1,16 +1,27 @@
 import {isolatedGit} from "../support/git-inspection.ts";
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
-import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync} from "node:fs";
+import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync,symlinkSync,unlinkSync,realpathSync,existsSync} from "node:fs";
 import {join,resolve} from "node:path";
+import {readdirSync} from "node:fs";
+import {createHash} from "node:crypto";
 import {localReview} from "../../src/capabilities/workspace/local-review.ts";
 
-const root=mkdtempSync(resolve("aegis-scale-"));
+const root=realpathSync.native(mkdtempSync(resolve("aegis-scale-")));
 const git=(...args:string[])=>execFileSync("git",["-c","core.autocrlf=false","-c","user.name=Fixture",
   "-c","user.email=fixture@example.invalid",...args],{cwd:root,windowsHide:true,timeout:180000,
   env:{...Object.fromEntries(Object.entries(process.env).filter(([key])=>!/^GIT_/i.test(key))),
     GIT_CONFIG_NOSYSTEM:"1",GIT_CONFIG_GLOBAL:join(root,"no-config")}}).toString();
 const put=(path:string,text:string)=>writeFileSync(join(root,path),text);
+function snapshot() {
+  // Independent byte inventory, including config, refs, objects and untracked files.
+  return readdirSync(root,{recursive:true,withFileTypes:true}).map(entry=>{
+    const path=join(entry.parentPath,entry.name);
+    if (entry.isDirectory()) return [path,"directory"];
+    assert(entry.isFile());
+    return [path,createHash("sha256").update(readFileSync(path)).digest("hex")];
+  }).sort(([a],[b])=>a!.localeCompare(b!));
+}
 try {
   git("init","--initial-branch=study");
   for(let i=0;i<820;i++){
@@ -31,6 +42,7 @@ try {
   try {
     for(const packed of [false,true]){
       if(packed) git("gc","--prune=now");
+      const original=snapshot();
       const index=readFileSync(join(root,".git/index"));
       const start=performance.now();
       const result=await localReview(root,"sample",[],"git",undefined,false,undefined,probe.read);
@@ -48,7 +60,27 @@ try {
       assert.deepEqual(detail.detail,{originals:"content 0",staged:"staged",working:"working"});
       assert.deepEqual(readFileSync(join(root,".git/index")),index);
       assert.equal(readFileSync(join(root,path),"utf8"),"working");
+      assert.deepEqual(snapshot(),original);
       console.log({packed,stats,ms:performance.now()-start,peakKiB:process.resourceUsage().maxRSS});
     }
+    // A malformed repo config must never reach the system Git process.
+    put(".git/config","[broken fixture");
+    const isolated=probe.read(root,()=>true);
+    assert.equal(isolated.blob(isolated.base.get(path)!),"content 0");
+    assert.equal(isolated.blob(isolated.index.get(path)!),"staged");
+    const before=probe.stats();
+    for(const file of ["info/alternates","info/http-alternates","pack/pack-"+"0".repeat(40)+".promisor"]) {
+      const entry=join(root,".git/objects",file);
+      writeFileSync(entry,"fixture",{flag:"wx"});
+      try {assert.throws(()=>probe.read(root,()=>true),/object layout/)}
+      finally {unlinkSync(entry)}
+    }
+    const link=Array.from({length:256},(_,i)=>join(root,".git/objects",i.toString(16).padStart(2,"0"))).find(p=>!existsSync(p));
+    assert(link);
+    symlinkSync(join(root,"group-0"),link,process.platform==="win32"?"junction":"dir");
+    try {assert.throws(()=>probe.read(root,()=>true),/object directory/)}
+    finally {unlinkSync(link)}
+    assert.deepEqual(probe.stats(),before);
+    console.log("PASS isolated config, rejected external stores and partial clone before launch");
   } finally {probe.close()}
 } finally {rmSync(root,{recursive:true,force:true,maxRetries:5})}

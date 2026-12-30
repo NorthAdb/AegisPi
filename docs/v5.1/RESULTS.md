@@ -470,3 +470,6 @@ Run 52716029835 attempt 1 最终 6 成功、3 失败、3 跳过。另两项失�
 
 - CI52746485789-attempt1，Windows 163252387117、Ubuntu 163252387125 各 60 对，脚本逐会话断言两次物理请求，原始数组成对相减排序独立复算增量 p50 / p95 为 0.999 / 12.921、1.283 / 13.335 ms，额外请求均为零。
 - 20261230-200641 npm.cmd run build --prefix web 退出 0，node tests/runtime/operations.ts 退出 1，较长检出路径导致快捷方式验证失败。200740 COM 试验 240、259、260、280、340、510 字符，GetLink.Arguments 最长读回 259，System.Link.Arguments 均完整。200749 的 node tests/governance/desktop-shortcut.ts --occupied 加长多语言路径退出 1。改用完整扩展属性严格比对，200805 同命令、node tests/runtime/operations.ts、node tests/suites/regression.ts --check-foundation 退出 0，热开及并发检查 6744 ms。
+
+- Windows 163252387305 在 operations.ts:48 失败，长参数问题与本机同，后续 v5 增量、撤权与浏览器跳过。修复提交 c7c640cf05e379e3fd864f7ae8ee6fb6820e64ec，独立检出构建不变。S4/c7c640c/Windows/20261230-201005，node tests/runtime/operations.ts 及 node evals/v5-m6/projects.ts 分别 --effects-only、--iterative-only、--checks-only 均退出 0。热开及并发检查 7240 ms，两轮回执故障防重、任务净差异、成功改名、原路径重建，AA、AA、ABA、ABB、BAA、BAB 均通过。
+- 201448，node tests/runtime/git-scale.ts 与 npm.cmd run typecheck 退出 0。自建仓库对象副本仅用于隔离实验，Git 不指向源仓库对象路径。820 索引、820 文件，松散和打包三端详情相符，逐文件前后字节及目录清单相同。各 8 次 Git 调用，223951 字节输出，16257 / 10117 ms。无效仓库配置不影响基线。外部对象库、本机目录链接和部分克隆标记在调用前拒绝。尚未证明独立进程树、网络、越界访问和异常解压边界，系统 Git 继续仅用于合成测试。
