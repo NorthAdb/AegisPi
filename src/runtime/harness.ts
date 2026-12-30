@@ -135,7 +135,8 @@ import { createCustomMcpExtension } from "./extensions/custom-mcp-tools.ts";
 import type { ManagedWorkspaceWriteHandler } from "./extensions/policy-options.ts";
 import { drainOutbox, replayApprovalSignal, type OutboxDeliveryResult } from "./pi-sdk/signal-delivery.ts";
 import { createToolImageProcessor, installToolImageBoundary } from "./extensions/tool-images.ts";
-import { createAegisContextExtension, MODEL_PROBE_SCOPE_PREFIX } from "./extensions/aegis-context.ts";
+import { MODEL_PROBE_SCOPE_PREFIX } from "../governance/conversation-authority.ts";
+import { createAegisContextExtension } from "./extensions/aegis-context.ts";
 import type { ImapEndpointConfig } from "../capabilities/mail/imap-client.ts";
 import type { ManagedWorkspaceImporter } from "../capabilities/workspace/importer.ts";
 import {

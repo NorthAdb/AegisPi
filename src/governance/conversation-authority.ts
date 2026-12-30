@@ -57,3 +57,9 @@ export function hasProductionConversation(
     ...target, principalId: target.principalId ?? row.principal_id,
   });
 }
+
+export const MODEL_PROBE_SCOPE_PREFIX = "scope:model-test:";
+
+export function ordinaryGeneration(db:DatabaseSync,target:Target & {principalId:string;scopeId:string}) {
+  return !target.scopeId.startsWith(MODEL_PROBE_SCOPE_PREFIX) && hasInteractiveConversation(db,target);
+}

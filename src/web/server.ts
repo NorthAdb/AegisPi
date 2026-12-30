@@ -1,3 +1,4 @@
+import { MODEL_PROBE_SCOPE_PREFIX } from "../governance/conversation-authority.ts";
 import { registerDesktop } from "./desktop.ts";
 import { readFileSync } from "node:fs";
 import { buildIdentity } from "../governance/generation.ts";
@@ -699,7 +700,18 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     const grants=host.govDb.prepare(`SELECT DISTINCT operation FROM continuity_grants
       WHERE principal_id=? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?) ORDER BY operation`)
       .all(c.get("authSession").principalId,nowFn()).map(row=>row.operation);
-    return c.json({ok:true,build:installedBuild,version,instance:host.runtimeEpoch,directory:host.config.dataDir,
+    // Do not infer that the currently selected credentials still work from a
+    // historical request, even if the provider and model still match.
+    const probe=host.govDb.prepare(`SELECT c.created_at AS at,r.status,
+      (SELECT count(*) FROM budget_reservations b WHERE b.runtime_epoch=c.runtime_epoch
+       AND b.conversation_id=c.conversation_id AND b.principal_id=c.principal_id AND b.state='SETTLED') AS settled
+      FROM chat_commands c JOIN conversation_scopes s USING(runtime_epoch,conversation_id,principal_id)
+      LEFT JOIN conversation_runs r USING(runtime_epoch,conversation_id,principal_id,scope_id)
+      WHERE c.runtime_epoch=? AND c.principal_id=? AND s.scope_id GLOB ? AND c.chat_key='operator-test:'||c.conversation_id
+      ORDER BY c.created_at DESC,c.rowid DESC LIMIT 1`).get(host.runtimeEpoch,c.get("authSession").principalId,MODEL_PROBE_SCOPE_PREFIX+"*");
+    const snapshot=host.govDb.prepare("SELECT max(occurred_at) AS at FROM audit_events WHERE entity_type='installation' AND entity_id='restore' AND event_type='snapshot_restricted'").get();
+    c.header("cache-control","no-store");
+    return c.json({ok:true,probe,snapshotAt:snapshot?.at,build:installedBuild,version,instance:host.runtimeEpoch,directory:host.config.dataDir,
       pair:host.startupReport.pairedCheck.ok,active:host.isAcceptingCommands,desktop:desktop?.status(),
       grants,model:Boolean(config.operatorConnections?.active.model)});
   });

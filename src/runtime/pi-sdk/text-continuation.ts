@@ -1,3 +1,4 @@
+import { ordinaryGeneration } from "../../governance/conversation-authority.ts";
 import { sha256Hex } from "../../governance/canonical.ts";
 import { AssistantEntry, defineTask, LiveDoc } from "@earendil-works/pi-durable";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
@@ -18,7 +19,7 @@ export function textContinuation(options:RequestAuthorityGuardOptions) {
   const ready=new Map<string,{request:string;first:number;since:number;answer:string;task?:number;sent?:boolean}>();
   function eligible(request:string,since:number) {
     const binding=readRequestAuthority(db,request);
-    if (!binding || binding.firstEntryId===undefined || binding.parentRoundKey || binding.sources.length ||
+    if (!binding || !ordinaryGeneration(db,binding) || binding.firstEntryId===undefined || binding.parentRoundKey || binding.sources.length ||
         binding.runtimeEpoch!==options.getRuntimeEpoch() || options.continueAfter?.()!==since ||
         binding.purpose!=="router" || binding.entryMethod!=="streamSimple") return;
     const {conversationId,runtimeEpoch,firstEntryId,principalId,scopeId}=binding;

@@ -62,6 +62,20 @@ try {
     assert.equal(later.length,5);
     assert.equal(later[4]!.toolCount,later[0]!.toolCount);
     assert.equal((await host.readConversationMessages(conversationId)).filter(m=>m.role==="user").length,2);
+    assert(fixture.operatorSettings.update({continueText:true}));
+    const probe=await host.createManagedConversation({modelProbeOnly:true});
+    await fake.queue({scripts:[answer,{...answer,truncated:false}]});
+    const result=await host.submitChatCommand({principalId:"owner",conversationId:String(probe.id),
+      runtimeEpoch,chatKey:"operator-test:"+probe.id,content:"合成测试"});
+    assert(result.ok);
+    await probe.waitForIdle(BACKGROUND_CONTEXT);
+    assert.equal((await fake.stats()).totalPhysicalRequests,6);
+    const response=await fetch(origin+"/api/operator-settings/readiness",{method:"POST",headers:{origin,cookie}});
+    assert.equal(response.status,200);
+    const info=await response.json();
+    assert.equal(info.probe.settled,1);
+    assert.equal(info.probe.status,"DONE");
+    assert.equal((await fake.stats()).totalPhysicalRequests,6);
     console.log("PASS committed length, no recursion, hostile tool response stopped");
   } finally {await fixture.close()}
 } finally {await fake.stop()}

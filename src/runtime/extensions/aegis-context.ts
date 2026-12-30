@@ -39,7 +39,7 @@ import {
 } from "../../governance/runs.ts";
 
 export const AEGIS_CONTEXT_EXTENSION_NAME = "aegis-context";
-export const MODEL_PROBE_SCOPE_PREFIX = "scope:model-test:";
+import { MODEL_PROBE_SCOPE_PREFIX } from "../../governance/conversation-authority.ts";
 
 export interface AegisContextExtensionOptions {
   govDb: DatabaseSync;

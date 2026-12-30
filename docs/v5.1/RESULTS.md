@@ -2,7 +2,7 @@
 
 [任务书](../planning/V5.1-IMPLEMENTATION.md) · [矩阵](../planning/V5.1-ACCEPTANCE.md) · [决策](../adr/0037-v51-evidence.md)
 
-**接续见 [S2.5](#s25)，正在实施 [S2.5](../planning/V5.1-IMPLEMENTATION.md#s2)。** 历史候选见 [candidate03](#candidate03)。下列各批描述当时的提交、授权和实测状态，较早的待测或零费用记录只限原时点。
+**接续见 [S2.6](#s26)，正在实施 [S2.6](../planning/V5.1-IMPLEMENTATION.md#s2)。** 历史候选见 [candidate03](#candidate03)。下列各批描述当时的提交、授权和实测状态，较早的待测或零费用记录只限原时点。
 
 **B00 开始时**　仅本地开发。未接入正式资料，未授权真实模型费用，实际支出 0。没有消费留出题、推送、CI 或发行。本轮证据根为仓库外 `v51-implementation`。每批用 Git 提交、测试时的源码树及构建身份关联，追加记录不覆盖首败。英文 PASS 只适用于表中实际范围。
 
@@ -366,3 +366,13 @@ Windows 同上。S2.5/3464f7a/Windows/20261230-* 中 node tests/governance/proje
 本人直连在当前绑定下查最近 32 条消息中已记录的进度和偏好原句、版本及撤销事实。以命令摘要、项目回执或本人偏好审计交叉核对，旧记录只读，不授予旧卡片写权。无新增存储。
 
 S2.5/1238a28/Windows/20261230-160831 的 node tests/governance/project-store.ts、node tests/governance/learning-note.ts、node tests/runtime/project-disclosure.ts、node node_modules/typescript/bin/tsc --noEmit、npm.cmd --prefix web run build、node tests/browser/learning-note.ts 均退出 0。覆盖 6000 上下界、关键内容超限、跨项目、暂停、并发旧版、撤销、模拟过期与冷开。浏览器连续两句来源可见，两类分别启用，5 次用户请求无额外请求。真实模型和多窗口完整组合尚未验证。下一项 S2.6。
+
+<a id="s26"></a>
+
+## S2.6 · 桌面入口和准备检查
+
+Windows 同上。S2.6/99e34db/Windows/20261230-*。161234 的 node tests/runtime/text-continuation.ts 首败退出 1。合成连接测试误获续写，累计 7 次而非 6 次。提取普通交互任务条件，同时排除探针及非交互执行身份的重试、续写。准备检查按本人及当前实例核最近连接测试和结算，单列当前配置、外部配对备份未知与受限快照记录。查状态零试发。
+
+- 161325 同一用例、node tests/governance/desktop-device.ts、node tests/governance/desktop-shortcut.ts、node tests/browser/desktop.ts 均退出 0。连接测试只有一笔。Windows 隔离中文空格路径生成真实 .lnk，核文件目标、参数、工作目录、同名冲突保护。真实浏览器覆盖登记、私有 TLS、重放、过期、注销锁定、浏览器和应用重启换证后重新登录，零账单。
+- 161458 的快捷方式加 --occupied，通过系统启动原链接，端口重占时拒绝，替身未收数据。node tests/runtime/unsent-recovery.ts、根 node node_modules/typescript/bin/tsc --noEmit、npm.cmd --prefix web run build 和重建后的 node tests/browser/desktop.ts 均退出 0。
+- 本机不做整机重启、真实休眠和跨系统用户切换。未证实从桌面双击到完整正向配对、真实最小化和图形 Linux。以上平台缺口保留，未签收 S2。下一项 S3.1。
