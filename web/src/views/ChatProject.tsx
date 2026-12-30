@@ -6,9 +6,10 @@ import { ProjectFiles, type FileRef, type Directory } from "./ProjectFiles";
 import { AUTH_ENDED } from "../client/tab-drafts";
 
 type Context = Pick<Summary,"name"|"goal"|"projectId"|"revision"> & {
+  history?:{text:string;revision:number;undone:boolean;preference:boolean}[];
   directory?:Directory;
   linkId:string; entries:{entryId:string; kind:string; origin?:string; version:number; body:string; conditions?:string; reason?:string}[];
-  continuation?:{fingerprint:string;preview:string;principal:string;active:boolean;compression:boolean;
+  continuation?:{omitted:number;fingerprint:string;preview:string;principal:string;active:boolean;compression:boolean;
     permission?:{includeFuture:boolean;expiresAt:number|null};target:{provider:string;modelId:string;baseUrl:string}};
   disclosure:{available:false}|{available:true;active:boolean;preview:string;fingerprint:string;characters:number;
     destination:{provider:string;modelId:string;baseUrl:string}};
@@ -139,6 +140,14 @@ export function ChatProject({ study,conversationId, runtimeEpoch, open, nextPage
         {context.directory.active ? context.directory.local ? " · 任务文件访问中" : context.directory.write ? " · 可另存产物" : " · 文件只读" : " · 文件访问未生效"}
       </span>}
     </summary>
+    {continued?.omitted ? <p role="status">背景限 6000 字符。已保留目标、限制和确认的决定，省略 {continued.omitted} 条进度、下一步或待办。发送前请核对预览。</p> : null}
+    {!!context?.history?.length && <details data-study-history>
+      <summary>本对话记录来源 · 最近 32 条消息</summary>
+      <ul>{context.history.map(row=><li key={String(row.preference)+row.revision}>
+        {row.preference?"个人偏好":"项目进度"} · 保存时版本 {row.revision}{row.undone?" · 已撤销":""} · {row.text}
+      </li>)}</ul>
+      <p>这里列出保存时的原句。当前内容以最新项目和偏好为准。</p>
+    </details>}
     {study && !(context?.directory?.bound && context.directory.local) &&
       <StudyOptions key={context?.linkId ?? "ordinary"} choices={study} context={context}/>}
     <div className="flex flex-wrap gap-2 my-2">

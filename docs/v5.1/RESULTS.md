@@ -2,7 +2,7 @@
 
 [任务书](../planning/V5.1-IMPLEMENTATION.md) · [矩阵](../planning/V5.1-ACCEPTANCE.md) · [决策](../adr/0037-v51-evidence.md)
 
-**接续见 [S2.4](#s24)，正在实施 [S2.4](../planning/V5.1-IMPLEMENTATION.md#s2)。** 历史候选见 [candidate03](#candidate03)。下列各批描述当时的提交、授权和实测状态，较早的待测或零费用记录只限原时点。
+**接续见 [S2.5](#s25)，正在实施 [S2.5](../planning/V5.1-IMPLEMENTATION.md#s2)。** 历史候选见 [candidate03](#candidate03)。下列各批描述当时的提交、授权和实测状态，较早的待测或零费用记录只限原时点。
 
 **B00 开始时**　仅本地开发。未接入正式资料，未授权真实模型费用，实际支出 0。没有消费留出题、推送、CI 或发行。本轮证据根为仓库外 `v51-implementation`。每批用 Git 提交、测试时的源码树及构建身份关联，追加记录不覆盖首败。英文 PASS 只适用于表中实际范围。
 
@@ -356,3 +356,13 @@ Windows 同上，Python 3.12.9。S2.4/3464f7a/Windows/20261230-*。把续写和�
 - 两目录分别非零，实读后在编辑决策前、编辑后复验决策前、复验成功未答、已答未读四处退出独立宿主。前两处启动 AB，后两处 ABA，仅 A 生成正确产物。逐次核对输入、编辑、真实启动、账单和消息。每点重开两次，原提交事实重复只读，模型和工具零新增。前三处不会出现最终回答，第四处可读回。模型请求数分别为 4、5、6、6，原有结算数 3、4、5、6，未结账不冒充成功。
 - 原命令意图前、待执行、已启动和结果未交付各保留原判据，0/0/1/1。线上外部效果、真实模型和原生 Linux 未验证。
 - 160421 第二轮 node evals/v5-m7/joint-recovery.ts 与 node evals/v5-m7/host-recovery.ts --browser 均退出 0，四处各两次重开和浏览器草稿保全通过。下一项 S2.5。
+
+<a id="s25"></a>
+
+## S2.5 · 学习原句追溯与背景上限
+
+Windows 同上。S2.5/3464f7a/Windows/20261230-* 中 node tests/governance/project-store.ts 在 160453 夹具 undefined 序列化失败，160510 改用可持久化空值后，过长待办使整份背景不可用，两次退出 1。统一 6000 字符窗口，目标、限制、决定必须完整，其他按整条保留，优先进度及下一步，同类新值过大不以旧值替代。页面提示省略数。安全检查和版本指纹仍覆盖完整输入。
+
+本人直连在当前绑定下查最近 32 条消息中已记录的进度和偏好原句、版本及撤销事实。以命令摘要、项目回执或本人偏好审计交叉核对，旧记录只读，不授予旧卡片写权。无新增存储。
+
+S2.5/1238a28/Windows/20261230-160831 的 node tests/governance/project-store.ts、node tests/governance/learning-note.ts、node tests/runtime/project-disclosure.ts、node node_modules/typescript/bin/tsc --noEmit、npm.cmd --prefix web run build、node tests/browser/learning-note.ts 均退出 0。覆盖 6000 上下界、关键内容超限、跨项目、暂停、并发旧版、撤销、模拟过期与冷开。浏览器连续两句来源可见，两类分别启用，5 次用户请求无额外请求。真实模型和多窗口完整组合尚未验证。下一项 S2.6。

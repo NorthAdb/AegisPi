@@ -1,4 +1,4 @@
-import { projectContext, boundedProject, projectGeneration, projectText, projectVersion } from "../governance/project-fields.ts";
+import { projectWindow, projectContext, boundedProject, projectGeneration, projectText, projectVersion } from "../governance/project-fields.ts";
 import type { createProjectStore } from "../governance/project-store.ts";
 import { canonicalJson, sha256Hex } from "../governance/canonical.ts";
 import { randomUUID } from "node:crypto";
@@ -95,11 +95,14 @@ export function projectContinuation(host:AegisHostRuntime, store:ReturnType<type
   if (!slot?.outboundAuthorized || db.prepare("SELECT 1 FROM projects WHERE project_id=? AND vault_binding IS NOT NULL").get(projectId))
     return unavailable();
   const data = projectContext(project);
-  const preview = boundedProject(data,fields => {
-    try { for (const field of fields) guard(field); return ordinaryProject(db,fields); }
-    catch { return false; }
-  });
-  if (!preview) return unavailable();
+  const window=projectWindow(data);
+  if (!window) return unavailable();
+  const fields=projectText(data);
+  try {
+    for (const field of fields) guard(field);
+    if (!ordinaryProject(db,fields)) return unavailable();
+  } catch {return unavailable()}
+  const preview=window.payload;
   const target = {provider:slot.provider,modelId:slot.modelId,baseUrl:slot.baseUrl,slotName:"router"};
   const version = projectVersion(db,projectId,data);
   const scope = db.prepare("SELECT scope_epoch,policy_version FROM scopes WHERE scope_id=?").get(owner.scopeId);
@@ -128,6 +131,6 @@ export function projectContinuation(host:AegisHostRuntime, store:ReturnType<type
     return;
   }
   const active = !!existing && existing.version_ref.startsWith("v26:") && !!liveProject(db,existing,owner,target,now);
-  return {fingerprint,preview,principal:owner.principalId,target,active,compression,
+  return {fingerprint,preview,omitted:window.omitted,principal:owner.principalId,target,active,compression,
     permission:choice && {includeFuture:choice.includeFuture,expiresAt:choice.expiresAt}};
 }

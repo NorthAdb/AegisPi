@@ -1,4 +1,4 @@
-import { reviewLearning,type LearningCommit } from "../governance/learning-note.ts";
+import { learningHistory,reviewLearning,type LearningCommit } from "../governance/learning-note.ts";
 import { hasInteractiveConversation } from "../governance/conversation-authority.ts";
 import { projectCommands } from "../governance/local-operation.ts";
 import { directoryConsole } from "./directory-console.ts";
@@ -117,7 +117,9 @@ export function projectConsole(host: AegisHostRuntime, principalId: string, curr
     }
     const continuation = projectContinuation(host,store,project,owner,conversationId,source.linkId,session,guard,selection);
     if (selection !== undefined) return {context:null};
-    return {context:{projectId:project.projectId,revision:project.revision,linkId:source.linkId,continuation,directory,
+    const history=direct && current() ? learningHistory(host.govDb,{...owner,conversationId,runtimeEpoch},
+      project.projectId,source.linkId,guard,principalId===(config.defaultPrincipalId ?? "owner")) : [];
+    return {context:{projectId:project.projectId,revision:project.revision,linkId:source.linkId,continuation,directory,history,
       ...projectContext(project,!!continuation?.active),disclosure:projectDisclosure(host,project,owner,conversationId,
         source.linkId,current,guard,session,confirm)}};
   }

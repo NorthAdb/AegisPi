@@ -137,3 +137,43 @@ export function reviewLearning(db:DatabaseSync,id:Identity,store:ReturnType<type
   }
   return {projectId,revision,name,changes,saved:!!saved,eligible};
 }
+
+// Read-only provenance. A later project revision invalidates undo, not the
+// receipt tying an earlier change to an authenticated original chat command.
+export function learningHistory(db:DatabaseSync,id:Identity,projectId:string,linkId:string,
+  guard:(value:unknown)=>void,personaOwner:boolean) {
+  const {runtimeEpoch,conversationId,principalId,scopeId}=id;
+  if (!hasInteractiveConversation(db,id) || !verifyProposalSourcesReadAuthorized(db,id).ok ||
+      analysisOnly(db,id) || workspacePaused(db,id)) return [];
+  const source=managedRecord(db,runtimeEpoch,conversationId);
+  if (source && directoryPin(source).local) return [];
+  const commands=db.prepare(`SELECT c.command_id,c.content_preview,c.content_digest
+    FROM chat_commands c JOIN project_sources p ON p.source_id=c.conversation_id AND p.runtime_epoch=c.runtime_epoch
+    WHERE p.project_id=? AND p.link_id=? AND p.kind='conversation' AND p.entry_id IS NULL AND p.detached_at IS NULL
+      AND p.linked_at<=c.created_at AND c.principal_id=? AND c.runtime_epoch=? AND c.conversation_id=?
+      AND c.status='ADMITTED' ORDER BY c.created_at DESC,c.rowid DESC LIMIT 32`)
+    .all(projectId,linkId,principalId,runtimeEpoch,conversationId);
+  const project=db.prepare(`SELECT revision,receipt FROM project_receipts WHERE principal_id=? AND scope_id=?
+      AND project_id=? AND receipt IN (?,?) ORDER BY revision`);
+  const persona=db.prepare(`SELECT json_extract(details_json,'$.version') revision,
+    json_extract(details_json,'$.learning.undo') undone FROM audit_events
+    WHERE entity_type='agent_persona' AND entity_id=? AND event_type='persona_updated'
+      AND json_extract(details_json,'$.learning.commandId')=? AND json_extract(details_json,'$.principalId')=?
+      ORDER BY rowid`);
+  const result=[];
+  for (const row of commands) {
+    const text=row.content_preview;
+    if (typeof text!=="string" || row.content_digest!==computeChatContentDigest(text)) continue;
+    const note=learningNote(text);
+    if (!note || (note.preference && !personaOwner)) continue;
+    const key="study:"+row.command_id;
+    const receipts=note.preference ? persona.all(DEFAULT_PERSONA_ID,row.command_id!,principalId) :
+      project.all(principalId,scopeId,projectId,key,key+":undo");
+    if (!receipts.length) continue;
+    try {guard(text)} catch {continue}
+    const last=receipts.at(-1)!;
+    result.push({text,preference:!!note.preference,revision:Number(receipts[0]!.revision),
+      undone:!!last.undone || last.receipt===key+":undo"});
+  }
+  return result;
+}

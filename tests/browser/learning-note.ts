@@ -93,6 +93,7 @@ try {
     await click("[data-study-note] button");
     await page.waitFor("document.querySelector('[data-study-note]')?.innerText.includes('已记录')");
     assert.equal(latest(),"主从复制");
+    await page.waitFor("['锁学完了，下次慢 SQL','下一步改为主从复制'].every(t=>document.querySelector('[data-study-history]')?.textContent.includes(t))");
     await reopen();
     await page.waitFor("document.querySelector('[data-study-note]')?.innerText.includes('撤销本次记录')");
     await click("[data-study-note] button");

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { openGovernanceDb } from "../../src/governance/db.ts";
-import { learningNote, reviewLearning } from "../../src/governance/learning-note.ts";
+import { learningHistory, learningNote, reviewLearning } from "../../src/governance/learning-note.ts";
 import { registerOrLookupChatCommand,recordChatCommandAdmitted } from "../../src/governance/chat-commands.ts";
 import { createProjectStore } from "../../src/governance/project-store.ts";
 import { projectContext } from "../../src/governance/project-fields.ts";
@@ -50,10 +50,15 @@ try {
   assert.throws(()=>check(first,3,true));
   assert.throws(()=>check(second,2));
   assert.equal(check(second,3).revision,4);
+  const history=()=>learningHistory(db,id,projectId,linkId,()=>{},true);
+  assert.deepEqual(history().map(r=>[r.revision,r.text]),[[4,"下一步改为主从复制"],[3,"锁学完了，下次慢 SQL"]]);
+  assert.deepEqual(learningHistory(db,id,other.projectId,linkId,()=>{},true),[]);
+  assert.deepEqual(learningHistory(db,id,projectId,linkId,()=>{throw Error()},true),[]);
   const context=()=>JSON.stringify(projectContext(store.get(id,projectId)));
   assert(context().includes("主从复制") && !context().includes("慢 SQL"));
   assert.equal(store.get(id,other.projectId).entries.length,0);
   assert.equal(check(second,4,true).revision,5);
+  assert.equal(history()[0]?.undone,true);
   assert(context().includes("慢 SQL") && !context().includes("主从复制"));
   assert.throws(()=>check(second,4,true));
   assert.throws(()=>check(submit("下一步改为主从复制",["ref"])));
@@ -63,10 +68,12 @@ try {
   assert.throws(()=>auto(pref,"input"+index,"preference",0));
   assert.equal(reviewLearning(db,id,store,pref,()=>{},{revision:1,undo:true,persona:true},true).undone,true);
   assert.equal(getAgentPersona(db,id.principalId)?.contentText,"");
+  assert(history()[0]?.preference && history()[0]?.undone);
   assert.throws(()=>auto(pref,"input"+index,"preference",2));
   const third=submit("下一步改为主从复制");
   setWorkspacePaused(db,id,true);
   assert.equal(check(third).restricted,true);
+  assert.deepEqual(history(),[]);
   assert.throws(()=>check(third,5));
   assert.throws(()=>auto(third,"input"+index,"progress",5));
   assert(!context().includes("主从复制"));
