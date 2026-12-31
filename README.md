@@ -2,7 +2,7 @@
 
 **v5.0.0 · 运行在自己电脑上的个人 AI 工作台**
 
-> 本页介绍[已发布的 v5.0.0](https://github.com/NorthAdb/AegisPi/tree/v5.0.0)。当前分支为 v5.1 开发版，使用全新隔离目录。见[试用说明](docs/v5.1/PREVIEW.md)与[开发接续](docs/planning/V5.1-IMPLEMENTATION.md#s0)。
+> 本页介绍[已发布的 v5.0.0](https://github.com/NorthAdb/AegisPi/tree/v5.0.0)。当前分支为尚未发布的 v5.1.0 候选，请使用全新隔离目录。见[试用说明](docs/v5.1/PREVIEW.md)、[候选验收与限制](docs/v5.1/RESULTS.md#delivery)及[任务书](docs/planning/V5.1-IMPLEMENTATION.md#s0)。
 
 [快速启动](#双端快速启动) · [安装与恢复](docs/v5/INSTALLATION.md) · [版本变化](docs/v5/CHANGELOG.md) · [验证与限制](#开发与验证) · [文档中心](docs/README.md) · [v4 维护分支](https://github.com/NorthAdb/AegisPi/tree/v4)
 
@@ -81,7 +81,7 @@ bash scripts/manage-local.sh open
 
 [工程测试入口](tests/README.md) · [架构决策](docs/README.md#v5-adrs) · [M8 验收记录](docs/v5/archive/V5-M8-RESULTS.md#release-checks) · [GitHub Actions](https://github.com/NorthAdb/AegisPi/actions/workflows/ci.yml)
 
-v5.0.0 的工程验收覆盖 Windows、原生 Linux、真实浏览器和容器。短时冷启动、纠正项目进度和切换项目已用真实模型取样。**自然跨周尚未实测**。Python 工程正反例已通过，真实模型自行诊断、修复、按原参数复验并核对产物的完整过程仍未验，留待 v5.1。
+v5.0.0 的工程验收覆盖 Windows、原生 Linux、真实浏览器和容器。短时冷启动、纠正项目进度和切换项目已用真实模型取样。**自然跨周尚未实测**。v5.0.0 的 Python 验收限于工程正反例。真实模型自主诊断、修复、按原参数复验与产物交付的成绩见 [v5.1 候选记录](docs/v5.1/RESULTS.md#s5)。
 
 ## 历史安全基线与封存 Tag
 

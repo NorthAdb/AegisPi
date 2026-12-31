@@ -2,7 +2,7 @@
 
 | 当前要做什么 | 入口 |
 |---|---|
-| **接续 v5.1 开发** | 从[任务书首节](planning/V5.1-IMPLEMENTATION.md#s0)定位当前阶段，查[接续记录](v5.1/RESULTS.md#s0)。按编号查[总矩阵](planning/V5.1-ACCEPTANCE.md#s0)与[测试命令](../tests/README.md) |
+| **审阅 v5.1 候选** | [交付结论与证据](v5.1/RESULTS.md#delivery) · [任务书首节](planning/V5.1-IMPLEMENTATION.md#s0) · [验收矩阵](planning/V5.1-ACCEPTANCE.md#s0) · [测试命令](../tests/README.md) |
 | 了解 v5.1 开发版 | [隔离试用与限制](v5.1/PREVIEW.md) · [七项产品目标](v5.1/PROPOSAL.md) · [历史实测](v5.1/RESULTS.md#candidate03) |
 | 使用已发布的 v5.0.0 | [快速启动](../README.md#双端快速启动) · [安装和登录](v5/INSTALLATION.md#console) · [备份恢复](v5/INSTALLATION.md#普通重启和恢复) · [本机授权](v5/INSTALLATION.md#local) · [发行限制](v5/CHANGELOG.md#使用限制) |
 
