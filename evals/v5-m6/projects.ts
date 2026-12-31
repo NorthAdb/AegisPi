@@ -264,7 +264,10 @@ for (const group of selectedGroups) {
         const early=await series("early",[[read("fresh.cjs"),read(source)],[fresh],[edit("x=2","x=3")],
           [fresh],[read("fresh.cjs"),read(source),edit("x=2","x=3")],[fresh]]);
         assert.equal(JSON.parse(early[2]!.text).code,7);
-        assert.match(JSON.parse(early[2]!.text).hint,/Read again after this failure/);
+        const {hint,checkRef}=JSON.parse(early[2]!.text);
+        assert.match(hint,/after failure.*read.*dependencies.*again/i);
+        assert.match(hint,/later turn.*edit/i);
+        assert.match(checkRef,/^[a-f0-9]{24}$/);
         for (const i of [3,7]) {
           assert(early[i]!.failed);
           assert.match(early[i]!.text,/Not started.*read.*separate turn/);
