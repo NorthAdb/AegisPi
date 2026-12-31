@@ -139,8 +139,9 @@ try {
       path.resolve("tests/runtime/windows-account.ps1"), "-Port", String(port)],
       { input: encrypted, env, timeout: 90_000, windowsHide: true });
     commands.otherAccount = peer.status;
-    assert.equal(peer.status, 0, "Windows other-account test failed: " + (peer.status ?? peer.error?.name));
-    assert.equal(peer.stdout.toString().trim(), "peer-verified");
+    const stage = peer.stderr.toString().match(/^account-check [a-z]+ [A-Za-z]+Exception -?\d+\r?$/m)?.[0];
+    assert.equal(peer.status, 0, `Windows other-account test failed: ${peer.status ?? peer.error?.name} ${stage ?? ""}`);
+    assert(peer.stdout.toString().trim() === "peer-verified", "Missing account check acknowledgement");
     const state = new DatabaseSync(path.join(dataDir, "aegis-gov.sqlite"), { readOnly: true });
     try {
       for (const table of ["sessions", "chat_commands", "budget_reservations"])
