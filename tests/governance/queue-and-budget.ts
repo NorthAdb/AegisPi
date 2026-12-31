@@ -1,7 +1,6 @@
 import { upsertMemoryNote } from "../../src/capabilities/memory/store.ts";
 import { killProcessForce } from "../fakes/platform-helpers.ts";
 import assert from "node:assert/strict";
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -20,109 +19,25 @@ import type { ModelSlotConfig } from "../../src/runtime/models.ts";
 import { submitApprovedEmailEffect } from "../../src/runtime/submitter.ts";
 import { ConversationProjectionHub } from "../../src/web/projection.ts";
 import { startWebServer } from "../../src/web/server.ts";
-import { LOCKED_NODE_EXE, startFakeModelServer, startFakeSmtpServer } from "../fakes/client.ts";
+import { startFakeModelServer, startFakeSmtpServer } from "../fakes/client.ts";
+import { launchTestHost } from "../support/test-host.ts";
 import { parseTestArgs, rmDirWithRetry } from "../support/cli-helpers.ts";
 
-interface HostProc {
-  pid: number;
-  port: number;
-  baseUrl: string;
-  runtimeEpoch: string;
-  health: string;
-  reconciledChatCommands: Array<{
-    commandId: string;
-    chatKey: string;
-    conversationId: string;
-    piRequestId: string;
-    outcome: string;
-    submissionId?: number | null;
-    reason?: string;
-  }>;
-  child: ChildProcessWithoutNullStreams;
-  stop: () => Promise<void>;
-}
-
-async function spawnHost(opts: {
+function spawnHost(opts: {
   dataDir: string;
   modelBaseUrl: string;
   smtpHost: string;
   smtpPort: number;
   consoleToken: string;
   extraArgs?: string[];
-}): Promise<HostProc> {
+}) {
   const entry = path.resolve(opts.extraArgs?.length ? "tests/support/instrumented-host.ts" : "src/index.ts");
-  const child = spawn(
-    LOCKED_NODE_EXE,
-    [
-      entry,
-      "--data-dir",
-      opts.dataDir,
-      "--port",
-      "0",
-      "--allow-synthetic-fake-model", "--model-base-url",
-      opts.modelBaseUrl,
-      "--smtp-host",
-      opts.smtpHost,
-      "--smtp-port",
-      String(opts.smtpPort),
-      "--console-token",
-      opts.consoleToken,
-      ...(opts.extraArgs ?? []),
-    ],
-    {
-      stdio: ["pipe", "pipe", "pipe"],
-      env: { ...process.env, AEGISPI_FAKE_MODEL_KEY: "SYNTHETIC_KEY_V04_V05" },
-    },
-  );
-  let stderr = "";
-  const ready = await new Promise<{
-    pid: number;
-    port: number;
-    baseUrl: string;
-    runtimeEpoch: string;
-    health: string;
-    reconciledChatCommands: HostProc["reconciledChatCommands"];
-  }>((resolve, reject) => {
-    let stdout = "";
-    const timer = setTimeout(() => reject(new Error(`Host start timeout. stderr=${stderr}`)), 15_000);
-    const onOut = (buf: Buffer): void => {
-      stdout += buf.toString("utf8");
-      const idx = stdout.indexOf("\n");
-      if (idx !== -1) {
-        clearTimeout(timer);
-        child.stdout.off("data", onOut);
-        resolve(JSON.parse(stdout.slice(0, idx)) as never);
-      }
-    };
-    child.stderr.on("data", (c: Buffer) => {
-      stderr += c.toString("utf8");
-    });
-    child.stdout.on("data", onOut);
-    child.once("exit", (code) => {
-      clearTimeout(timer);
-      reject(new Error(`Host exited early (${String(code)}). stderr=${stderr}`));
-    });
-  });
-
-  return {
-    ...ready,
-    child,
-    stop: async () => {
-      if (child.exitCode !== null || child.signalCode !== null) return;
-      child.kill("SIGTERM");
-      await new Promise<void>((resolve) => {
-        if (child.exitCode !== null || child.signalCode !== null) return resolve();
-        const t = setTimeout(() => {
-          killProcessForce(ready.pid!);
-          resolve();
-        }, 4000);
-        child.once("exit", () => {
-          clearTimeout(t);
-          resolve();
-        });
-      });
-    },
-  };
+  return launchTestHost([
+    entry, "--data-dir", opts.dataDir, "--port", "0",
+    "--allow-synthetic-fake-model", "--model-base-url", opts.modelBaseUrl,
+    "--smtp-host", opts.smtpHost, "--smtp-port", String(opts.smtpPort),
+    "--console-token", opts.consoleToken, ...(opts.extraArgs ?? []),
+  ], { ...process.env, AEGISPI_FAKE_MODEL_KEY: "SYNTHETIC_KEY_V04_V05" }, 15_000);
 }
 
 function forceKillPid(pid: number): void {
@@ -308,7 +223,7 @@ export async function runQueueAndBudget(opts?: { dataDir?: string; evidenceDir?:
       consoleToken: token,
     });
     try {
-      const recEntry = hWin2b.reconciledChatCommands.find((r) => r.chatKey === chatKeyWin2);
+      const recEntry = hWin2b.reconciledChatCommands?.find((r) => r.chatKey === chatKeyWin2);
       assert.ok(recEntry, "V04-Win2: startup must reconcile REGISTERED chat command");
       assert.equal(recEntry.outcome, "admitted_backfilled");
       assert.equal(recEntry.submissionId, barrierDataWin2.submissionId);
@@ -451,7 +366,7 @@ export async function runQueueAndBudget(opts?: { dataDir?: string; evidenceDir?:
       extraArgs: ["--fault-chat-reconcile-read-failure", "injected_trace_read_io_error"],
     });
     try {
-      const recFail = hWin1Fail.reconciledChatCommands.find((r) => r.chatKey === chatKeyWin1);
+      const recFail = hWin1Fail.reconciledChatCommands?.find((r) => r.chatKey === chatKeyWin1);
       assert.equal(recFail?.outcome, "pending_reconcile");
       const cookieFail = await httpLogin(hWin1Fail.baseUrl, token);
       const retryFailRes = await fetch(`${hWin1Fail.baseUrl}/api/conversations/${convWin1.conversationId}/chat`, {

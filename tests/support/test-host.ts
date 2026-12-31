@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
+import type { ChatCommandReconcileReport } from "../../src/runtime/harness.ts";
 import { LOCKED_NODE_EXE } from "../fakes/client.ts";
 import { killProcessForce } from "../fakes/platform-helpers.ts";
 
@@ -9,12 +10,19 @@ export interface TestHost {
   baseUrl: string;
   port: number;
   runtimeEpoch: string;
+  reconciledChatCommands?: ChatCommandReconcileReport[];
   stop(): Promise<void>;
 }
 
-export async function startTestHost(configPath: string, onErrorOutput?: (chunk: string) => void): Promise<TestHost> {
+export function startTestHost(configPath: string, onErrorOutput?: (chunk: string) => void): Promise<TestHost> {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^AEGISPI_/i.test(key)));
-  const child = spawn(LOCKED_NODE_EXE, ["tests/support/host-launcher.ts", "--config", configPath], {
+  return launchTestHost(["tests/support/host-launcher.ts", "--config", configPath], env, 30_000, onErrorOutput);
+}
+
+export async function launchTestHost(
+  args: string[], env: NodeJS.ProcessEnv, timeoutMs: number, onErrorOutput?: (chunk: string) => void,
+): Promise<TestHost> {
+  const child = spawn(LOCKED_NODE_EXE, args, {
     env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
   });
   let stderr = "";
@@ -37,7 +45,7 @@ export async function startTestHost(configPath: string, onErrorOutput?: (chunk: 
   let timer: NodeJS.Timeout | undefined;
   try {
     return await new Promise<TestHost>((resolve, reject) => {
-      timer = setTimeout(() => reject(Error("Test host startup exceeded 30s: " + stderr)), 30_000);
+      timer = setTimeout(() => reject(Error(`Test host startup exceeded ${timeoutMs / 1000}s: ${stderr}`)), timeoutMs);
       child.once("error", reject);
       child.once("close", (code, signal) => reject(Error("Test host closed before ready: " + (signal ?? code) + " " + stderr)));
       lines.on("line", line => {
@@ -45,8 +53,8 @@ export async function startTestHost(configPath: string, onErrorOutput?: (chunk: 
         let message;
         try { message = JSON.parse(line); } catch { return; }
         if (message.ready && message.pid === child.pid && message.baseUrl && message.port && message.runtimeEpoch) {
-          const { pid, baseUrl, port, runtimeEpoch } = message;
-          resolve({ pid, baseUrl, port, runtimeEpoch, stop });
+          const { pid, baseUrl, port, runtimeEpoch, reconciledChatCommands } = message;
+          resolve({ pid, baseUrl, port, runtimeEpoch, reconciledChatCommands, stop });
         }
       });
     });
