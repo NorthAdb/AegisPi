@@ -50,12 +50,28 @@ try {
     if (process.argv.includes("--occupied")) {
       const child=spawn(target,["-NoProfile","-NonInteractive","-Command",[
         "$ErrorActionPreference='Stop'",
-        "$launch=Start-Process -FilePath $env:AEGIS_SHORTCUT_TEST -WindowStyle Hidden -Wait -PassThru",
+        "Add-Type -AssemblyName UIAutomationClient",
+        "$launch=Start-Process -FilePath $env:AEGIS_SHORTCUT_TEST -WindowStyle Hidden -PassThru",
+        "$visible=$false",
+        `while (!$launch.WaitForExit(100)) {
+          $launch.Refresh()
+          if ($launch.MainWindowTitle -eq 'AegisPi - ${port}') {
+            $dialog=[Windows.Automation.AutomationElement]::FromHandle($launch.MainWindowHandle)
+            $items=$dialog.FindAll([Windows.Automation.TreeScope]::Children,[Windows.Automation.Condition]::TrueCondition)
+            $visible=($items | ForEach-Object {$_.Current.Name}) -contains '本机端口 ${port} 被占用或无法绑定。请稍后再双击，或为同一实例在空目录中用可用端口重新创建快捷方式。不要在陌生页面输入口令。'
+            [void]$launch.CloseMainWindow()
+            break
+          }
+        }`,
+        "$launch.WaitForExit()",
+        "if (!$visible) {exit 3}",
         "if ($null -eq $launch.ExitCode -or $launch.ExitCode -eq 0) {exit 2}",
         "exit 0"
       ].join(";")],{env,windowsHide:true,stdio:"ignore",timeout:120000});
-      assert.equal((await once(child,"exit"))[0],0);
+      const [code]=await once(child,"exit");
+      console.log({code,received});
       assert.equal(received,0);
+      assert.equal(code,0,"expected visible desktop failure and nonzero launch exit");
       assert(!existsSync(join(data,"managed-host.json")));
       console.log("PASS shell shortcut invocation, occupied port, no data to substitute");
     }
