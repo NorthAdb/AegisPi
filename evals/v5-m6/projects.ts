@@ -288,8 +288,11 @@ for (const group of selectedGroups) {
         const replay={name:"shell",arguments:{verification:true,recheck:ref}};
         const isolated=await series("isolated",[[check("node main.cjs")],[read("main.cjs")],
           [check("node other.cjs")],[{...fix,arguments:{...fix.arguments,forCheck:"$check:isolated2x0"}}],
-          [fix],[{...replay,arguments:{...replay.arguments,cwd:"."}}],[replay],[replay]]);
-        assert.deepEqual(isolated.map(r=>r.failed),[true,false,true,true,false,true,false,true],JSON.stringify(isolated));
+          [fix],[{...replay,arguments:{...replay.arguments,cwd:"."}}],[replay],[replay],
+          [{name:"shell",arguments:{command:"node",args:["other.cjs"],verification:true}}],[read("main.cjs")]]);
+        assert.deepEqual(isolated.map(r=>r.failed),[true,false,true,true,false,true,false,true,true,false],JSON.stringify(isolated));
+        assert.equal(JSON.parse(isolated[8]!.text).reason,"check_variant");
+        assert.match(isolated[9]!.text,/exitCode=0/);
         assert.equal(JSON.parse(isolated[6]!.text).code,0);
         for (const i of [3,5,7]) {
           const refusal=JSON.parse(isolated[i]!.text);
@@ -763,6 +766,13 @@ for (const group of selectedGroups) {
         console.log("PASS T2-F");
       }
       if (group==="environment") {
+        const listCommand=win ? "Get-ChildItem -Name" : "ls";
+        const discovery=await series("syntax",[[{name:"shell",arguments:{command:listCommand,args:[listCommand],verification:false}}],
+          [shell(listCommand)],[read(source)]]);
+        const rejected=JSON.parse(discovery[0]!.text);
+        assert.deepEqual([rejected.started,rejected.reason,rejected.omit],[false,"invalid_arguments","args"]);
+        assert.match(JSON.parse(discovery[1]!.text).diagnostics.stdout,/source\.js/);
+        assert.match(discovery[2]!.text,/const x/);
         put("node.cmd","@echo shadow"); put("node","shadow");
         assert.equal((await run("node --version")).diagnostics.stdout.trim(),process.version);
         const exploration=await series("discover",[[shell("missing_aegis_executable_76")],

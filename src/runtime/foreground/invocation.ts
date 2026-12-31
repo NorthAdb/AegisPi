@@ -2,11 +2,13 @@ import { existsSync, realpathSync, statSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { environment } from "./environment.ts";
 
+export const directPrograms:readonly string[] = ["node","python","python3","java","javac"];
+
 // The rendered text is only a conservative risk/duplicate key. It is never
 // interpreted as shell input when args are supplied.
 export function commandText({command,args}:{command:string;args?:string[]}) {
   if (args===undefined) return command;
-  if (typeof command!=="string" || !/^(node|python|python3|java|javac)$/.test(command) || !Array.isArray(args) || args.length>64 ||
+  if (!directPrograms.includes(command) || !Array.isArray(args) || args.length>64 ||
       args.some(s=>typeof s!=="string" || !s || /[\x00-\x1f\x7f"]/.test(s))) throw Error("invalid_argv");
   return [command,...args.map(s=>/\s/.test(s) ? '"'+s+'"' : s)].join(" ");
 }
