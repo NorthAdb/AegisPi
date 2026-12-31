@@ -381,6 +381,8 @@ try {
         assert((await fake.waitBarrier(cut,10000)).arrived);
         return {tab,target};
       }
+      const page = browser.cdp;
+      if(!sleepOnly) {
       const {tab,target}=await startTab("close-tab");
       try {
         const admitted = db.prepare("SELECT chat_key,submission_id FROM chat_commands WHERE conversation_id=? AND status='ADMITTED'").all(second);
@@ -467,9 +469,9 @@ try {
       } finally { tab.close(); await fake.releaseBarrier("close-tab"); }
       await next.waitForIdle(ctx);
       noLaunch();
-      const page = browser.cdp;
       assert.equal(await page.evalJs("document.querySelector('[data-chat-input]')?.value"),"analysis draft");
       console.log("PASS closed tab, other draft retained, no dispatch");
+      }
 
       // Keep the original document alive but unable to answer. A new
       // document or a late answer must never revive the expired operation.
@@ -495,15 +497,26 @@ try {
             })()`);
             console.log("MANUAL 现在请让电脑睡眠，20 到 30 秒后唤醒。");
             const begin=Date.now();
-            let sleepAt=begin;
+            let sleepAt=begin, lastAuthorized=begin, lost=false;
+            console.log("sleep armed",begin,lease.until);
             do {
-              assert(Date.now()-begin<90000 && host.canUseTool(second,"shell"));
               sleepAt=Date.now();
+              assert(sleepAt-begin<90000,"no system sleep observed");
+              // Windows may disconnect the page just before suspending.
+              // Track this separately and reject any regained authority.
+              if(host.canUseTool(second,"shell")) {
+                assert(!lost,"authority regained before sleep");
+                lastAuthorized=sleepAt;
+              } else lost=true;
               until=lease.until;
               await new Promise(resolve=>setTimeout(resolve,100));
             } while (Date.now()-sleepAt<16000);
             const wake=Date.now();
-            assert(!host.canUseTool(second,"shell") && lease.until===until && until<=sleepAt+15000);
+            const allowed=host.canUseTool(second,"shell");
+            console.log("wake check",{sleepAt,lastAuthorized,wake,until,observed:lease.until,allowed});
+            assert(sleepAt-lastAuthorized<3000 && !allowed && lease.until===until && until<=sleepAt+15000);
+            noLaunch();
+            console.log("MANUAL 已唤醒，正在核对系统事件和原任务权限，请保留窗口。");
             // A scheduler pause or a wall-clock jump alone is not sleep evidence.
             await new Promise(resolve=>setTimeout(resolve,2000));
             const events=execFileSync(join(process.env.SystemRoot!,"System32/WindowsPowerShell/v1.0/powershell.exe"),
@@ -511,7 +524,7 @@ try {
                 "$from=[DateTimeOffset]::FromUnixTimeMilliseconds("+begin+").LocalDateTime; "+
                 "Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Microsoft-Windows-Kernel-Power';Id=42,107,506,507;StartTime=$from} -Oldest | ForEach-Object { $_.Id }"],
               {windowsHide:true,timeout:10000,encoding:"utf8"});
-            assert.match(events.trim(),/^(42|506)\s+(107|507)$/);
+            assert.match(events.trim(),/^(42\s+107|506\s+507)$/);
             console.log("PASS system sleep and resume, first check denied",wake-sleepAt,"ms",events.trim().split(/\s+/));
           }
           const network=(offline:boolean)=>tab.send("Network.emulateNetworkConditions",{
@@ -529,23 +542,34 @@ try {
           assert(until<=at+15000 && elapsed<=15000);
           if (cut==="offline") await network(false);
           if (cut==="frozen") await tab.send("Page.setWebLifecycleState",{state:"active"});
-          await tab.waitFor("!!document.querySelector('[data-nav-view=chat]')");
+          if(!sleepOnly) await tab.waitFor("!!document.querySelector('[data-nav-view=chat]')");
           await new Promise(resolve=>setTimeout(resolve,3200));
           assert(!currentLocalSubmission(db,id) && !host.canUseTool(second,"shell"));
           if(cut!=="sleep") console.log("PASS page loss",cut,"last lease remaining ms",lease.until-at,"observed loss ms",elapsed);
+        } catch(error) {
+          console.error("foreground check failed",cut,error);
+          throw error;
         } finally {
-          await page.send("Target.closeTarget",{targetId:target.id});
-          tab.close();
-          await fake.releaseBarrier(cut);
+          // The standalone sleep case owns the entire browser. Keep the original
+          // tab open through the no-dispatch check, then close via browser.close.
+          try {
+            if(!sleepOnly) await page.send("Target.closeTarget",{targetId:target.id});
+          } finally { tab.close(); await fake.releaseBarrier(cut); }
+          if(!sleepOnly) {
           // closeTarget acknowledges the request before the old tab disappears.
           await eventually(async()=>!(await (await fetch(endpoint+"/list")).json())
             .some((entry:{id:string})=>entry.id===target.id));
           await page.send("Page.bringToFront");
           await page.waitFor("document.visibilityState==='visible' && navigator.onLine");
+          }
         }
         await next.waitForIdle(ctx);
         noLaunch();
-        if(sleepOnly) break manualRun;
+        if(sleepOnly) {
+          assert(!host.canUseTool(second,"shell"));
+          console.log("PASS sleep task settled, no launch or revived authority");
+          break manualRun;
+        }
       }
 
       const isolated=await launchReliableHeadlessBrowser();

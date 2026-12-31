@@ -633,3 +633,11 @@ ddbcd81 加测试差异。S4/ddbcd81/Windows，工具链同上。233917 指定 C
 - visible01，node visible.mjs 退出 1，Edge 的 CDP 页面可见且有焦点，Windows 进程无可见主窗口。窗口模式仍传 windowsHide=true。仅窗口交互模式改为显示，保留无头路径。visible02 同命令退出 0，主窗口句柄、标题和响应均通过。人工入口现在先核 Windows 主窗口，未出现即失败。旧 CDP 页面证据不能证明用户看到了提示。
 - visible-ime03、visible-sleep03 使用上节两个 node --import 探针，分别核合成组词、无派发以及睡眠提示可见，均退出 0。npm.cmd run typecheck、node tests/check-infrastructure.ts 退出 0。未控制电源，实际输入法、睡眠唤醒仍待验，未新增付费请求。
 - 按本人最新决定，本轮 Windows 实机在睡眠唤醒通过后免做整机重启。整机重启 NOT_RUN，未推断重启后登记或免登录行为。宿主重开、配对恢复和实际租约失效仍按原判据。
+
+### S4 真人输入法通过，睡眠单项首次失败
+
+248b27d2，Windows，锁定工具链，沿用上述实机复验目录。ime-1798681957792.log，node evals/v5-m6/host.ts --browser --ime-only 退出 0。本人系统中文组词、实际输入值、未新增消息与请求通过。不再要求重做输入法。
+
+- sleep-1798681978650.log，--browser --sleep-only 退出 1。真实睡眠前已选中目标。first-sleep-audit 保存只读核查、日志摘要及系统事件。Kernel-Power 42/107，Power-Troubleshooter 记录本地 09:54:05.168 至 09:54:38.942，约 33.77 秒。末次合成任务 model_error、工具调用 0，命令回执仅有前序首次非零与复验零退出。合成预留 HELD 1，未重置。真实模型调用及费用均 0。
+- 清理时 Target.closeTarget 超时，未取得唤醒首次核权结论，也无法从最终异常确定更早断言的结果。保留首次失败。睡眠单项跳过已验的关标签场景，由测试专属浏览器统一退出，不再依赖唤醒后的调试连接清理标签。记录最近有权时刻、睡眠前租约、唤醒首次核权及未启动证据，检查不能复活。仅接受匹配的系统事件对。
+- sleep-replay01，node --import 外部 replay-sleep.mjs 加同一睡眠单项，模拟停顿 17007 ms，只读回放上述系统事件对，首次拒绝、租约不变、释放合成响应后无启动或复权，退出 0。npm.cmd run typecheck、node tests/check-infrastructure.ts 退出 0。回放不能补造真实唤醒时刻的内存证据，X03 睡眠仅需本人补该单项，不要求整机重启。
