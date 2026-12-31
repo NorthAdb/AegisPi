@@ -173,9 +173,31 @@ try {
   assert.equal(await cdp.evalJs("!!document.querySelector('[data-project-name]')"), false);
   await click("[data-project-new]");
   await cdp.waitFor("document.querySelector('[data-project-name]')?.value === ''");
+  // Type as soon as the first login form mounts, before queued channel messages arrive.
+  await cdp.evalJs(`(() => {
+    window.peer = new BroadcastChannel("aegispi:auth-session");
+    window.notices = 0;
+    window.peer.onmessage = e => { if (e.data === "aegispi:auth-session-ended") window.notices++; };
+    const observer = new MutationObserver(() => {
+      const field = document.querySelector("[data-login-token]");
+      if (!field) return;
+      observer.disconnect();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, "first input");
+      field.dispatchEvent(new Event("input", {bubbles:true}));
+      window.firstField = field;
+    });
+    observer.observe(document.body, {childList:true, subtree:true});
+  })()`);
   await click("[data-action=logout]");
-  await cdp.waitFor("!!document.querySelector('[data-login-token]')");
+  await cdp.waitFor("!!window.firstField && window.notices === 1");
+  assert.equal(await cdp.evalJs(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() =>
+    resolve(window.firstField.isConnected && window.firstField.value === 'first input'))))`), true,
+    "A delayed notification from this page must not discard the next login input");
   assert.equal(host.govDb.prepare("SELECT count(*) n FROM sessions WHERE revoked_at IS NULL AND expires_at>?").get(Date.now())?.n, 0);
+  await cdp.evalJs("window.peer.postMessage('aegispi:auth-session-ended')");
+  await cdp.waitFor("document.querySelector('[data-login-token]')?.value === ''");
+  assert.equal(await cdp.evalJs("window.notices"), 1);
+  console.log("PASS immediate login input, single logout broadcast and independent peer invalidation");
   await cdp.send("Page.navigate", { url: "about:blank" });
   await cdp.waitFor("location.href === 'about:blank'");
   await cdp.send("Page.navigate", { url: web.baseUrl });

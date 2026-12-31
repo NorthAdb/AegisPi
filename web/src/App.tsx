@@ -3,7 +3,7 @@ import { projectPost, projectsChanged, searchSources, sourceRef } from "./client
 import { forwardAppEvents, subscribeAppEvents } from "./client/events";
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, cognitiveApi, type ConversationItem, type ConversationThinking, type PersonalTodoView } from "./client/api";
-import { AUTH_CHANNEL, AUTH_ENDED, broadcastAuthEnded, clearAllDrafts, clearConversationDrafts,
+import { AUTH_CHANNEL, AUTH_ENDED, clearAllDrafts, clearConversationDrafts,
   clearDraft, clearLegacyChatRetries, draftKey, readDraft, writeDraft } from "./client/tab-drafts";
 import { Button, Card, Input } from "@earendil-works/elanor-react";
 import { ConsoleShell, ThemeSelect, views, type ViewId } from "./components/ConsoleShell";
@@ -60,28 +60,29 @@ function readNavigation(principalId: string, epoch: string): { view?: ViewId; co
 
 export const App: React.FC = () => {
   const [version, setVersion] = useState(currentSession);
-  const endSession = useCallback(() => {
-    clearAllDrafts();
-    history.replaceState(null, "", location.pathname + location.search);
-    setVersion(retireSession());
-  }, []);
-
   useEffect(() => {
-    const expire = () => { endSession(); broadcastAuthEnded(); };
-    window.addEventListener(AUTH_ENDED, expire);
+    // Only the sending BroadcastChannel is excluded from delivery, not its whole page.
     const channel = typeof BroadcastChannel === "undefined" ? undefined : new BroadcastChannel(AUTH_CHANNEL);
-    if (channel) channel.onmessage = (event) => { if (event.data === AUTH_ENDED) endSession(); };
+    const fromPeer = new Event(AUTH_ENDED);
+    const expire = (event: Event) => {
+      clearAllDrafts();
+      history.replaceState(null, "", location.pathname + location.search);
+      setVersion(retireSession());
+      if (event !== fromPeer) channel?.postMessage(AUTH_ENDED);
+    };
+    window.addEventListener(AUTH_ENDED, expire);
+    if (channel) channel.onmessage = (event) => { if (event.data === AUTH_ENDED) window.dispatchEvent(fromPeer); };
     return () => {
       window.removeEventListener(AUTH_ENDED, expire);
       channel?.close();
     };
-  }, [endSession]);
+  }, []);
 
   // Retire the entire console, including drafts in component state and pending dialogs.
-  return <ConsoleSession key={version} version={version} endSession={endSession} />;
+  return <ConsoleSession key={version} version={version} />;
 };
 
-function ConsoleSession({ version, endSession }: { version: number; endSession: () => void }) {
+function ConsoleSession({ version }: { version: number }) {
   const retired = () => version !== currentSession();
   const [principalId, setPrincipalId] = useState<string | null>(null);
   const [activeRuntimeEpoch, setActiveRuntimeEpoch] = useState<string>("");
@@ -547,8 +548,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
       showToast("未能注销，请在连接恢复后重试。");
       return;
     }
-    endSession();
-    broadcastAuthEnded();
+    window.dispatchEvent(new Event(AUTH_ENDED));
   };
 
   const [retry, setRetry] = useState<{ key: string; paths: string[] }>();

@@ -94,10 +94,3 @@ export function clearLegacyChatRetries() {
 export function clearAllDrafts() {
   clearMatching((key) => key.startsWith(prefix) || key.startsWith(legacy));
 }
-
-export function broadcastAuthEnded() {
-  if (typeof BroadcastChannel === "undefined") return;
-  const channel = new BroadcastChannel(AUTH_CHANNEL);
-  channel.postMessage(AUTH_ENDED);
-  channel.close();
-}

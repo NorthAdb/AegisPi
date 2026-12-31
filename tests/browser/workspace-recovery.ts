@@ -570,7 +570,8 @@ export async function runWorkspaceRecovery(opts?: { dataDir?: string; evidenceDi
         Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value').set.call(el, ${JSON.stringify(text)});
         el.dispatchEvent(new Event('input', {bubbles:true}));
       })()`);
-      await cdp.waitFor(`document.querySelector(${JSON.stringify(selector)})?.value === ${JSON.stringify(text)}`);
+      await cdp.waitFor(`document.querySelector(${JSON.stringify(selector)})?.value === ${JSON.stringify(text)}`,
+        20_000, `retain input in ${selector}`);
     };
     const login = async () => {
       await cdp.waitFor("!!document.querySelector('[data-login-token]')");

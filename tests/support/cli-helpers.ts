@@ -168,14 +168,14 @@ export class MinimalCdpClient {
     return res.result?.value as T;
   }
 
-  async waitFor<T>(fnExpr: string, timeoutMs = 20_000): Promise<T> {
+  async waitFor<T>(fnExpr: string, timeoutMs = 20_000, diagnostic = fnExpr): Promise<T> {
     const deadline = performance.now() + timeoutMs;
     while (performance.now() < deadline) {
       const val = await this.evalJs<T>(fnExpr);
       if (val) return val;
       await new Promise((r) => setTimeout(r, 80));
     }
-    throw new Error(`Browser waitFor timed out (${timeoutMs}ms): ${fnExpr.slice(0, 120)}`);
+    throw new Error(`Browser waitFor timed out (${timeoutMs}ms): ${diagnostic.slice(0, 120)}`);
   }
 
   close(): void {

@@ -796,3 +796,11 @@ S5/75712778/Windows/20261231-final，镜像 c8c72c63，checkProgram 与构建身
 - **Linux 分项。** S4/d29ca58e/Linux/20261231-desktop。只读镜像装入 75712778 的程序和前端构建，离线安装、checkProgram 与构建摘要核对通过。独立内核 6.12.117、Xorg、Openbox、Chromium 156，网络仅环回。python vm.py desk04 desktop --timeout 100 退出 0。文件管理器双击真实 .desktop，确认执行后首次手工登记，关闭专用浏览器和宿主后再次打开，设备 1、累计会话 1→2，提交及预留均为 0。两个独立普通 UID，登记前后第二个账户各 5 处私有资源拒绝、HTTP 401、管理入口拒绝，不能进入原显示会话。desk01 仅探路，desk02 观察器阻塞、desk03 信号目录权限有误，均保留。此项为虚拟机自动操作。
 - **Linux 限制。** power01/02 深度睡眠后客户机重置，power03 定时唤醒超时，power04 的 s2idle 有内核挂起及唤醒记录、计数 0→1。未据此判定在途任务睡眠通过。sleep00 原单项仅支持 Windows，sleep01 隔离辅助文件不可读，sleep02 和 diag01 在不同的授权准备步骤等待超时。按新裁决结束图形专项。切窗、最小化、在途睡眠不列 PASS。临时探针仅留本地，未引入发行依赖或改变主机策略。
 - **Windows 反例。** 原测试只有持有人正例及伪造管理证明拒绝，不能证明第二个系统账户的实际结果。沿用测试宿主、同一份合成受保护凭据和后续所有者登录。仅在 GitHub 托管的临时 Windows 作业中运行普通账户对照，其他环境应先拒绝。S4/d29ca58e/Windows/20261231-close，PowerShell 5.1 和 7 语法检查通过，本机直接运行专用脚本退出 1，未创建本机账户。npm.cmd run typecheck、node tests/suites/regression.ts --check-foundation、node tests/check-infrastructure.ts 均退出 0。实际第二账户结论以对应作业为准。
+
+### S4 复核 · 注销后首次输入丢失
+
+- [52921678012](https://github.com/NorthAdb/AegisPi/actions/runs/52921678012) attempt 1，10/12。合并测试 38b39f76，父提交 3f246d52 与 f9718e71，树同后者 424ffffe。S4/f9718e71/Windows/CI52921678012-attempt1 存合并身份、12 份日志的检出和工具链核对结果、两个首败及 Watchdog 样本。Windows 163843044648 与 Ubuntu 163843044314 各 60 对，独立复算 p50/p95 分别为 1.6597/18.0126 和 0.8070/67.9213 ms。Ubuntu 163843044771 通过 1/1、29/29、43/43。
+- **首败一。** 163843482678 的 node tests/suites/workspace.ts 退出 1。workspace_d592bf0e 的队列、脱敏、导入、凭据、Docker 清理通过，浏览器恢复已找到登录框，但写入后 20 秒仍未匹配输入值。之后的治理核心未运行。超时诊断改为只显示控件，不含预期输入。保留原值相等断言与时限。
+- **独立反例。** S4/f9718e71/Windows/20261231-logout。node tests/browser/settings-refresh.ts 使用真实注销按钮，登录框首次出现即输入合成文本。rapid-first 退出 1。旧页面另建通道发送注销消息，页面的接收通道会再次收到该消息并重建表单。这一时序在 Windows Chrome 可复现，远端首败本身没有记录具体触发时序。
+- **修复。** 注销与 401 走同一入口，复用原页面通道收发。其他页面失效时清理本页，禁止反向广播。移除单独的发送函数。npm.cmd run build --prefix web 后，Chrome 159 和 Edge 159 各复验一次，rapid-fixed1 和 rapid-fixed2 退出 0。即时输入保留，旁路只收到一次通知。另一端发送失效后输入清空，旧会话不可用。重新打开无旧草稿，提交与预留均为 0。
+- **联验。** 同一隔离证据目录，node tests/suites/workspace.ts --data-dir 指向 workspace-data，--evidence-dir 指向 workspace-evidence，workspace_54d64c9d 退出 0，5/5，Docker 清理通过。真实断线后游标一致，迟到回执只对应一次提交，注销关闭原流并返回 401，失效审批新增邮件 0。npm.cmd run typecheck、node tests/suites/regression.ts --check-foundation、node tests/check-infrastructure.ts 均退出 0。此处是工作区增量，构建已改，完整候选另列。
