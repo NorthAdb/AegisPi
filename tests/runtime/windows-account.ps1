@@ -1,25 +1,13 @@
 # The hosted Windows job owns a disposable machine. Never run account setup in a local regression.
-param([Parameter(Mandatory)][ValidateRange(1,65535)][int]$Port)
+param(
+    [Parameter(Mandatory,ParameterSetName='Host')][ValidateRange(1,65535)][int]$Port,
+    [Parameter(Mandatory,ParameterSetName='Peer')][switch]$Peer
+)
 $ErrorActionPreference = 'Stop'
-if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
-    $env:RUNNER_OS -ne 'Windows' -or $env:AEGIS_CI_WINDOWS_ACCOUNT -ne '1') {
-    [Console]::Error.WriteLine('This check requires the disposable GitHub-hosted Windows job.')
-    exit 20
-}
-
-# Never forward an exception message, command line or the child's output to CI.
-$step = 'input'
-trap {
-    $reason = $_.Exception.GetBaseException()
-    $code = if ($reason -is [ComponentModel.Win32Exception]) { $reason.NativeErrorCode } else { $reason.HResult }
-    [Console]::Error.WriteLine("account-check $step $code")
-    exit 1
-}
 
 # The peer receives only its expected SID, a loopback port and the synthetic host's protected bytes.
 # Verify DPAPI works for the peer itself before checking the owner boundary.
-$check = {
-    $ErrorActionPreference = 'Stop'
+if ($PSCmdlet.ParameterSetName -eq 'Peer') {
     $ProgressPreference = 'SilentlyContinue'
     $stage = 31
     trap { exit $stage }
@@ -51,8 +39,28 @@ $check = {
     $response = $client.GetAsync("http://127.0.0.1:$port/api/auth/me").GetAwaiter().GetResult()
     if ([int]$response.StatusCode -ne 401 -or $response.Headers.Contains('Set-Cookie')) { exit 25 }
     [Console]::WriteLine('denied')
+    exit 0
 }
 
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
+    $env:RUNNER_OS -ne 'Windows' -or $env:AEGIS_CI_WINDOWS_ACCOUNT -ne '1') {
+    [Console]::Error.WriteLine('This check requires the disposable GitHub-hosted Windows job.')
+    exit 20
+}
+
+# Never forward an exception message, command line or the child's output to CI.
+$step = 'input'
+trap {
+    $reason = $_.Exception.GetBaseException()
+    $code = if ($reason -is [ComponentModel.Win32Exception]) { $reason.NativeErrorCode } else { $reason.HResult }
+    [Console]::Error.WriteLine("account-check $step $code")
+    exit 1
+}
+
+# CreateProcessWithLogonW accepts at most 1024 characters, including the executable.
+$start = [Diagnostics.ProcessStartInfo]::new((Join-Path $PSHOME 'powershell.exe'))
+$start.Arguments = '-NoProfile -NonInteractive -File "' + $PSCommandPath + '" -Peer'
+if ($start.FileName.Length + 3 + $start.Arguments.Length -gt 1024) { throw 'Test path too long.' }
 $bytes = [IO.MemoryStream]::new()
 [Console]::OpenStandardInput().CopyTo($bytes)
 if ($bytes.Length -lt 32 -or $bytes.Length -gt 4096) { throw 'Expected one protected test value.' }
@@ -75,7 +83,6 @@ try {
         Add-LocalGroupMember -SID $users -Member $account
     }
     $step = 'launch'
-    $start = [Diagnostics.ProcessStartInfo]::new((Join-Path $PSHOME 'powershell.exe'))
     $start.UseShellExecute = $false
     $start.CreateNoWindow = $true
     $start.WindowStyle = 'Hidden'
@@ -87,8 +94,6 @@ try {
     $start.RedirectStandardInput = $true
     $start.RedirectStandardOutput = $true
     $start.RedirectStandardError = $true
-    $start.Arguments = '-NoProfile -NonInteractive -EncodedCommand ' +
-        [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($check.ToString()))
     $process = [Diagnostics.Process]::Start($start)
     $step = 'pipe'
     $process.StandardInput.WriteLine($account.SID.Value)
