@@ -660,3 +660,13 @@ d218973f23ebc7a821b274198c57abb0ea589a68，工作区干净，Node 22.23.5。chec
 - 101255 同命令退出 0，UI Automation 读取完整窗口内容，启动器非零，替代进程接收 0 字节，无管理记录。node tests/runtime/operations.ts、node tests/suites/regression.ts --check-foundation、node tests/check-infrastructure.ts 依次退出 0，热开 6672 ms。
 - pwsh -NoProfile -File desktop.ps1，101437 非监听独占绑定提示通过，释放后同一入口打开，但自动化迟见登记控件，未取得登记会话，退出 1。101604 对隔离 Edge 窗口显式聚焦并提前观察，未改产品或时限。独占绑定时收到端口提示，释放后原入口打开，6.7 秒看到登记控件，首次登记及浏览器和受管进程完全关闭后双击自动进入均通过，桌面会话 1→2，预留始终 0，退出 0。旧隔离检出未被改写。
 - 本轮追加取样经本人明确授权，LIVE01–06 各一次，UI03 五次，不加扩展题。沿用原接收方、累计账本与金额上限。此处未发送。
+
+### S4 · 06bac2a0 桌面影响复核、恢复和离线准备
+
+06bac2a09a0ac98c6c8bb4df6422212a0ce120cc，树 01ef54274673f107c32e377cd085cf63b9d8a2ad。相对 2047b68 共 9 文件，运行脚本、验收工具和文档变化，src、web/src、两套包与锁不变。构建仍为 ef7870e17f31ecdf70b274dc760516a894827f76dae86dde1df22245b6d145e1。以下均为 S4/06bac2a0/Windows/20261231- 加时间，Node 22.23.5、SQLite 3.54.1、npm 10.9.9。
+
+- **前台 X03。** node evals/v5-m6/host.ts --browser 加单项参数，指定 Chrome。101751 --switch-app 在等待原页失焦超时，101905 --minimize 在前置测试报告超时，均退出 1。102026 外部 focus.ps1 仅对新建测试进程窗口聚焦，Windows 实测前台从 Chrome 到 Edge，36 次 Edge 采样。切窗 18243 ms、隐藏 18079 ms 权限保持且请求不增，关闭、刷新、离线、冻结在 110/1/95/14657 ms 失权。其后恢复原页可见性等待超时，整轮退出 1。103239、103353、103457 进一步隔离检出与窗口激活，进入切窗前 CDP Runtime.evaluate 超时，未得到有效新样本。分项与整轮分列。
+- 102245 同观测入口 --minimize 退出 0，最小化 18014 ms、隐藏 18089 ms。关闭、刷新、离线、冻结和独立浏览器进程退出在 124/114/82/14625/111 ms 失权。停止后一次派发，未确认提交保留草稿和唯一键，重复请求为零，清理与单项撤权通过。复用原有实机输入法、睡眠，未做整机重启。
+- **独立检出。** 102506 干净分离检出，根和 web 分别 npm.cmd ci --offline --ignore-scripts --no-audit --no-fund，npm.cmd run build --prefix web、npm.cmd run typecheck，node tests/browser/desktop.ts、tests/runtime/unsent-recovery.ts、tests/runtime/text-continuation.ts、tests/governance/desktop-shortcut.ts --occupied 全部退出 0。核对新证书、原登记、手动登记、代次、重放、过期与注销。两次追加、跨步骤 2+1+1 后停止，429/500/断流各一笔 HELD。两次截断两笔 SETTLED，续写请求工具数 0，恶意工具未执行。容器离线构建和内部 checkProgram 通过。
+- **F05 与 M18。** 隔离扩展位于 S5/06bac2a0/Windows/20261231-1019。103007 CommonJS 解析 ESM 子路径被拒，103027 组合更新两个独立开关被拒。改按原界面分别设置，保留组合拒绝断言。103101 node combos.mjs 退出 0，四组合共十项。仅重试开启时首笔未发释放后再发送，续写开关独立控制第二笔，续写 500 只保留原结算和一笔 HELD。node synthetic-rejection.mjs 退出 0，M07 独立环回模拟有拒绝和零费用证明时等待 2014 ms，共两笔，只有响应头、额度或时限不足分别一笔。该判据对照不属于产品发送路径，真实供应商无此开放项。
+- 103101 的 node quota.mjs、node score2.mjs --test、node work.mjs --dry LIVE01、node ui.mjs --dry 依次退出 0。校验重复与未决拒绝、任务及滚动上限、独立判题正反例、容器隔离、客户端实收和预留结算。UI03 五次合成提交完成，冷开 7087 ms，纠正后不含旧下一步，换项目不含原项目进度。未用合成结果替代真实自主任务。
