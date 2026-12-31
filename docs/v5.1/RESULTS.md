@@ -670,3 +670,11 @@ d218973f23ebc7a821b274198c57abb0ea589a68，工作区干净，Node 22.23.5。chec
 - **独立检出。** 102506 干净分离检出，根和 web 分别 npm.cmd ci --offline --ignore-scripts --no-audit --no-fund，npm.cmd run build --prefix web、npm.cmd run typecheck，node tests/browser/desktop.ts、tests/runtime/unsent-recovery.ts、tests/runtime/text-continuation.ts、tests/governance/desktop-shortcut.ts --occupied 全部退出 0。核对新证书、原登记、手动登记、代次、重放、过期与注销。两次追加、跨步骤 2+1+1 后停止，429/500/断流各一笔 HELD。两次截断两笔 SETTLED，续写请求工具数 0，恶意工具未执行。容器离线构建和内部 checkProgram 通过。
 - **F05 与 M18。** 隔离扩展位于 S5/06bac2a0/Windows/20261231-1019。103007 CommonJS 解析 ESM 子路径被拒，103027 组合更新两个独立开关被拒。改按原界面分别设置，保留组合拒绝断言。103101 node combos.mjs 退出 0，四组合共十项。仅重试开启时首笔未发释放后再发送，续写开关独立控制第二笔，续写 500 只保留原结算和一笔 HELD。node synthetic-rejection.mjs 退出 0，M07 独立环回模拟有拒绝和零费用证明时等待 2014 ms，共两笔，只有响应头、额度或时限不足分别一笔。该判据对照不属于产品发送路径，真实供应商无此开放项。
 - 103101 的 node quota.mjs、node score2.mjs --test、node work.mjs --dry LIVE01、node ui.mjs --dry 依次退出 0。校验重复与未决拒绝、任务及滚动上限、独立判题正反例、容器隔离、客户端实收和预留结算。UI03 五次合成提交完成，冷开 7087 ms，纠正后不含旧下一步，换项目不含原项目进度。未用合成结果替代真实自主任务。
+
+### S4 · 写后临时故障首败和修复 M14、M15、X04
+
+- **06bac2a0 补验。** 103539 的 LIVE02–06 --dry 全部退出 0，03 仅用 smoke。103710 在独立检出依次补 first-chat-recovery、project-schema、sdk-compat、storage-and-budget、三组 in-flight-revocation、code-mode --limits、新建、检查、配对备份、核验和独立还原，13 项退出 0。每步完整命令在 run.log。原构建成绩不标为修复后候选。
+- **首败。** 在 S4/06bac2a0/Windows/20261231-104023 用外部 joint-dns.mjs 为 node evals/v5-m6/projects.ts --singleRef-only 注入发送前故障。测试替身固定时钟与真实页面冲突，409。104049 改用实际时钟后，原程序非零、重读和编辑完成，但未发故障后只收到 3/4 条工具结果，退出 1。104130 附 trace.mjs 定位 canRetryUnsent 将仍需本人审阅的非零检查一并阻断，未给模型复验机会。未消费真实题。
+- **修复边界。** 只在原租约、原提交仍有效时核对该页已登记的完整失败操作。所有待核条目必须逐一匹配当前目录与代次、已核实的非零退出、可用诊断和无未决变化。未认领目标、另一任务、未知效果、待执行、停止或已有命令变化均阻止恢复。本人审阅提示保留，不修改实际复验资格或已发送请求规则。回退先关未发恢复。
+- **复验。** e9934ffe 加本项差异，S4/e9934ffe/Windows/20261231-104317。node evals/v5-m6/projects.ts 分别 --singleRef-only、--dualB-only 及 npm.cmd run typecheck 均退出 0。单目录启动 AA，写后未发释放 1 次，替身实收 5。双目录启动 ABB，选择前与写后各释放一次，替身实收 8。每例一次编辑，原输入保持，未选无产物，零退出只关联选中目标。104430 补反例，核旧代次、错目标、截短引用、另一未决操作和命令产生变化均拒绝，原待审提示仍在。
+  同批 node tests/runtime/unsent-recovery.ts、node tests/suites/regression.ts --check-foundation、node tests/check-infrastructure.ts 和 npm.cmd run typecheck 全部退出 0。Node 22.23.5、SQLite 3.54.1、npm 10.9.9。checkProgram 通过，新构建 66c1b3766da92efe4924e6e7e3be76a6c6f50d2d6784bd0253af03d604d164ff，重新固定候选。

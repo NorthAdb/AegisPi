@@ -3,8 +3,9 @@ import { readRunFirstRequestId, readRequestAuthority } from "../governance/reque
 import type { DatabaseSync } from "node:sqlite";
 import type { RequestAuthorityBinding } from "../governance/request-authority.ts";
 import { conversationRunId, getConversationRunForTask } from "../governance/runs.ts";
-import { pendingReview } from "../governance/local-operation.ts";
-import { canContinueLocalTurn, localDirectory } from "./foreground/lease.ts";
+import { directoryPin } from "../governance/managed-directory.ts";
+import { blocksUnsentRetry } from "../governance/local-operation.ts";
+import { currentLocalSubmission, localDirectory } from "./foreground/lease.ts";
 
 // One normal reservation per Pi generation. Count every other reservation,
 // even a released attempt, against the original run. No process-local reset.
@@ -26,8 +27,12 @@ export function canRetryUnsent(db:DatabaseSync, binding:RequestAuthorityBinding,
         (submission_id>? OR status IN ('REGISTERED','PENDING_RECONCILE')))`)
     .get(runtimeEpoch,conversationId,row.submission,runtimeEpoch,conversationId,row.submission)) return false;
   const local=localDirectory(db,runtimeEpoch,conversationId);
-  if (local && (!canContinueLocalTurn(db,runtimeEpoch,conversationId,[row.submission]) ||
-      pendingReview(db,binding,local.source_id))) return false;
+  if (local) {
+    const lease=currentLocalSubmission(db,binding);
+    if (!lease || lease.submissionId!==row.submission || lease.halted || lease.checkEffects) return false;
+    const checks=new Set(Array.from(lease.repairs.values(),repair=>repair.operation));
+    if (blocksUnsentRetry(db,binding,local.source_id,directoryPin(local).binding,checks)) return false;
+  }
   const counts=db.prepare(`SELECT count(*)-count(DISTINCT t.pi_task_id) AS extra,
       sum(t.pi_task_id=?) AS attempts,
       sum(b.request_id=? AND b.state='RELEASED' AND b.actual_mu=0 AND b.send_evidence IS NULL) AS released,

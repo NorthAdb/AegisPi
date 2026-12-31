@@ -60,6 +60,19 @@ function unresolved(db:DatabaseSync,owner:ProjectOwner,projectId:string) {
   return row && {binding:row.local_binding,receipt:String(row.receipt),...describe(row),confirmation:sha256Hex(canonicalJson([row.receipt,row.action,row.intent_hash]))};
 }
 
+// A known nonzero verification can still need human review while the original
+// live task repairs it. Check every outstanding receipt, including other tasks.
+export function blocksUnsentRetry(db:DatabaseSync,owner:ProjectOwner,projectId:string,
+  binding:{id:string;generation:number},checks:ReadonlySet<string>) {
+  const rows=db.prepare(`SELECT receipt,action,local_kind,local_changes,projection,local_binding,local_generation
+    FROM project_receipts WHERE principal_id=? AND scope_id=? AND project_id=? AND receipt GLOB 'local/*'
+      AND (action='local_pending' OR (${needsReview})) LIMIT ?`)
+    .all(owner.principalId,owner.scopeId,projectId,checks.size+1);
+  return rows.some(r=>!checks.has(String(r.receipt)) || r.local_kind!=="shell" ||
+    r.local_binding!==binding.id || r.local_generation!==binding.generation || r.local_changes===1 ||
+    r.projection!=="prepared" || !/^local_exited_verified\/[1-9]\d*$/.test(String(r.action)));
+}
+
 export function pendingReview(db:DatabaseSync,owner:ProjectOwner,projectId:string) {
   const row=unresolved(db,owner,projectId);
   if (!row) return;

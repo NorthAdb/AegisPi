@@ -9,7 +9,7 @@ import { join,resolve } from "node:path";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import { startFakeModelServer } from "../../tests/fakes/client.ts";
 import { checkSchema } from "../../src/governance/db.ts";
-import { localOperation } from "../../src/governance/local-operation.ts";
+import { blocksUnsentRetry, localOperation, pendingReview } from "../../src/governance/local-operation.ts";
 import { owner, openCognitiveFixture, router, tokens } from "../../tests/fakes/cognitive-fixture.ts";
 import { pageHeaders, prepareProject, withPresence } from "./prepare.ts";
 
@@ -42,7 +42,12 @@ for (const group of selectedGroups) {
   mkdirSync(vault);
   const fake=await startFakeModelServer(join(dir,"fake"));
   try {
-    const app=await openCognitiveFixture(join(dir,"data"),vault,fake.baseUrl);
+    // Before selecting B and after the single effective edit. Keep the actual
+    // page pulse and clock running through backoff, with no tool replay.
+    const faults=group==="singleRef"?[4]:group==="dualB"?[6,8]:[];
+    let attempt=0;
+    const app=await openCognitiveFixture(join(dir,"data"),vault,fake.baseUrl,undefined,
+      faults.length ? {now:Date.now(),realClock:true,temporaryDns:()=>faults.includes(++attempt)} : undefined);
     try {
       const {origin,host}=app;
       let cookie="";
@@ -153,6 +158,36 @@ for (const group of selectedGroups) {
         assert.equal(receipts.filter(r=>r.recheck_of).length,1);
         assert.equal(host.govDb.prepare("SELECT COUNT(*) n FROM project_receipts WHERE project_id=? AND local_kind='edit'").get(projectId)?.n,1);
         assert(receipts.every(r=>r.reviewed_at===null));
+        if (faults.length) {
+          const states=host.govDb.prepare("SELECT state,actual_mu,send_evidence FROM budget_reservations ORDER BY rowid").all();
+          const count=(await fake.stats()).totalPhysicalRequests;
+          console.log("recovery",group,count,states.map(r=>r.state));
+          assert.equal(count,single?5:8);
+          assert.equal(states.length,count+faults.length);
+          for (const [i,r] of states.entries()) {
+            const released=faults.includes(i+1);
+            assert.equal(r.state,released?"RELEASED":"SETTLED");
+            if (released) assert(r.actual_mu===0 && r.send_evidence===null);
+          }
+          assert.equal((await host.readConversationMessages(conversationId)).at(-1)?.role,"assistant");
+          if (!single) {
+            // A still needs review after B succeeds. No other task may inherit it.
+            const db=host.govDb;
+            const a=String(receipts[0]!.receipt);
+            const row=db.prepare("SELECT local_binding,local_generation FROM project_receipts WHERE receipt=?").get(a)!;
+            const binding={id:String(row.local_binding),generation:Number(row.local_generation)};
+            const blocked=(...ids:string[])=>blocksUnsentRetry(db,owner,projectId,binding,new Set(ids));
+            assert(pendingReview(db,owner,projectId));
+            assert(!blocked(a) && blocked() && blocked(a.slice(-12)) && blocked(String(receipts[1]!.receipt)));
+            assert(blocksUnsentRetry(db,owner,projectId,{...binding,generation:binding.generation+1},new Set([a])));
+            const op=localOperation(db,{...owner,projectId,runtimeEpoch,conversationId,taskId:"other",callId:"extra"},{binding});
+            assert(op.admit() && blocked(a));
+            assert(op.release() && blocked(a,op.key));
+            op.finish(true,"local_exited_verified/1",true);
+            op.projected("prepared");
+            assert(blocked(a,op.key));
+          }
+        }
         continue;
       }
       if (only) {
