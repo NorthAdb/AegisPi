@@ -132,6 +132,24 @@ try {
   assert.ok(alive(pid));
   const protectedFile = path.join(dataDir, "console-token.dpapi");
   const encrypted = readFileSync(protectedFile);
+  if (process.env.AEGIS_CI_WINDOWS_ACCOUNT === "1") {
+    assert.equal(process.env.GITHUB_ACTIONS, "true");
+    assert.equal(process.env.RUNNER_ENVIRONMENT, "github-hosted");
+    const peer = spawnSync(powershell, ["-NoProfile", "-NonInteractive", "-File",
+      path.resolve("tests/runtime/windows-account.ps1"), "-Port", String(port)],
+      { input: encrypted, env, timeout: 90_000, windowsHide: true });
+    commands.otherAccount = peer.status;
+    assert.equal(peer.status, 0, "Windows other-account test failed: " + (peer.status ?? peer.error?.name));
+    assert.equal(peer.stdout.toString().trim(), "peer-verified");
+    const state = new DatabaseSync(path.join(dataDir, "aegis-gov.sqlite"), { readOnly: true });
+    try {
+      for (const table of ["sessions", "chat_commands", "budget_reservations"])
+        assert.equal(state.prepare("SELECT count(*) n FROM " + table).get()?.n, 0);
+    } finally { state.close(); }
+    assert.deepEqual(readFileSync(protectedFile), encrypted);
+    assert.equal(pidRecord().Pid, pid);
+    console.log("PASS Windows second account, DPAPI denied, HTTP 401, zero sessions, submissions and reservations");
+  }
   const plain = runWindowsPowerShell(`
     Add-Type -AssemblyName System.Security
     $bytes = New-Object IO.MemoryStream

@@ -570,8 +570,10 @@ jobs:
         shell: pwsh
         run: node tests/check.ts v41 --run
       - *framework-probe
-      - name: Windows 本机管理与配对备份
+      - name: Windows 本机管理、跨账户拒绝与配对备份
         shell: pwsh
+        env:
+          AEGIS_CI_WINDOWS_ACCOUNT: '1'
         if: runner.os == 'Windows'
         run: node tests/runtime/operations.ts
       - name: 准备 Windows 隔离工具链并检查 Job 编译环境

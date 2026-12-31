@@ -179,6 +179,8 @@ node tests/sandbox/download-and-execute.ts
 
 **v5.1 产品增量。** 先构建 Web，再按 `node tests/check.ts v5-ci` 核对实际选择。新增 task-facts、unsent-recovery、治理与浏览器 learning-note、desktop-device、浏览器 desktop 和 todo-draft。后者核时区、草稿取消、原待办与派发次数。桌面测试只移交自己创建的临时浏览器配置。另跑 `node evals/v5-m6/host.ts --browser` 验隐藏、关闭、刷新、模拟断网和渲染页冻结。系统睡眠须单列。仅增量复验 Python 用 `node evals/v5-m6/projects.ts --python-only`，含 F08 正反例，CI 仍选择全套。均为合成模型，不计 LIVE。
 
+**Windows 跨账户**　仅在 GitHub 托管的临时 Windows 作业中，由工作流为 `node tests/runtime/operations.ts` 显式开启。使用作业新建的合成实例和一个短期普通账户，核对第二个身份自己的 DPAPI 可用、不能使用实例所有者的受保护凭据、未登录请求不签发会话。按新账户的 SID 清理。普通本地回归不创建账户，不要在个人机器上启用这个开关。
+
 **桌面窗口**　有交互式桌面时可单独运行 `node evals/v5-m6/host.ts --browser --minimize`。测试会打开专用浏览器，最小化 18 秒，核对窗口状态、原页租约、模型请求计数，恢复后再测隐藏和关闭。不要在测试窗口输入个人信息。此项与系统睡眠、整机重启分列。
 
 - Windows 已有两个不同的 Chromium 浏览器时，将 AEGISPI_BROWSER_EXE 指向非默认测试浏览器，运行 `node evals/v5-m6/host.ts --browser --switch-app`，在两个独立资料目录间实测焦点和原页权限。观察期间不要操作窗口。

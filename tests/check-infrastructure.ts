@@ -45,7 +45,10 @@ for (const [job,entry] of [["linux-governance","governance/storage-and-budget"],
   assert(regression.includes(`script: "${file}"`));
   const steps = workflow.split("\n  "+job+":")[1]!.split(/\n  [a-z][\w-]*:/)[0]!;
   assert.equal(steps.split("run: node "+file+"\n").length,2);
-  if (entry==="runtime/operations") assert(steps.includes("if: runner.os == 'Windows'\n        run: node "+file));
+  if (entry==="runtime/operations") {
+    assert(steps.includes("AEGIS_CI_WINDOWS_ACCOUNT: '1'\n        if: runner.os == 'Windows'\n        run: node "+file));
+    assert(existsSync("tests/runtime/windows-account.ps1"));
+  }
 }
 for (const os of ["Windows","Linux"]) {
   const step = workflow.split("      - name: "+os+" 实际浏览器")[1]?.split("\n      - name:")[0];
