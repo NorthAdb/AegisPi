@@ -67,6 +67,18 @@ try {
     const browser = minimize || switchApp || handsOn ? await (await import("../../tests/support/cli-helpers.ts")).launchWindowBrowser() :
       process.argv.includes("--browser") ? await (await import("../../tests/support/cli-helpers.ts")).launchReliableHeadlessBrowser() : undefined;
     manualRun: try {
+    if(handsOn && browser) {
+      // CDP visibility alone also passes for a browser started with SW_HIDE.
+      const pid=browser.child.pid;
+      assert(pid);
+      const visible=execFileSync(join(process.env.SystemRoot!,"System32/WindowsPowerShell/v1.0/powershell.exe"),
+        ["-NoProfile","-NonInteractive","-Command",
+          "$p=Get-Process -Id "+pid+"; for($i=0;$i -lt 40;$i++){ $p.Refresh(); "+
+          "if($p.MainWindowHandle -ne 0){'visible';break}; Start-Sleep -Milliseconds 100 }"],
+        {windowsHide:true,timeout:10000,encoding:"utf8"});
+      if(visible.trim()!=="visible") throw Error("Windows browser window not visible");
+      console.log("MANUAL Windows 已检测到独立浏览器窗口。若被遮挡，请用 Alt+Tab 切到测试浏览器。");
+    }
     const history=(action:string,selected?:string,status=200)=>post("projects/context",{conversationId,runtimeEpoch,
       selection:{mode:"directoryHistory",projectId,revision:store.get(owner,projectId).revision,action,selected}},status);
     if (!browser) {
@@ -118,6 +130,7 @@ try {
       await clickConsole(page,'[data-conversation-item="'+conversationId+'"]');
       await clickConsole(page,"[data-chat-input]");
       if(imeOnly || process.argv.includes("--hands-on")) {
+        await page.send("Page.bringToFront");
         const sent=await fake.stats();
         const commands=()=>db.prepare("SELECT count(*) n FROM chat_commands").get()!.n;
         const before=commands();

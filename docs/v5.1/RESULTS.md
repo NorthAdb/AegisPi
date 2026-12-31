@@ -625,3 +625,11 @@ ddbcd81 加测试差异。S4/ddbcd81/Windows，工具链同上。233917 指定 C
 - 首次输入后无反应，日志以 Ctrl+C 中断，未记录输入法通过。后两次均在检出检查退出 1。逐字核对三份残留的合成夹具后移入实机复验证据目录，未重置检出。人工测试临时项目改在检出外创建。新增 --ime-only，--sleep-only 只运行到睡眠核验与零派发检查结束。分项启动器在仓库外，保留进度、退出码和独立日志。
 - 实机复验目录中 smoke01，node --import 外部观测模块 evals/v5-m6/host.ts --browser --ime-only，Edge 合成组词结束后内容已正确但 120 秒超时，退出 1。smoke02 观测到可信 compositionstart 和两次可信 insertCompositionText，compositionend 的 isTrusted 为 false。改用可信启动与组词输入、结束值和稳定后的实际文本联合核验，拒绝直接插入和脚本伪造，未接纳消息、未新增请求，退出 0。仅为自动化反例，不能推断首次真人失败的全部原因。
 - prompt01 同入口 --sleep-only，外部观测在蓝色提示可见时结束，退出 0。真实睡眠 NOT_RUN。npm.cmd run typecheck、node tests/check-infrastructure.ts 通过。系统输入法与睡眠仍待本人操作。无真实模型调用。
+
+### S4 Windows 实机窗口可见性修正
+
+1a0f3f0 加本次验收工具差异，产品代码仍为 2047b68。沿用上节实机复验目录和锁定工具链。本人报告只有命令窗口。ime-1798681516101.log 进入等待后 120 秒超时，退出 1。没有睡眠执行日志。未将此失败归于输入操作。
+
+- visible01，node visible.mjs 退出 1，Edge 的 CDP 页面可见且有焦点，Windows 进程无可见主窗口。窗口模式仍传 windowsHide=true。仅窗口交互模式改为显示，保留无头路径。visible02 同命令退出 0，主窗口句柄、标题和响应均通过。人工入口现在先核 Windows 主窗口，未出现即失败。旧 CDP 页面证据不能证明用户看到了提示。
+- visible-ime03、visible-sleep03 使用上节两个 node --import 探针，分别核合成组词、无派发以及睡眠提示可见，均退出 0。npm.cmd run typecheck、node tests/check-infrastructure.ts 退出 0。未控制电源，实际输入法、睡眠唤醒仍待验，未新增付费请求。
+- 按本人最新决定，本轮 Windows 实机在睡眠唤醒通过后免做整机重启。整机重启 NOT_RUN，未推断重启后登记或免登录行为。宿主重开、配对恢复和实际租约失效仍按原判据。

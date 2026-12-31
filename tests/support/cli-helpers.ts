@@ -282,7 +282,8 @@ async function startBrowser(desktopPin?:string, retained?:string, windowed=false
         "--v=0",
         "about:blank",
       ],
-      { stdio: ["pipe", "pipe", "pipe"], windowsHide: true },
+      // Edge can report a focused page even when SW_HIDE hides the native window.
+      { stdio: ["pipe", "pipe", "pipe"], windowsHide: !windowed },
     );
 
     let stderr = "";
