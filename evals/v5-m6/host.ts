@@ -17,7 +17,11 @@ const dir = mkdtempSync(join(tmpdir(),"m6-host-"));
 // The history test owns a fresh wrapping key. Never use personal Linux credentials.
 delete process.env.AEGISPI_MASTER_KEY;
 process.env.XDG_CONFIG_HOME=join(dir,"config");
-const root = realpathSync.native(mkdtempSync(resolve("aegis-repair-")));
+const imeOnly=process.argv.includes("--ime-only");
+const sleepOnly=process.argv.includes("--sleep-only");
+const handsOn=process.argv.includes("--hands-on") || sleepOnly || imeOnly;
+// Keep interrupted manual fixtures outside the candidate checkout.
+const root = realpathSync.native(mkdtempSync(resolve(handsOn?"..":".","aegis-repair-")));
 const vault = join(dir,"vault");
 mkdirSync(vault);
 writeFileSync(join(root,"sum.cjs"),"module.exports = n => n > 100 ? n - 1 : n;");
@@ -55,11 +59,14 @@ try {
     const store = createProjectStore(db,()=>true,projectSources(host,owner));
     const minimize=process.argv.includes("--minimize");
     const switchApp=process.argv.includes("--switch-app");
-    const handsOn=process.argv.includes("--hands-on") || process.argv.includes("--sleep-only");
-    if(handsOn) assert.equal(process.platform,"win32");
+    if(handsOn) {
+      assert.equal(process.platform,"win32");
+      assert.equal([imeOnly,sleepOnly,process.argv.includes("--hands-on")].filter(Boolean).length,1);
+      console.log("MANUAL 正在打开隔离浏览器，请等待蓝色提示。");
+    }
     const browser = minimize || switchApp || handsOn ? await (await import("../../tests/support/cli-helpers.ts")).launchWindowBrowser() :
       process.argv.includes("--browser") ? await (await import("../../tests/support/cli-helpers.ts")).launchReliableHeadlessBrowser() : undefined;
-    try {
+    manualRun: try {
     const history=(action:string,selected?:string,status=200)=>post("projects/context",{conversationId,runtimeEpoch,
       selection:{mode:"directoryHistory",projectId,revision:store.get(owner,projectId).revision,action,selected}},status);
     if (!browser) {
@@ -110,28 +117,55 @@ try {
         await clickConsole(page,"[data-nav-view=chat]");
       await clickConsole(page,'[data-conversation-item="'+conversationId+'"]');
       await clickConsole(page,"[data-chat-input]");
-      if(process.argv.includes("--hands-on")) {
+      if(imeOnly || process.argv.includes("--hands-on")) {
         const sent=await fake.stats();
         const commands=()=>db.prepare("SELECT count(*) n FROM chat_commands").get()!.n;
         const before=commands();
         await page.evalJs(`(()=>{
           const input=document.querySelector('[data-chat-input]');
           const tip=document.createElement('aside');
-          tip.style='position:fixed;top:8px;left:10%;z-index:9999;padding:16px;background:#10233b;color:white';
+          tip.popover='manual';
+          tip.style='position:fixed;inset:8px auto auto 5%;margin:0;padding:16px;background:#10233b;color:white';
           tip.id='manual-check';
           tip.textContent='请用系统中文输入法在聊天框输入「学习」，用空格选词，不要发送。';
           document.body.append(tip);
-          input.addEventListener('compositionstart',e=>{if(e.isTrusted) tip.dataset.started='1'});
-          input.addEventListener('compositionend',e=>{if(e.isTrusted && tip.dataset.started) tip.dataset.composed='1'});
+          tip.showPopover();
+          let matched=false;
+          input.addEventListener('compositionstart',e=>{
+            if(!e.isTrusted)return;
+            matched=false;
+            tip.dataset.started='1';tip.dataset.composed='0';
+            tip.textContent='已检测到输入法，请用空格选「学习」。';
+          });
+          input.addEventListener('compositionend',e=>{
+            // Edge can finish an IME edit with an untrusted compositionend.
+            // Require the trusted composing input itself to establish the value.
+            if(!tip.dataset.started)return;
+            delete tip.dataset.started;
+            const ok=matched && e.data==='学习' && input.value==='学习';
+            tip.dataset.composed=ok?'1':'0';
+            tip.textContent=ok?'已识别「学习」，正在检查有无误发送。':'请清空后重新打 xuexi，空格选「学习」。';
+          });
+          input.addEventListener('input',e=>{
+            if(tip.dataset.started)matched=e.isTrusted && e.isComposing &&
+              e.inputType==='insertCompositionText' && input.value==='学习';
+            if(!e.isTrusted || input.value!=='学习' || e.inputType==='insertFromPaste')tip.dataset.composed='0';
+            if(!tip.dataset.started && tip.dataset.composed!=='1')
+              tip.textContent='请清空后用中文输入法打 xuexi，空格选「学习」，请勿粘贴。';
+          });
           input.focus();
         })()`);
+        console.log("MANUAL 请在带蓝色提示的测试窗口输入「学习」，请勿按回车。");
         await page.waitFor("document.querySelector('#manual-check')?.dataset.composed==='1' && document.querySelector('[data-chat-input]')?.value==='学习'",120000);
         await new Promise(resolve=>setTimeout(resolve,800));
+        assert(await page.evalJs("document.querySelector('[data-chat-input]')?.value==='学习'"));
         assert.equal(commands(),before);
         assert.equal((await fake.stats()).totalPhysicalRequests,sent.totalPhysicalRequests);
         await page.evalJs("document.querySelector('#manual-check').remove();document.querySelector('[data-chat-input]').select()");
         console.log("PASS human IME composition, no admission or request");
+        if(imeOnly) break manualRun;
       }
+      if(handsOn) console.log("MANUAL 正在自动准备睡眠测试，约一分钟。请等出现睡眠提示后再操作。");
       await page.send("Input.insertText",{text:task});
       await clickConsole(page,"[data-chat-project] summary");
       const panel = "[data-managed-files]";
@@ -440,10 +474,13 @@ try {
           if(cut==="sleep") {
             await tab.evalJs(`(()=>{
               const tip=document.createElement("aside");
-              tip.style='position:fixed;top:8px;left:10%;z-index:9999;padding:16px;background:#10233b;color:white';
+              tip.popover='manual';
+              tip.style='position:fixed;inset:8px auto auto 5%;margin:0;padding:16px;background:#10233b;color:white';
               tip.textContent='现在请从开始菜单让电脑睡眠，至少 20 秒后唤醒。测试不会主动控制电源。';
               document.body.append(tip);
+              tip.showPopover();
             })()`);
+            console.log("MANUAL 现在请让电脑睡眠，20 到 30 秒后唤醒。");
             const begin=Date.now();
             let sleepAt=begin;
             do {
@@ -495,6 +532,7 @@ try {
         }
         await next.waitForIdle(ctx);
         noLaunch();
+        if(sleepOnly) break manualRun;
       }
 
       const isolated=await launchReliableHeadlessBrowser();
