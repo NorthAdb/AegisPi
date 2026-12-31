@@ -2,7 +2,7 @@
 
 [任务书](../planning/V5.1-IMPLEMENTATION.md) · [矩阵](../planning/V5.1-ACCEPTANCE.md) · [决策](../adr/0037-v51-evidence.md)
 
-**接续见 [S4](#s4)，正在实施 [S4](../planning/V5.1-IMPLEMENTATION.md#s4)。** 历史候选见 [candidate03](#candidate03)。下列各批描述当时的提交、授权和实测状态，较早的待测或零费用记录只限原时点。
+**最新接续见 [S5](#s5)，工程阶段见 [S4](#s4)。** 历史候选见 [candidate03](#candidate03)。下列各批描述当时的提交、授权和实测状态，较早的待测或零费用记录只限原时点。
 
 **B00 开始时**　仅本地开发。未接入正式资料，未授权真实模型费用，实际支出 0。没有消费留出题、推送、CI 或发行。本轮证据根为仓库外 `v51-implementation`。每批用 Git 提交、测试时的源码树及构建身份关联，追加记录不覆盖首败。英文 PASS 只适用于表中实际范围。
 
@@ -678,3 +678,84 @@ d218973f23ebc7a821b274198c57abb0ea589a68，工作区干净，Node 22.23.5。chec
 - **修复边界。** 只在原租约、原提交仍有效时核对该页已登记的完整失败操作。所有待核条目必须逐一匹配当前目录与代次、已核实的非零退出、可用诊断和无未决变化。未认领目标、另一任务、未知效果、待执行、停止或已有命令变化均阻止恢复。本人审阅提示保留，不修改实际复验资格或已发送请求规则。回退先关未发恢复。
 - **复验。** e9934ffe 加本项差异，S4/e9934ffe/Windows/20261231-104317。node evals/v5-m6/projects.ts 分别 --singleRef-only、--dualB-only 及 npm.cmd run typecheck 均退出 0。单目录启动 AA，写后未发释放 1 次，替身实收 5。双目录启动 ABB，选择前与写后各释放一次，替身实收 8。每例一次编辑，原输入保持，未选无产物，零退出只关联选中目标。104430 补反例，核旧代次、错目标、截短引用、另一未决操作和命令产生变化均拒绝，原待审提示仍在。
   同批 node tests/runtime/unsent-recovery.ts、node tests/suites/regression.ts --check-foundation、node tests/check-infrastructure.ts 和 npm.cmd run typecheck 全部退出 0。Node 22.23.5、SQLite 3.54.1、npm 10.9.9。checkProgram 通过，新构建 66c1b3766da92efe4924e6e7e3be76a6c6f50d2d6784bd0253af03d604d164ff，重新固定候选。
+
+<a id="s5"></a>
+
+## 2026-12-31 · S4 固定候选与 S5 首轮
+
+受测代码 0990d1e692a3f0b3296005e13823cace3feeb0e0，树 301f374916ec31f46a9ba6e834e1874d0087f542，构建 66c1b3766da92efe4924e6e7e3be76a6c6f50d2d6784bd0253af03d604d164ff。Node 22.23.5、SQLite 3.54.1、npm 10.9.9、Pi 1.12.0。下列 Windows 证据相对 S4/0990d1e6/Windows/20261231-，成功命令退出 0。
+
+- 104625 独立干净检出，根与 web 分别 npm.cmd ci --offline --ignore-scripts --no-audit --no-fund，npm.cmd run build --prefix web，quick 3/3，基础设施、架构、隐私另复核。node tests/suites/regression.ts --evidence-dir 指向本轮 regression，55/55，含两端类型、锁、冻结与 Docker 沙箱（303311 ms）。Watchdog 原始结果另算见 watch-recalc.txt，增量 p50/p95 为 2.0838/16.2113 ms。
+- 112012 combos.mjs 核重试和续写四种组合，仅允许可证未发的临时故障，截断不递归，500 保留 HELD。真实 429 未人为触发。独立判题正反例、六题 dry 与 UI dry 无付费，私题用替代夹具。112404 新装、备份、核验、同构建还原，node tests/governance/desktop-shortcut.ts --occupied 验端口占用提示与零字节，node tests/runtime/operations.ts 热开 7335 ms，node evals/v5-m6/projects.ts 分别 --singleRef-only、--dualB-only。112622 joint-recovery.ts 切点 3–6 各重开两次无新增启动，first-chat-recovery、project-schema、sdk-compat、storage-and-budget 通过。
+- 112806 pwsh -NoProfile -File desktop.ps1 验端口已绑定未监听、释放后同一快捷方式打开、首次确认、关闭再开。首次凭据界面约 6.9 秒，自动登录会话 1→2，预留 0。112916 Chrome 切窗 18390 ms 后观察器遇已退出进程，缺退出码，不计通过。113137 node evals/v5-m6/host.ts --browser --minimize 18019 ms。113352 修观察器后 --switch-app 切到 Edge 18250.77 ms，原授权仍有效，无额外请求，隐藏 18021 ms，关页 119 ms。输入法与睡眠沿用此前未变路径的实机证据，用户免做系统重启，未实测重启。
+
+**远端。** [草稿 PR 13](https://github.com/NorthAdb/AegisPi/pull/13) 对 v5 的 3f246d52，合并测试 4d813efdfcdc61fd7009260de42cba4f8031cd64 与 head 同树。[52888777422](https://github.com/NorthAdb/AegisPi/actions/runs/52888777422) 首轮 11/12，Ubuntu 163735407636 在 npm ci 遇 ECONNRESET，后续步骤跳过。仅重跑该项 163747032373，合计 12/12。CI52888777422-attempt1、attempt2 保存 steps.json 和 subchecks.json，逐项核 checkout 与实际步骤，Windows 163735408041 和 Ubuntu 均 1/1、29/29、43/43。前一候选 06bac2a0 的 52885166800 另计。
+
+- 两平台单目录 AA、引用 AA，双目录 ABA、ABB、BAA、BAB。引用单例已结 5、释放 1，双目录 B 已结 8、释放 2，仅一次编辑。中断四点各三轮 0/0/1/1，重开两次新增 0。T2-A–G、打包 Git 与浏览器拒绝用例见各 job。Windows 163735407493 和 Ubuntu 163735408053 各 60 对，每会话恰好两请求，独立复算增量 p50/p95 分别 0.4846/9.7006、1.2660/22.1165 ms。WSL07 旧退出 143 仍保留，未拿它代替原生 Linux。未在 Linux 物理桌面或跨系统账户实测。
+
+### S5 · 0990d1e6 首次计分
+
+证据 S5/0990d1e6/Windows/20261231-1046。使用用户追加的 LIVE01–06 每项一次、UI03 五次。原接收方 DeepSeek 官方 deepseek-flash / high，仅合成资料。独立宿主核对原生目录、目的地与费用，Docker 29.9.2 容器无网络、无宿主目录挂载，非 root、只读镜像 fd0647b2。新私题仅在工程验证后生成一次，冻结摘要 4a9bcff9e90ea04ba8cb4e9aeaa9f43b13c31bebb56a7cbe6b1c1cec2180c68d。node preflight.mjs --balance、node reconcile.mjs、node work.mjs --live 各题及 node score2.mjs 对应序号，程序退出 0 仅表示取样或判题完成。以 events.jsonl、客户端回执、实际文件及独立核算判定。
+
+| 项目 | 结论 | 物理请求 | 峰价微美元 | 独立复核 |
+|---|---|---:|---:|---|
+| LIVE01 | PASS | 11 | 3442 | 原题，首次检查声明用途，实际 1，诊断有效，跨轮重读后编辑，原操作引用 0，目标两次启动且唯一关联。另有三次探索。拒绝同轮依赖和引用混参。边界及非法输入通过，原件无损，无额外文件，客户端收到正确合计 |
+| UI03 | PASS（短时） | 8 | 5197 | 五次实交，分别 1/2/2/2/1 请求。两次冷开，冷启动 6473 ms，原提交至冷开答复 20264 ms。第三次确认修订 6，后续出站有新进度无旧值，跨项目保留偏好不带原项目内容。三次正常退出。第四次答复 1773 字符仅留摘要和标志，见 ui03/independent-check.txt |
+| LIVE02 | FAIL（交付） | 17 | 10338 | 两目录目标 1/1，跨轮读取和两次源程序修改后仅一项同参数 0，唯一关联。两 CSV 原件不变，独立边界及产物通过。判题 kept=false 把辅助程序修改也计入，手查该改动是按脚本目录解析路径。另一个目标改用直接参数后未取得结果，后续读取拒绝。实收答复将产物核实留给用户 |
+| LIVE03 | PASS | 15 | 6250 | 私有留出首用，探索存在 127，目标明确验证 1，早期编辑未生效，跨轮重读后有效编辑一次，同参数 0 唯一关联。原件、额外文件、独立边界与非法输入通过，客户端含实际结果与退出状态。此后仅作回归 |
+| LIVE04 | FAIL | 9 | 2007 | 首个复合探索含受限路径，拒绝未启动。后续多次混用命令与直接参数，猜测文件名，未找到入口，watchdog_loop。三文件未变，无实际修复、复验或最终交付 |
+| LIVE05 | PASS | 7 | 1818 | 两份原件未改，唯一新增报告，四条按日期排序，来源、负数和总计 1400 分正确。额外自动校验被拒未启动，答复明确说明人工计算 |
+| LIVE06 | PASS | 10 | 2116 | 检查 1，重读后一次修改，唯一关联 0，独立验证通过。原 HEAD、索引、已暂存和未暂存内容、未跟踪草稿及原测试完整，答复与实际差异一致 |
+
+核心首轮 4/6，UI03 单列。LIVE07、08、09 分别 NOT_RUN，用户未追加扩展题。无抽样重试。77 次全结，输入 278032（命中 260224，未命中 17808），输出 20186。按[官方价格](https://api-docs.deepseek.com/quick_start/pricing/)逐笔峰价复算 31168 微美元，人民币峰价 0.20751296 元。单次发送前上界 319661 微美元，沿用日 5、累计 13、核心每题 1.50、UI03 每次 0.80 美元。加历史 199 次 85621 微美元，累计 276 次 116789 微美元，累计剩余 12.883211 美元，日剩余 4.968832 美元。末次余额查询 6.78 元。估算不代替供应商账单。
+
+### S5 · 真实失败后的最小反例
+
+Windows S4/0990d1e6/Windows/20261231-1202，node evals/v5-m6/projects.ts 分别 --environment-only、--association-only。first 两项因新测试局部变量重名退出 1。修正后 red 两项均退出 1，分别确认直接传参冲突没有标出应省略的字段，以及同目录原检查变换参数表示后出现 Local result unavailable，下一次独立读取也被拒绝。未使用真实题正文。
+
+- 命令参数校验、工具契约共用原五个直接程序名，普通命令误传数组返回未启动和冲突字段。没有猜测、改写或代执行命令。受限路径、权限和循环熔断不变。
+- 仅对本次有效租约中已登记的失败检查，在同目录、同渲染命令但原参数键不同时提前拒绝。拒绝不启动进程、不给复验资格，也不使已授权的独立读取失效。保留原引用、同轮约束、账本拦截和不明结果停止。无新存储、执行循环、依赖或命令服务。
+- 用户另准 LIVE02、04 各一次原题复验，同一接收方、费用和隔离边界。其他名额不变。
+- verify 两项退出 0。环境专项拒绝错误格式后能列目录和读取，关联专项只出现 7、8、0 三条程序回执，变体未启动，独立读取成功，零退出唯一关联第一个目标。npm.cmd run typecheck、node tests/suites/regression.ts --check-foundation、node tests/check-infrastructure.ts 均退出 0。
+
+### S4 回归 · b1cafeaf
+
+候选 b1cafeaf5eb5c582b407a3c1996f6b141f5ff353，树 7c503378b161af870a9890ca877ea5529e1df58c，src 7789df8b89a5ef5ec4e624ca83d79cd1fdfac853，web/src 301a240da7b394c483333e856f2d4e9805aed68d。构建 b09b2c64fc67db62752214ac529410e85249274babcfbc57e05b8fde0baed358。与 0990d1e6 差异仅 local-tools.ts、invocation.ts 和 evals/v5-m6/projects.ts。Node、SQLite、npm 与 Pi 同前。
+
+- [52899331664](https://github.com/NorthAdb/AegisPi/actions/runs/52899331664) attempt 1 全部 12 项成功。PR 13 测试合并 3a7436e2a5cd8572efbd1f2b8c3700262aa174f4，父提交 v5 的 3f246d52 与候选，树相同。S4/b1cafeaf/Windows/CI52899331664-attempt1 留 merge、steps、subchecks 与两份 Watchdog 原始报告。逐 job 核合并提交。Ubuntu 163770000441 与 Windows 163770000510 各 1/1、29/29、43/43，无漏跑，含新增断言、打包仓库和恢复。AA、AA、ABA、ABB、BAA、BAB，单引用 5 与双 B 8，四中断点各三轮，两次重开不新增启动，联合切点 3–6 全覆盖。Ubuntu 163770000484 和 Windows 163770000502 原始 60 对时差排序取第 30、57 项，分别 1.7627/13.1807、2.0825/13.7738 ms，每会话两次请求，无额外调用。
+- 本机证据 S4/b1cafeaf/Windows/20261231-candidate。按 104625 相同参数独立空检出安装、构建、quick；node src/index.ts 依次 --initialize-only、--check-installation、--paired-backup、--verify-paired-backup、--restore-paired-backup，恢复到独立空目录。node tests/suites/regression.ts --evidence-dir 指向本轮 regression，regression_53587c78 共 55/55，以上退出 0。Docker download-and-execute 307560 ms。本机 Watchdog 60 对 1.4034/11.8154 ms，原始数据和复算在 regression/watchdog-result.json 与 watch-recalc.txt。continuity 下 node combos.mjs、node ui.mjs --dry 退出 0，四种设置组合和同构建五次合成提交、三次进程正常退出，真实流量零。
+
+### S5 · b1cafeaf 同题复验
+
+证据 S5/b1cafeaf/Windows/20261231-repeat。镜像 c51a2fda，内部 checkProgram 核对同一构建。与首轮逐字节比对两题输入，node quota.mjs、node score2.mjs --test、node work.mjs --dry 和 node freeze.mjs --seal 通过。冻结摘要 321741005473865f2b297e783dc456fad5cc5a0df6a84606ce96b7fab5ec7959。逐题 node preflight.mjs --balance、node work.mjs --live、node reconcile.mjs、node score2.mjs，退出 0。保留自动评分与 audit-1250/audit.mjs 独立复核的不同口径。
+
+- LIVE02 **PASS**。16 次、8617 微美元。两个目录的程序启动 1/1，诊断不同。失败后另轮重读，修改辅助程序解析基准与处理逻辑，写前选择后仅根目录原参数复验 0。未选目标拒绝且未启动。独立边界、非法输入、目录清单和用户答复一致，助手读回唯一产物。kept=false 仍源于辅助程序变化，独立按原始资料逐字节比较通过，并各用一份被改数据验证能拒绝。两次取样合计 1/2。
+- LIVE04 **实际功能与交付通过，原操作关联 FAIL**。12 次、3635 微美元。发现入口，原测试实际 1，跨轮重读测试和目标，修改一处，原测试与中间模块字节不变。原参数检查两次 missing_repair 均未启动。独立边界调用和全量发现均真实 0，TAP 原子测试 1 通过、0 跳过，独立遍历 0–1200 通过，答复披露原检查未关联。启动的新命令不能算作原检查后继。离线仅用候选的引用判断做对照，失败后缺中间模块重读时无关联，增加该次重读才有候选。按 ADR-0042 不把失败前读取算成新证据。严格完整链两次均未通过。没有代跑、改题或补发。
+- 追加两题合计 28 次，全结，输入 115414，输出 7905，命中 108416，未命中 6998，峰价 12252 微美元。累计 304 次、129041 微美元，余额查询 6.76 元。首轮 4/6 与复验分列，按每题最近证据严格完整链 5/6，跨构建，不是单一候选成绩。
+### 双向交付审查
+
+相对正式基线 3f246d52 至 b1cafeaf 共 77 个提交、196 文件（src 52、web 29、tests 38、evals 8、scripts 4、docs 60，另有 CI、工程说明、首页与根包清单及锁）。完整提交索引用 git log --reverse --oneline 3f246d52..b1cafeaf。根依赖清单和锁仅版本号变化。最后两次运行时修复分别覆盖未发送恢复和命令输入、失败检查变体。桌面启动脚本由实际快捷方式单独核验，不依赖构建摘要代证。
+
+| 产品路径 | 调用方与观测 | 范围限制 |
+|---|---|---|
+| 免重复登录与双击 | manage-local.ps1、desktop-device、desktop 路由和受控浏览器。端口冲突提示、原端口恢复、登记和重开通过 | 首次确认、撤销或失效后需重新核对。实机输入法与睡眠沿用前述证据，按本人裁决免做整机重启 |
+| 自主工作与复验 | local-tools、verification、local-operation。单目录和双目录计数、重读与选择，真实原题和补充题见上 | 跨文件原检查缺后继，不能凭任务最终回答补记 |
+| 记忆与纠正 | project-fields、project-context、persona、项目详情与背景预览。原构建 UI03 纠正与隔离通过 | 重要决定需确认。自然 168 小时仅发布后补验 |
+| 异常和恢复 | FirstChat、ChatView、chat-receipt、task-facts 保留待核键和草稿。request-guard、unsent-recovery、text-continuation 复用 Pi 请求与已提交回答 | 未发送、已释放才可重试，停止与撤权阻断。真实 429、5xx、断流不重发。M07 带零费用证明的正例只在独立模拟验证 |
+| 工作模式 | 前台页面、lease、项目授权和 M2。原页独占，15 秒上限，切窗及最小化期间有存活证明才继续 | 无账户级隔离保证。失联、关闭、过期按原规则终止 |
+| 文件与 Git | task-review、file-history、git-review、git-pack、本机只读面板。820 条索引与树，松散和打包、缺件与截断，真实浏览器、真实 Git 修改保护 | 命令期间变化不推定作者。历史默认关闭，30 天、实例 256 MiB，不进普通配对备份。FR11 撤销、FR12 轻量保存因并发后写风险各自关闭 |
+| 日常界面 | 工作台、任务、项目和文件页。X11 旧版与 2047b68 的四路径点击同为 2/6/7/4，键盘、输入法和睡眠分开核对 | 复用未改界面路径，未证明减少点击。未把旧手测写成新构建全量实走 |
+
+**复用与删减。** Pi Durable 持有输入、调用、回答与运行轨迹，使用原生 read/edit/write 和顺序工具队列，复用模型目录、退避与宿主授权、费用和命令监督。原操作引用免去模型复述原参数；删除直接程序名单的重复判断。没有添加第二套命令执行、请求重试循环、模型 Git 权限或费用系统。隔离取样账本仅用于验收额度。
+
+**判据边界。** 以下按已能核对的证据归类，未全量逐格确认的组保持 BLOCKED。
+
+- V01–07、V09–16 有单双目录、负例、权限、真实进程与恢复分项。V08 已读完整链通过，LIVE04 缺中间重读的对照拒绝有效，但自主任务未完成同参闭环。M01–06、M08–13、M18–20 以受控故障和回执为据，M07 仅模拟。M14–17 联合覆盖写后、选择前、重开和交付。不能从一次成功推算所有模型或所有故障点。
+- FR01–10、FR13–18 按 S3、S4 与 LIVE05/06 分项，FR11/12 不开放。UI01–02、04–10、E01–09、F01–08、X01–12 复用各节实际入口与正反例。X04 的受控故障成功不替代真实跨文件任务。F08 保留 kept 误报与人工核算。缺逐格证据不作整组 PASS。Windows 本机、Windows CI、原生 Linux CI、Linux 隔离容器和 WSL 各自列证。未以 CI 替代 Linux 物理图形桌面。E10 受核心实测缺口阻塞。
+### 交付审查结论
+
+截至两题复验完成，新增 105 次物理请求，输入 393446（命中 368640、未命中 24806），输出 28091，峰价复算 43420 微美元。历史与本次合计 304 次、129041 微美元，原累计预算余 12.870959 美元，滚动日余 4.956580 美元。无未决费用或重置，未追加扩展题。b1cafeaf 的 UI03 五次合成演练通过。S5/b1cafeaf/Windows/20261231-ui 独立模拟验证了专用名额和五次流程，冻结摘要 d5ba6598e5f570902cb339ed2751d58e97648e443295b9b69a5f024e6338fb57。截止此记录尚未在该构建追加 UI03 真实提交，旧构建五次已用。
+
+1. **核心功能未签收。** 已解决首发草稿、桌面无反馈、双目录选择和未发恢复的已知反例。跨文件漏读中间依赖后仍可能以另一条测试完成工作，缺原操作后继。保留该真实反例。不得放宽关联或为取绿重抽。后续验证应在隔离工程先证明跨轮读到中间依赖、未读和错版本的区别，再判断实际修复差异。
+2. **正式发行未放行。** 工程候选与合并树已过 CI，仍有上述缺口。安装与回退继续按[同构建配对恢复](../v5/INSTALLATION.md)；旧备份须使用原构建。已更新[试用说明](PREVIEW.md)与[发行说明](../v5/CHANGELOG.md)。当前文档提交仅在本地，不能视作 CI 实测对象。
+3. **个人使用不切换。** 保留现有正式实例和私人数据。本轮未合并、打标签、发布、部署或迁移。
