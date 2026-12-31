@@ -12,6 +12,7 @@ export type RepairReads = {
 export type Repair = {
   operation:string; stamp:string; references:Set<string>; modules?:Set<string>;
   afterRead:number;
+  newLinks?:{request:string;paths:Set<string>};
   edits:Map<string,{linked:boolean;original:string;current:string;before:string;after:string;request:string}>;
 };
 
@@ -84,6 +85,19 @@ function imports(path:string,source:string) {
 // Discovery can precede a failed check. Keep only explicit relative references,
 // never the file contents or a read credit for the subsequent repair.
 export type Discovery = Map<string,{version:string;links:Set<string>}>;
+// Discovery is only a reason to pause a write. Walk backwards over the
+// bounded set of files already read, never opening or authorizing a path.
+export function missingDependency(files:Discovery,repair:Repair,path:string) {
+  const needed=new Set([path]);
+  for (const target of needed) {
+    for (const [file,{links}] of files) {
+      if (needed.has(file) || !links.has(target)) continue;
+      if (repair.references.has(file)) return file;
+      needed.add(file);
+    }
+  }
+}
+
 export function rememberLinks(files:Discovery,{path,version}:Evidence,text:string) {
   const links=new Set<string>();
   for (const match of withoutComments(text).matchAll(/(["'])(\.\.?\/[\p{L}\p{N}_.\/-]{1,508})\1/gu)) {
@@ -127,12 +141,18 @@ export function observeRepair(reads:RepairReads,pending:Iterable<Repair>, name:s
     reads.files.set(path,{sequence:++reads.sequence,request,version,imports:imports(path,source)});
     for (const repair of pending) {
       if (!repair.references.has(path)) continue;
-      for (const target of paths) if (repair.references.size<512) repair.references.add(target);
+      const extend=(target:string)=>{
+        if (repair.references.size>=512 || repair.references.has(target)) return;
+        if (repair.newLinks?.request!==request) repair.newLinks={request,paths:new Set()};
+        repair.newLinks.paths.add(target);
+        repair.references.add(target);
+      };
+      for (const target of paths) extend(target);
       for (const file of repair.references) {
         const read=reads.files.get(file);
         if (!read || read.sequence<=repair.afterRead) continue;
         for (const target of read.imports ?? [])
-          if (repair.references.size<512 && repair.modules?.has(target)) repair.references.add(target);
+          if (repair.modules?.has(target)) extend(target);
       }
     }
     return;

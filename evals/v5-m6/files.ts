@@ -5,7 +5,7 @@ import { mkdirSync, existsSync, mkdtempSync, readFileSync, writeFileSync, realpa
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import type { ToolExecutionApi } from "@earendil-works/pi-durable";
-import { diagnosticReferences, entryLinks, invocationReferences, rememberLinks, verificationStamp, observeRepair, references, type Discovery, type Repair } from "../../src/runtime/foreground/verification.ts";
+import { diagnosticReferences, entryLinks, invocationReferences, missingDependency, rememberLinks, verificationStamp, observeRepair, references, type Discovery, type Repair } from "../../src/runtime/foreground/verification.ts";
 import { fileVersion, nativeFiles, repairBodies } from "../../src/runtime/foreground/files.ts";
 
 function gate() {
@@ -66,6 +66,14 @@ try {
     return paths.has("lib.js");
   }
   assert(await inspect("node --test test.cjs"));
+  const pending:Repair={operation:"pending",stamp:"test",references:new Set(["lib.js"]),afterRead:0,edits:new Map()};
+  rememberLinks(discovery,{path:"lib.js",version:"1"},"require('./middle.js')");
+  rememberLinks(discovery,{path:"middle.js",version:"1"},"require('./lib.js'); require('./leaf.js')");
+  assert.equal(missingDependency(discovery,pending,"leaf.js"),"lib.js");
+  assert.deepEqual([...pending.references],["lib.js"]);
+  assert.equal(missingDependency(discovery,pending,"unused.js"),undefined);
+  rememberLinks(discovery,{path:"lib.js",version:"2"},"// require('./middle.js')");
+  assert.equal(missingDependency(discovery,pending,"leaf.js"),undefined);
   assert(!await inspect("node other.cjs"));
   assert(!await inspect("node test.cjs | echo"));
   writeFileSync(entry,"require('./other.js')");

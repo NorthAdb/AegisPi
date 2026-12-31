@@ -1,7 +1,7 @@
 import {preserveEdit} from "../foreground/history.ts";
 import { observeWrites } from "../foreground/task-review.ts";
 import { randomBytes } from "node:crypto";
-import { diagnosticReferences, entryLinks, invocationReferences, observeRepair, rememberLinks, repairRead, verificationStamp } from "../foreground/verification.ts";
+import { diagnosticReferences, entryLinks, invocationReferences, missingDependency, observeRepair, rememberLinks, repairRead, verificationStamp } from "../foreground/verification.ts";
 import { type ToolRegistration } from "@earendil-works/pi-durable";
 import { localOperation } from "../../governance/local-operation.ts";
 import { fileEnvironment } from "../foreground/exec.ts";
@@ -198,7 +198,7 @@ export function localTools(options:AegisPolicyExtensionOptions,resolve:ResolveAu
             const failed=receipt.projection.code!==0;
             const hint=!failed ? (repair ? "The recheck exited with code 0. Inspect the result without launching the program again." : undefined) : lease.checkEffects ? "Review project changes before further actions." :
               !before || !planned || receipt.disposition!=="prepared" ? "No automatic repeat. Independent investigation is allowed." :
-              "Read again after this failure, even if you already inspected the files. Read the failing entry and relevant sources. In a later turn edit only the proven cause. Leave unrelated helpers, tests and inputs unchanged. Recheck separately with identical shell arguments.";
+              "After failure, read the entry, intervening dependencies and affected source again. In a later turn edit only the proven cause. Leave unrelated files unchanged. Recheck separately using checkRef.";
             const eligible=failed && planned && before && !lease.checkEffects && receipt.disposition==="prepared";
             const checkRef=eligible && lease.repairs.size<32 ? randomBytes(12).toString("hex") : undefined;
             const text = JSON.stringify({...receipt.projection,checkRef,
@@ -223,6 +223,14 @@ export function localTools(options:AegisPolicyExtensionOptions,resolve:ResolveAu
           if (name==="edit") {
             const path=(args as {path:string}).path.replace(/^\.\//,"");
             const candidates=[...lease.repairs.values()].filter(r=>r.references.has(path));
+            if (!candidates.length) for (const repair of lease.repairs.values()) {
+              if ("forCheck" in args && args.forCheck!==repair.ref) continue;
+              const missing=missingDependency(lease.discovery,repair,path);
+              if (missing) return {isError:true,output:[{type:"text",text:JSON.stringify({
+                started:false,reason:"read_dependency",path:missing,
+                hint:"Read this intermediate dependency and the affected source before editing in a later turn."
+              })}]};
+            }
             if ("forCheck" in args) {
               const {forCheck,...native}=args;
               selected=candidates.find(r=>r.ref===forCheck);
@@ -232,6 +240,8 @@ export function localTools(options:AegisPolicyExtensionOptions,resolve:ResolveAu
               return {isError:true,output:[{type:"text",text:JSON.stringify({started:false,reason:"choose_forCheck",
                 candidates:candidates.map(r=>r.ref)})}]};
             } else selected=candidates[0];
+            if (selected?.newLinks?.request===request && selected.newLinks.paths.has(path))
+              return refusal("observe_first","Observe the dependency read before editing in a later turn.");
             if (lease.repairs.size) {
               const read=repairRead(lease.reads,path,request,selected);
               if (!read)

@@ -26,7 +26,7 @@ const goals:Record<string,string>={
 };
 const subset=process.argv.slice(2);
 const checks=["single","singleRef","dualA","dualB","reverseA","reverseB"];
-const groups=[...checks,"iterative","association","environment","java","ts","docs","git","python","effects","only","blind","withdraw"];
+const groups=[...checks,"iterative","association","bridge","environment","java","ts","docs","git","python","effects","only","blind","withdraw"];
 const subsets=new Map([["--checks-only",checks],["--account-only",["only","blind"]]]);
 for(const group of groups) subsets.set("--"+group+"-only",[group]);
 const selectedGroups=subset.length ? subsets.get(subset[0]!) : groups;
@@ -216,6 +216,29 @@ for (const group of selectedGroups) {
         continue;
       }
       const identity=(file:string)=>statSync(join(root,file),{bigint:true}).ino;
+      if (group==="bridge") {
+        put("probe.cjs","require('node:assert/strict').equal(require('./adapter.cjs'),42)");
+        put("adapter.cjs","module.exports=require('./constant.cjs')+1");
+        put("constant.cjs","module.exports=40");
+        const editLeaf=change("constant.cjs","=40","=41");
+        const result=await series("bridge",[
+          [read("adapter.cjs"),read("probe.cjs"),read("constant.cjs")],
+          [{name:"shell",arguments:{command:"node --test probe.cjs",verification:true}}],
+          [read("constant.cjs"),read("probe.cjs")],[editLeaf],
+          [read("adapter.cjs"),editLeaf],[editLeaf],
+          [{name:"shell",arguments:{verification:true,recheck:"$check:bridge1x0"}}]
+        ]);
+        assert.equal(JSON.parse(result[3]!.text).code,1);
+        const gap=JSON.parse(result[6]!.text);
+        assert.deepEqual([gap.started,gap.reason,gap.path],[false,"read_dependency","adapter.cjs"]);
+        assert.equal(JSON.parse(result[8]!.text).reason,"observe_first");
+        assert(!result[9]!.failed && get("constant.cjs")==="module.exports=41");
+        assert.equal(JSON.parse(result[10]!.text).code,0);
+        const rows=host.govDb.prepare("SELECT receipt,recheck_of,action FROM project_receipts WHERE project_id=? AND local_kind IS NOT NULL ORDER BY rowid").all(projectId);
+        assert.deepEqual(rows.map(r=>r.action),["local_exited_verified/1","local_file_verified","local_exited_verified/0"]);
+        assert.equal(rows[2]!.recheck_of,rows[0]!.receipt);
+        console.log("PASS missing dependency stopped before write, observed in a separate turn, one linked successor");
+      }
       if (group==="association") {
         const missing=await series("missingpurpose",[[{name:"shell",arguments:{command:"node unwanted.cjs"}}]]);
         assert(missing[0]!.failed);
