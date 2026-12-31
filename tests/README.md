@@ -1,6 +1,6 @@
 # 按功能运行测试
 
-**v5.1 选测。** 先看[阶段与增量入口](../docs/planning/V5.1-ACCEPTANCE.md#execution)，按改动查[功能表](#从改动找到测试)、[组合验收](#组合验收)或 [Docker 与性能](#docker-与性能)。每批先验证直接影响和共享保护，[S4](../docs/planning/V5.1-IMPLEMENTATION.md#s4)集中完整回归。仅用合成数据，真实取样另按[放行规则](../docs/planning/V5.1-ACCEPTANCE.md#live-rules)执行。
+**v5.1 选测。** 先看[阶段与增量入口](../docs/v5.1/archive/V5.1-ACCEPTANCE.md#execution)，按改动查[功能表](#从改动找到测试)、[组合验收](#组合验收)或 [Docker 与性能](#docker-与性能)。每批先验证直接影响和共享保护，[S4](../docs/v5.1/archive/V5.1-IMPLEMENTATION.md#s4)集中完整回归。仅用合成数据，真实取样另按[放行规则](../docs/v5.1/archive/V5.1-ACCEPTANCE.md#live-rules)执行。
 
 **Git 只读审阅。** `node tests/runtime/git-scale.ts` 验证松散和打包对象，Linux 使用非 root 账户、系统 Git、prlimit、strace 与 /dev/shm。Windows x64 使用固定安装位置的 Git for Windows 和系统 .NET Framework。独立 ETW 观测仅在 GitHub 托管 Windows 合成运行器执行，先核文件和回环网络阳性对照，再查进程树、实际打开路径与网络。原始事件不上传，本机标记 NOT_RUN。`node tests/browser/local-review.ts` 走实际 HTTP 和浏览器。无浏览器的补充环境可传 `--http-only`，不计浏览器通过。
 

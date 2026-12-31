@@ -1,6 +1,6 @@
 # v5.1 P1-2 · 文件产物与 Git 审阅精简方案
 
-**S0 定稿，S1 与 S3 实施附录。** 用户已选 B、B、B、B、B。与 [B04 自主修复与复验](B04-RECHECK.md)、[B05 模型异常与中断恢复](B05-RECOVERY.md) 共用基线 `codex/v5.1.0` 的 `6b48b904486c3e6f3eef79c905451c273c13f4dd`。当前可用范围查[试用说明](../../v5.1/PREVIEW.md)和[实施记录](../../v5.1/RESULTS.md)。以下目标和验收均待验证。
+**S0 定稿，S1 与 S3 实施附录。** 用户已选 B、B、B、B、B。与 [B04 自主修复与复验](B04-RECHECK.md)、[B05 模型异常与中断恢复](B05-RECOVERY.md) 共用基线 `codex/v5.1.0` 的 `6b48b904486c3e6f3eef79c905451c273c13f4dd`。当前可用范围查[试用说明](../../PREVIEW.md)和[实施记录](../../RESULTS.md)。以下目标和验收均待验证。
 
 [五项决定](#decisions) · [复用和删改](#scope) · [归属与差异](#facts) · [查看与原件](#ux) · [Git](#git) · [历史](#history) · [撤销与编辑](#undo) · [三批联动](#joint) · [验收](#acceptance) · [实施与回退](#rollout)
 
@@ -18,7 +18,7 @@
 | B · 撤销 | 用户逐文件预览并确认，恢复该任务首次直接编辑前的原始字节 | 只处理连续且可证明安全的修改。不自动删除新文件，不整仓回滚 |
 | B · 交互 | 回答和项目近期产物共用审阅面板，支持受控轻量编辑 | 只读能力独立交付。编辑和撤销分别通过写入证明后开放 |
 
-对照 [P1-2](../../v5.1/PROPOSAL.md#p06)、[B07.1–07.3](../V5.1-IMPLEMENTATION.md#batches)、[D06 与 R08–12](../../v5.1/REVIEW.md#design) 和 [UI06、UI07、E08、F06–07](../V5.1-ACCEPTANCE.md)。[0037](../../adr/0037-v51-evidence.md) 限定取证与展示，[0041](../../adr/0041-local-review.md) 保留原只读路径。增量按 [0044 Git](../../adr/0044-v51-git-inspection.md)、[0045 本地历史](../../adr/0045-v51-file-history.md) 和 [0046 写回](../../adr/0046-v51-file-writeback.md) 分别取证，其他限制继续生效。
+对照 [P1-2](../PROPOSAL.md#p06)、[B07.1–07.3](../V5.1-IMPLEMENTATION.md#batches)、[D06 与 R08–12](../REVIEW.md#design) 和 [UI06、UI07、E08、F06–07](../V5.1-ACCEPTANCE.md)。[0037](../../../adr/0037-v51-evidence.md) 限定取证与展示，[0041](../../../adr/0041-local-review.md) 保留原只读路径。增量按 [0044 Git](../../../adr/0044-v51-git-inspection.md)、[0045 本地历史](../../../adr/0045-v51-file-history.md) 和 [0046 写回](../../../adr/0046-v51-file-writeback.md) 分别取证，其他限制继续生效。
 
 <a id="scope"></a>
 
@@ -26,12 +26,12 @@
 
 | 当前依据 | 继续使用 | 拟调整或删除 |
 |---|---|---|
-| Pi Durable 1.12.0 公共 `@earendil-works/pi-durable/tools` 与 [原生文件适配](../../../src/runtime/foreground/files.ts) | `read`、`edit`、`write`、编辑队列和原工具结果。单次编辑优先取 `EditToolDetails.diff`、`patch`、可选的 `firstChangedLine` | 不重写 Pi 编辑器，不导入私有差异函数。结果须通过现有保密检查并与实际写入核对。Pi 文本差异处理换行与 BOM，不能直接拿反向补丁恢复字节 |
-| [受管文件](../../../src/capabilities/workspace/managed-files.ts)、[受管工具](../../../src/runtime/extensions/managed-tools.ts)、[本机工具](../../../src/runtime/extensions/local-tools.ts) | 复用来源版本、新建回读、写前检查、写后逐字节核实、部分写入和未知状态 | `write` 无通用修改前补丁。只在获准的写入边界取必要前后证据。不为查看而调用模型、补跑编辑或重新执行命令 |
-| [操作回执](../../../src/governance/local-operation.ts)、[任务事实](../../../src/governance/task-facts.ts)、[运行摘要](../../../src/governance/runs.ts) | 沿用提交、运行、工具和已核实回执的关联。一个操作只记一次 | 当前前后摘要仅存前 12 位，产物列表主要是路径。展示可缩写，安全判断需完整依据。不得由旧短值补造完整版本或另建执行历史 |
-| [前台观察](../../../src/runtime/foreground/verification.ts) 与 [B04 的读证据](B04-RECHECK.md#reads) | 复用已观察范围、文件版本和净变化 | 目录印记只能说明所覆盖的变化。避免每次提问复制工程或为每项失败各留一份正文 |
-| [普通文件](../../../web/src/components/FileReview.tsx)、[本机审阅](../../../web/src/components/LocalReview.tsx)、[文本比较](../../../web/src/client/inspect.ts) | 保留受限解析、当前两文件比较、资源上限和失权清理 | 合并面板、选择、取消旧请求及差异呈现。移除重复全量轮询。多步净差异只对可靠的两端计算一次，超限提供摘要或分段原文 |
-| [Git 解析](../../../src/capabilities/workspace/git-review.ts) 与 [本机投影](../../../src/capabilities/workspace/local-review.ts) | 保留已验证的只读范围和普通文件降级 | 停止自行扩写整套 Git 格式。成熟实现覆盖并验证等效后，迁移调用方并移除无独立用途的解析逻辑 |
+| Pi Durable 1.12.0 公共 `@earendil-works/pi-durable/tools` 与 [原生文件适配](../../../../src/runtime/foreground/files.ts) | `read`、`edit`、`write`、编辑队列和原工具结果。单次编辑优先取 `EditToolDetails.diff`、`patch`、可选的 `firstChangedLine` | 不重写 Pi 编辑器，不导入私有差异函数。结果须通过现有保密检查并与实际写入核对。Pi 文本差异处理换行与 BOM，不能直接拿反向补丁恢复字节 |
+| [受管文件](../../../../src/capabilities/workspace/managed-files.ts)、[受管工具](../../../../src/runtime/extensions/managed-tools.ts)、[本机工具](../../../../src/runtime/extensions/local-tools.ts) | 复用来源版本、新建回读、写前检查、写后逐字节核实、部分写入和未知状态 | `write` 无通用修改前补丁。只在获准的写入边界取必要前后证据。不为查看而调用模型、补跑编辑或重新执行命令 |
+| [操作回执](../../../../src/governance/local-operation.ts)、[任务事实](../../../../src/governance/task-facts.ts)、[运行摘要](../../../../src/governance/runs.ts) | 沿用提交、运行、工具和已核实回执的关联。一个操作只记一次 | 当前前后摘要仅存前 12 位，产物列表主要是路径。展示可缩写，安全判断需完整依据。不得由旧短值补造完整版本或另建执行历史 |
+| [前台观察](../../../../src/runtime/foreground/verification.ts) 与 [B04 的读证据](B04-RECHECK.md#reads) | 复用已观察范围、文件版本和净变化 | 目录印记只能说明所覆盖的变化。避免每次提问复制工程或为每项失败各留一份正文 |
+| [普通文件](../../../../web/src/components/FileReview.tsx)、[本机审阅](../../../../web/src/components/LocalReview.tsx)、[文本比较](../../../../web/src/client/inspect.ts) | 保留受限解析、当前两文件比较、资源上限和失权清理 | 合并面板、选择、取消旧请求及差异呈现。移除重复全量轮询。多步净差异只对可靠的两端计算一次，超限提供摘要或分段原文 |
+| [Git 解析](../../../../src/capabilities/workspace/git-review.ts) 与 [本机投影](../../../../src/capabilities/workspace/local-review.ts) | 保留已验证的只读范围和普通文件降级 | 停止自行扩写整套 Git 格式。成熟实现覆盖并验证等效后，迁移调用方并移除无独立用途的解析逻辑 |
 
 上游可对照 [edit](https://github.com/earendil-works/pi/blob/v1.12.0/packages/coding-agent/src/core/tools/edit.ts)、[write](https://github.com/earendil-works/pi/blob/v1.12.0/packages/coding-agent/src/core/tools/write.ts) 和 [Git 检查点扩展示例](https://github.com/earendil-works/pi/blob/v1.12.0/packages/coding-agent/examples/extensions/git-checkpoint.ts)。仅借鉴操作与版本关联。会话分支、重放或恢复显示均不触发 stash、checkout、reset 或文件恢复。业务代码仍只由 runtime 接入 Pi，禁止通过读取 Pi 私有表补取历史正文。
 
@@ -62,10 +62,10 @@
 
 ## 4. 从产物找到原件
 
-- [回答](../../../web/src/views/ChatView.tsx)下按主要产物、其他输出、直接修改、待核实变化聚合。[项目](../../../web/src/views/ProjectFiles.tsx)可查近期产物及所属任务。两处使用同一份已核权的文件信息，显示相对位置、大小、来源、版本、验证状态及可用操作。来源默认精确到文件，有真实映射才定位到行。
+- [回答](../../../../web/src/views/ChatView.tsx)下按主要产物、其他输出、直接修改、待核实变化聚合。[项目](../../../../web/src/views/ProjectFiles.tsx)可查近期产物及所属任务。两处使用同一份已核权的文件信息，显示相对位置、大小、来源、版本、验证状态及可用操作。来源默认精确到文件，有真实映射才定位到行。
 - 面板支持调宽、全屏、切换、查找、复制、刷新、差异跳转和窄屏返回。统一逐行差异优先，左右对照与中间版本按证据及资源提供。两个当前文件的手工比较保留独立标题。
 - 普通文本、代码及 JSON 按文本查看。Markdown 可切原文，默认不加载图片，仅在另行获准时解析合资格本地相对图片。表格保留引号、换行和原文，公式不执行。图片沿用格式、字节、像素与解码上限。拒绝主动 HTML、SVG、脚本与远程加载。截断、格式错误和未支持内容明确提示。
-- 受管整理默认另存，核对来源版本及原件字节。可信本机沿用[0035](../../adr/0035-trusted-local-execution.md)的独立许可、已有文件精确编辑和本次新建文件的覆盖限制。命令仍是账户级委托，不能承诺观察所有间接效果。原典、正式 Wiki、受限路径分别沿用原规则。
+- 受管整理默认另存，核对来源版本及原件字节。可信本机沿用[0035](../../../adr/0035-trusted-local-execution.md)的独立许可、已有文件精确编辑和本次新建文件的覆盖限制。命令仍是账户级委托，不能承诺观察所有间接效果。原典、正式 Wiki、受限路径分别沿用原规则。
 - 清单、详情和历史分别核权。以受权对象和清单版本请求详情，禁止传任意路径直读。周期检查权限与所选版本，清单标明采集时间，完整刷新按需进行。隐藏、失权、项目切换或核验失败时清除受保护内容，撤销在途请求并丢弃迟到结果。不得降低原有核权频度或借审阅续租。
 
 <a id="git"></a>
@@ -154,7 +154,7 @@
 | V10–12、M16，未决写入及四个中断点 | 保留原故障位置，关键点至少两轮。四点命令启动分别 0 / 0 / 1 / 1。重开或查询新增启动与写入均为零。另核单笔取消不截断 |
 | V15–16、M17，答复缺失或附加检查被拒 | 文件事实与实际交付分开。可查看已有成果，未完成项保留，拒绝与熔断不引发重做 |
 
-以 [受管文件](../../../evals/v5-m5/files.ts)、[对账](../../../evals/v5-m5/report.ts)、[真实工作区](../../../evals/v5-m6/projects.ts)、[本机审阅浏览器](../../../tests/browser/local-review.ts) 和 [图片验证](../../../tests/security/tool-image-validation.ts) 为现有入口，后续增补缺项。独立记录文件原始字节、索引、已知写入者、真实进程及请求、实际浏览器交付。不能只读被测回执自证。用错归属、空产物、旧版复验冒充当前、漏文件、重复写入和冲突覆盖反例验证判题器。
+以 [受管文件](../../../../evals/v5-m5/files.ts)、[对账](../../../../evals/v5-m5/report.ts)、[真实工作区](../../../../evals/v5-m6/projects.ts)、[本机审阅浏览器](../../../../tests/browser/local-review.ts) 和 [图片验证](../../../../tests/security/tool-image-validation.ts) 为现有入口，后续增补缺项。独立记录文件原始字节、索引、已知写入者、真实进程及请求、实际浏览器交付。不能只读被测回执自证。用错归属、空产物、旧版复验冒充当前、漏文件、重复写入和冲突覆盖反例验证判题器。
 
 按[总矩阵](../V5.1-ACCEPTANCE.md#evidence)关联 UI06、UI07、E08、F01–04、F06–08。LIVE05 核非 Git 整理，LIVE06 核已有用户修改，LIVE01 联看 Python，LIVE08 仍为扩展。真实模型另按[实测规则](../V5.1-ACCEPTANCE.md#live-rules)和当次授权，不因本方案新增调用。相同候选、环境、参数和故障点且原始证据充分时直接复用，缺少观察点才补测。逐项记录首败、修复、复验、独立判定、未执行和阻塞原因。
 

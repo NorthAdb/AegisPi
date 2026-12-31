@@ -15,9 +15,9 @@
 | B · 工程接续 | 有效委托内从最后一个可证实的步骤继续。已经完成的工作直接复用，不能自动重做 | 原授权、来源、任务及效果均须可核实。重启不恢复可信本机委托，查原记录不启动工具或模型 |
 | B · 两个独立开关 | 在模型设置中提供“自动恢复临时故障”和“自动续写一次纯文本回答”。具备安全条件的路径默认开启，可分别关闭 | 原任务累计最多 4 次自动追加，自动等待累计最多 60 秒。开关不授予模型、资料或本机权限，不突破已有费用上限 |
 
-以 [P0-4](../../v5.1/PROPOSAL.md#p04)、[B05.1–05.3](../V5.1-IMPLEMENTATION.md#batches)、[D04 与 R03–08](../../v5.1/REVIEW.md) 和 [UI08–10、E06、F05](../V5.1-ACCEPTANCE.md) 为对照。采用 Pi 的指数退避，退避初值约 2 秒、4 秒。次数和总等待上限不增加。
+以 [P0-4](../PROPOSAL.md#p04)、[B05.1–05.3](../V5.1-IMPLEMENTATION.md#batches)、[D04 与 R03–08](../REVIEW.md) 和 [UI08–10、E06、F05](../V5.1-ACCEPTANCE.md) 为对照。采用 Pi 的指数退避，退避初值约 2 秒、4 秒。次数和总等待上限不增加。
 
-[ADR-0039](../../adr/0039-limited-recovery-and-learning.md) 是基线的发送前恢复合同。收尾以 [0043](../../adr/0043-v51-model-recovery.md) 补充其计数和纯文本接续。[ADR-0020](../../adr/0020-model-egress.md) 的模型出口、[0026](../../adr/0026-in-flight-revocation.md) 的在途撤权、[0035](../../adr/0035-trusted-local-execution.md) 的本机执行、[0037](../../adr/0037-v51-evidence.md) 的事实与 [0038](../../adr/0038-local-desktop.md) 的前台存活仍生效。仅在 0043 范围内核对 models.ts 冻结变动。真实模型接收方、取样与预算不变。
+[ADR-0039](../../../adr/0039-limited-recovery-and-learning.md) 是基线的发送前恢复合同。收尾以 [0043](../../../adr/0043-v51-model-recovery.md) 补充其计数和纯文本接续。[ADR-0020](../../../adr/0020-model-egress.md) 的模型出口、[0026](../../../adr/0026-in-flight-revocation.md) 的在途撤权、[0035](../../../adr/0035-trusted-local-execution.md) 的本机执行、[0037](../../../adr/0037-v51-evidence.md) 的事实与 [0038](../../../adr/0038-local-desktop.md) 的前台存活仍生效。仅在 0043 范围内核对 models.ts 冻结变动。真实模型接收方、取样与预算不变。
 
 <a id="scope"></a>
 
@@ -25,10 +25,10 @@
 
 ### 已核实的缺口
 
-- [宿主创建普通会话](../../../src/runtime/harness.ts) 时默认按会话绑定预算归属。[出口](../../../src/runtime/models.ts) 在确认未发送并释放预留后，查询该预算归属下的全部预留，只有恰好一笔且已释放才恢复。这保护了次数，但会阻断已有正常消费的后续逻辑请求。现有 [发送前恢复专项](../../../tests/runtime/unsent-recovery.ts) 按场景新建会话，不能证明长任务中间那一步可恢复。
-- 当前生产路径限普通 Router 生成的固定地址传输、首笔临时 DNS 解析故障 `EAI_AGAIN`，等 250 毫秒后最多重试一次。[历史记录](../../v5.1/RESULTS.md) 已有合成的单次恢复、取消、费用冻结和未知响应保护证据。原来第二次未发送即停的正反例须保留为旧合同记录。
-- [界面](../../../web/src/views/ChatView.tsx) 的“继续生成”发送一条普通新消息，可能使用工具。“继续运行”经 [controlForeground](../../../src/runtime/harness.ts) 核对失败标识并交给 Pi，当前对本机目录统一要求先核实。两者都不足以证明自动续写安全。
-- [会话投影](../../../src/runtime/pi-sdk/conversation-view.ts) 可以恢复部分中断文本供人查看。Pi 排除的中止记录未必在后续模型上下文内。页面看过、已落盘、可再次披露、供应商已结算须分别核对。
+- [宿主创建普通会话](../../../../src/runtime/harness.ts) 时默认按会话绑定预算归属。[出口](../../../../src/runtime/models.ts) 在确认未发送并释放预留后，查询该预算归属下的全部预留，只有恰好一笔且已释放才恢复。这保护了次数，但会阻断已有正常消费的后续逻辑请求。现有 [发送前恢复专项](../../../../tests/runtime/unsent-recovery.ts) 按场景新建会话，不能证明长任务中间那一步可恢复。
+- 当前生产路径限普通 Router 生成的固定地址传输、首笔临时 DNS 解析故障 `EAI_AGAIN`，等 250 毫秒后最多重试一次。[历史记录](../../RESULTS.md) 已有合成的单次恢复、取消、费用冻结和未知响应保护证据。原来第二次未发送即停的正反例须保留为旧合同记录。
+- [界面](../../../../web/src/views/ChatView.tsx) 的“继续生成”发送一条普通新消息，可能使用工具。“继续运行”经 [controlForeground](../../../../src/runtime/harness.ts) 核对失败标识并交给 Pi，当前对本机目录统一要求先核实。两者都不足以证明自动续写安全。
+- [会话投影](../../../../src/runtime/pi-sdk/conversation-view.ts) 可以恢复部分中断文本供人查看。Pi 排除的中止记录未必在后续模型上下文内。页面看过、已落盘、可再次披露、供应商已结算须分别核对。
 
 ### 逐项处置
 
@@ -37,13 +37,13 @@
 | [Pi AI 重试工具](https://github.com/earendil-works/pi/blob/v1.12.0/packages/ai/src/utils/retry.ts) | 复用公开接口 | 用 `retryDelayMs` 计算退避。`isRetryableAssistantError` 仅在有合适的受控错误时辅助分类，不能证明未发送、未处理或免费。不得解析供应商原始正文来取得重发资格 |
 | [Pi Durable 生成任务](https://github.com/earendil-works/pi/blob/v1.12.0/packages/durable/src/harness/generation.ts) | 复用 | 沿用任务、原生工具结果、已提交回答、检查点、失败接续和观察接口。优先评估 `onYield` 与其受控任务形式。上游实现只作核对，禁止深导入私有模块和直接读写私有表 |
 | SDK、Durable、浏览器与宿主多层重试 | 保持唯一决策点 | SDK 和 Durable 通用重试保持零。不套用 `retryAssistantCall` 的完整循环，不启动第二个 Agent、常驻定时器或另建工作流库。前端仅重连事件和查询状态 |
-| [原提交与回执](../../../src/runtime/chat-receipt.ts)、[任务事实](../../../src/governance/task-facts.ts) | 保留 | 继续使用原受理键、提交编号、Pi 任务与回执核对。状态查询、恢复显示、继续失败任务和另发消息分开。查询本身不触发写入、续租或付费 |
-| [固定地址传输](../../../src/capabilities/web/http.ts)、[模型出口](../../../src/runtime/models.ts) | 调整 | 复用最终同步发送检查、原 SDK 调用、受控请求体和旧传输封闭机制。先验证按请求和任务计数，再替换原首笔判断，按故障证据逐项扩展。保留每次尝试至多一次实际放行 |
-| [请求守卫](../../../src/runtime/pi-sdk/request-guard.ts)、[流式处理](../../../src/runtime/pi-sdk/stream-pipeline.ts)、[空闲时限](../../../src/runtime/pi-sdk/stream-idle.ts) | 保留 | 每次实际发送与交付均重查身份、来源、接收方和当前授权。等待不伪造流进展，不延长原时限。新生成任务重新走预检，原预检不得二次消费 |
-| [费用账本](../../../src/governance/budget.ts) | 保留，去掉错误耦合 | 删除“该预算归属只能有一条历史记录”的限制前，先证明新计数、并发去重、旧预留释放和原请求归属可靠。仅补现有记录不足以表示的最小关联，禁止第二本账 |
-| [工具投影](../../../src/runtime/tool-access.ts)、[工具授权](../../../src/runtime/extensions/aegis-policy.ts) | 复用 | 对纯文本续写同时验证实际请求无工具、执行入口拒绝所有工具。禁用从工具搜索、Code Mode、MCP、Worker、附件或后台绕回执行的路径 |
-| [前台委托](../../../src/runtime/foreground/lease.ts)、[操作回执](../../../src/governance/local-operation.ts) | 保留 | 移除“全部本机任务一律无法接续”的笼统处理前，先证明限定分支不会创建或恢复本机授权。原条件不成立时继续要求核实 |
-| [消息视图](../../../web/src/views/ChatView.tsx)、[设置](../../../web/src/views/SettingsPanel.tsx) | 精简 | 复用现有对话状态和任务核对入口。删除将普通“请继续”调用当成安全续写的用法。保留用户主动另发消息的能力并明示费用和工具影响 |
+| [原提交与回执](../../../../src/runtime/chat-receipt.ts)、[任务事实](../../../../src/governance/task-facts.ts) | 保留 | 继续使用原受理键、提交编号、Pi 任务与回执核对。状态查询、恢复显示、继续失败任务和另发消息分开。查询本身不触发写入、续租或付费 |
+| [固定地址传输](../../../../src/capabilities/web/http.ts)、[模型出口](../../../../src/runtime/models.ts) | 调整 | 复用最终同步发送检查、原 SDK 调用、受控请求体和旧传输封闭机制。先验证按请求和任务计数，再替换原首笔判断，按故障证据逐项扩展。保留每次尝试至多一次实际放行 |
+| [请求守卫](../../../../src/runtime/pi-sdk/request-guard.ts)、[流式处理](../../../../src/runtime/pi-sdk/stream-pipeline.ts)、[空闲时限](../../../../src/runtime/pi-sdk/stream-idle.ts) | 保留 | 每次实际发送与交付均重查身份、来源、接收方和当前授权。等待不伪造流进展，不延长原时限。新生成任务重新走预检，原预检不得二次消费 |
+| [费用账本](../../../../src/governance/budget.ts) | 保留，去掉错误耦合 | 删除“该预算归属只能有一条历史记录”的限制前，先证明新计数、并发去重、旧预留释放和原请求归属可靠。仅补现有记录不足以表示的最小关联，禁止第二本账 |
+| [工具投影](../../../../src/runtime/tool-access.ts)、[工具授权](../../../../src/runtime/extensions/aegis-policy.ts) | 复用 | 对纯文本续写同时验证实际请求无工具、执行入口拒绝所有工具。禁用从工具搜索、Code Mode、MCP、Worker、附件或后台绕回执行的路径 |
+| [前台委托](../../../../src/runtime/foreground/lease.ts)、[操作回执](../../../../src/governance/local-operation.ts) | 保留 | 移除“全部本机任务一律无法接续”的笼统处理前，先证明限定分支不会创建或恢复本机授权。原条件不成立时继续要求核实 |
+| [消息视图](../../../../web/src/views/ChatView.tsx)、[设置](../../../../web/src/views/SettingsPanel.tsx) | 精简 | 复用现有对话状态和任务核对入口。删除将普通“请继续”调用当成安全续写的用法。保留用户主动另发消息的能力并明示费用和工具影响 |
 
 不新建供应商错误字符串库、临时正文数据库、重试专用费用池或第二份工具轨迹。普通生产前台对话是首批范围。研究、关注、后台、压缩、离线摘要、探测、影子任务和其他预算池不继承新增自动恢复。原有已授权行为分别回归，不扩大白名单。
 
@@ -132,9 +132,9 @@
 
 ## 7. 用户能看到和控制什么
 
-- [设置](../../../web/src/views/SettingsPanel.tsx) 在现有模型设置下放两个开关，分别说明安全重试的范围、续写会另发请求且可能收费。沿用现有本机用户设置归属，服务端执行时复查。显式关闭优先，设置读取异常或版本冲突时不自动追加。关闭阻止尚未发出的对应动作，已发出的继续独立核账。重新开启不追溯旧失败。两个都关闭仍可恢复显示。
-- [对话](../../../web/src/views/ChatView.tsx) 区分“正在重连原任务”“尚未发送，等待第 1/2 次重试”“正在续写，可能产生费用”“影响或费用待核实”和“已停止”。等待期间可立即停止。恢复成功后保留简短记录，无需弹窗逐次确认。
-- [任务核对](../../../web/src/components/TaskFacts.tsx) 分列受理、模型尝试与实际发送、工具执行、文件落地、验证、答复送达、已结算与未决上界。缺证显示未知。原结果可用时只显示“查看原结果”。“继续剩余工作”须重新核实原失败身份，区分可继续、仅可查、需新授权。涉及付费的人工动作明确提示。
+- [设置](../../../../web/src/views/SettingsPanel.tsx) 在现有模型设置下放两个开关，分别说明安全重试的范围、续写会另发请求且可能收费。沿用现有本机用户设置归属，服务端执行时复查。显式关闭优先，设置读取异常或版本冲突时不自动追加。关闭阻止尚未发出的对应动作，已发出的继续独立核账。重新开启不追溯旧失败。两个都关闭仍可恢复显示。
+- [对话](../../../../web/src/views/ChatView.tsx) 区分“正在重连原任务”“尚未发送，等待第 1/2 次重试”“正在续写，可能产生费用”“影响或费用待核实”和“已停止”。等待期间可立即停止。恢复成功后保留简短记录，无需弹窗逐次确认。
+- [任务核对](../../../../web/src/components/TaskFacts.tsx) 分列受理、模型尝试与实际发送、工具执行、文件落地、验证、答复送达、已结算与未决上界。缺证显示未知。原结果可用时只显示“查看原结果”。“继续剩余工作”须重新核实原失败身份，区分可继续、仅可查、需新授权。涉及付费的人工动作明确提示。
 - 保留 B05.3 已有的供应商、模型、思考档、实际端点和披露说明。搜索可留空，凭据只写不回显。保存、上次验证、实际可用、可披露范围和费用分别呈现。切换接收方先停止旧追加，展示失效项，背景、附件与目录重新核对。不得自动切换供应商或复活旧请求。
 
 <a id="acceptance"></a>
@@ -172,10 +172,10 @@
 
 ### 8.2 工程入口和证据
 
-- 从 [发送前恢复](../../../tests/runtime/unsent-recovery.ts)、[固定传输取消](../../../tests/runtime/pinned-cancellation.ts)、[请求线](../../../evals/v5-m1/wire.ts)、[预算](../../../tests/governance/storage-and-budget.ts) 与 [迟到用量](../../../tests/governance/late-usage.ts) 增补 M01–10、M19。可控时钟测退避边界，真实传输替身测最终发送门、取消和物理次数。
-- 从 [Pi 流合同](../../../tests/runtime/sdk-streaming.ts)、[流恢复](../../../tests/runtime/stream-recovery.ts)、[模型切换](../../../tests/runtime/model-reload.ts)、[首条消息恢复](../../../tests/runtime/first-chat-recovery.ts)、[设置界面](../../../tests/browser/settings-refresh.ts) 和 [任务事实](../../../tests/governance/task-facts.ts) 覆盖 M05、M11–13、M17–20。真实浏览器要核对已收到的片段、冷开后可恢复正文和后续实际请求，三者分别留证。
-- 结合 [真实工程](../../../evals/v5-m6/projects.ts)、[宿主恢复](../../../evals/v5-m7/host-recovery.ts) 和 [接续](../../../evals/v5-m7/continuation.ts) 核对 M14–17。保持 B04 的 F08 两次启动标准与双目录三次启动专例分开。重试前后单独计数文件写入、命令启动、后继及真实交付。关键取消、撤权和恢复点至少两轮，原有更强次数不减。
-- 记录原受理、运行起点、逻辑请求、尝试与预留的脱敏关联、等待原因与时长、实际返回和终态。独立从替身收件数、工具计数、原件字节、界面及治理账本重算，不以单份日志自证。区分首败与回归、未运行与阻塞、合成与真实。新增测试需核对 [实际选择](../../../tests/check.ts) 和首败传播。
+- 从 [发送前恢复](../../../../tests/runtime/unsent-recovery.ts)、[固定传输取消](../../../../tests/runtime/pinned-cancellation.ts)、[请求线](../../../../evals/v5-m1/wire.ts)、[预算](../../../../tests/governance/storage-and-budget.ts) 与 [迟到用量](../../../../tests/governance/late-usage.ts) 增补 M01–10、M19。可控时钟测退避边界，真实传输替身测最终发送门、取消和物理次数。
+- 从 [Pi 流合同](../../../../tests/runtime/sdk-streaming.ts)、[流恢复](../../../../tests/runtime/stream-recovery.ts)、[模型切换](../../../../tests/runtime/model-reload.ts)、[首条消息恢复](../../../../tests/runtime/first-chat-recovery.ts)、[设置界面](../../../../tests/browser/settings-refresh.ts) 和 [任务事实](../../../../tests/governance/task-facts.ts) 覆盖 M05、M11–13、M17–20。真实浏览器要核对已收到的片段、冷开后可恢复正文和后续实际请求，三者分别留证。
+- 结合 [真实工程](../../../../evals/v5-m6/projects.ts)、[宿主恢复](../../../../evals/v5-m7/host-recovery.ts) 和 [接续](../../../../evals/v5-m7/continuation.ts) 核对 M14–17。保持 B04 的 F08 两次启动标准与双目录三次启动专例分开。重试前后单独计数文件写入、命令启动、后继及真实交付。关键取消、撤权和恢复点至少两轮，原有更强次数不减。
+- 记录原受理、运行起点、逻辑请求、尝试与预留的脱敏关联、等待原因与时长、实际返回和终态。独立从替身收件数、工具计数、原件字节、界面及治理账本重算，不以单份日志自证。区分首败与回归、未运行与阻塞、合成与真实。新增测试需核对 [实际选择](../../../../tests/check.ts) 和首败传播。
 - 与 B04 共用最终候选和等效证据。日常只做受影响路径，定候选后集中做全新安装、同构建恢复、完整回归、Windows 与原生 Linux CI、真实浏览器、UI03 及 Watchdog 每平台 60 对，保持原阈值。WSL、容器另列。LIVE01–06 按影响核对，LIVE08 可作修改中断专项。任何新增真实请求仍受 [原取样、披露和费用边界](../V5.1-ACCEPTANCE.md#live-rules) 约束，不制造真实故障或为等候故障重复付费。
 
 <a id="rollout"></a>

@@ -6,7 +6,7 @@
 
 ## 当前任务
 
-本目录保留 v4 手册与历史验收。维护请使用 [v4 分支](https://github.com/NorthAdb/AegisPi/tree/v4)。v5.1 开发直接看[当前任务](../planning/V5.1-IMPLEMENTATION.md#s0)，v5.0 发行记录查[研发档案](../v5/archive/README.md)。
+本目录保留 v4 手册与历史验收。维护请使用 [v4 分支](https://github.com/NorthAdb/AegisPi/tree/v4)。v5.1 查[交付审查](../v5.1/RESULTS.md#delivery)，v5.0 发行记录查[研发档案](../v5/archive/README.md)。
 
 [设计](AEGISPI-V4-MASTER-BLUEPRINT.md) · [架构](ARCHITECTURE.md) · [开发手册](DEVELOPMENT.md) · [测试入口](../../tests/README.md) · [历史审计](releases/V4.1.0-GEMINI-REVIEW.md)
 

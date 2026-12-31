@@ -1,6 +1,6 @@
 # AegisPi v5.1 开发版试用说明
 
-[开发进度](RESULTS.md) · [验收要求](../planning/V5.1-ACCEPTANCE.md) · [安装与恢复](../v5/INSTALLATION.md)
+[开发进度](RESULTS.md) · [验收要求](archive/V5.1-ACCEPTANCE.md) · [安装与恢复](../v5/INSTALLATION.md)
 
 仅用于 5.1.0 候选的全新合成实例。本分支构建身份不同。请勿指向现有个人目录、旧备份、凭据或 Vault。没有跨版本升级或直接迁移入口。以下操作不代表已经通过发行验收。
 

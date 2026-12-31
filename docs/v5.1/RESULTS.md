@@ -1,6 +1,6 @@
 # v5.1 开发与验证记录
 
-[任务书](../planning/V5.1-IMPLEMENTATION.md) · [矩阵](../planning/V5.1-ACCEPTANCE.md) · [决策](../adr/0037-v51-evidence.md)
+[任务书](archive/V5.1-IMPLEMENTATION.md) · [矩阵](archive/V5.1-ACCEPTANCE.md) · [决策](../adr/0037-v51-evidence.md)
 
 **最新结论见[最终交付审查](#delivery)。** 可追溯[跨账户复核](#windows-close)、[跨文件复验](#final-review)、[真实首轮](#s5)、[工程验收](#s4)和[历史候选](#candidate03)。下列各批描述当时的提交、授权和实测状态，较早的待测或零费用记录只限原时点。
 
@@ -10,7 +10,7 @@
 
 - 本地主线规划提交 `46a6ae0032bd43eb32e31d7fe9d5df11ad1749e3`，树 `5b7a4704a7227474dcac3fd75ccdb6a5223ba6b7`。从干净提交建立 `codex/v5.1.0`。源码子树和两套清单、锁与 v5.0.0 相同。宿主 `checkProgram()` 成功，`buildIdentity()` 为 `f17d957c9db7813b844b2e500acf2f7daa943a55e9b7c0e4a2aa756cd0be2947`。
 - Windows，Node 22.23.5、SQLite 3.54.1、npm 10.9.9、Pi 六直接依赖和 pi-schema 1.12.0、Edge 159.0.4402.78、Python 3.12.9、javac 21.0.10、Git 2.54.0.windows.1、Docker CLI 29.9.2。未检查 Docker 引擎。起步 D 盘空余 421 GiB，物理内存约 8 GiB 可用。只用独立临时浏览器和合成目录。
-- `B00/status.log` 与同名分项日志。独立完整检出中依次运行 [E01 八条](../planning/V5.1-ACCEPTANCE.md#execution) 及 `node tests/runtime/sdk-compat.ts`，退出均为 0。quick 3/3，M0 1/1。只验证实际选择范围，非全部工程回归。
+- `B00/status.log` 与同名分项日志。独立完整检出中依次运行 [E01 八条](archive/V5.1-ACCEPTANCE.md#execution) 及 `node tests/runtime/sdk-compat.ts`，退出均为 0。quick 3/3，M0 1/1。只验证实际选择范围，非全部工程回归。
 - `B00/extra01` 的 status 和编号日志。依次运行 node 加下列入口。1 项目存储、2 安装、3 首发、4 流恢复、5 原生文件、7 线协议均退出 0。6 见下。新增两项基线脚本接入 v5-ci，`node tests/check-infrastructure.ts` 复验退出 0，含首个子项失败及后续未运行判定。
 
 | 设计 | 实验、结果与下一步 |
@@ -25,7 +25,7 @@
 
 **首败**　`node evals/v5-m6/projects.ts` 在带点的隐藏验证目录下收到 409 directory_changed，extra01/6 退出 1。项目目录位于检出内，保持原保护，在普通检出用同一源码、合成目录单独复验。真实 Python 原提示及补充边界分别保留，未启动 LIVE01–09。
 
-**实施顺序**　按[依赖表](../planning/V5.1-IMPLEMENTATION.md#batches)执行。只读查询可推进。认证、发起页归属、命令解释、自动重试、记忆写入和历史写回按 [0037](../adr/0037-v51-evidence.md) 各自保留未证实限制。原生 Linux、WSL、长时存活、付费和最终候选均未验。撤回实验时一同撤回相应选择和自检，产品行为未改变。
+**实施顺序**　按[依赖表](archive/V5.1-IMPLEMENTATION.md#batches)执行。只读查询可推进。认证、发起页归属、命令解释、自动重试、记忆写入和历史写回按 [0037](../adr/0037-v51-evidence.md) 各自保留未证实限制。原生 Linux、WSL、长时存活、付费和最终候选均未验。撤回实验时一同撤回相应选择和自检，产品行为未改变。
 
 **B00 复验**　基线实验提交 `0c0c6a1`。extra02 在普通检出串行 `npm run typecheck` 与 `node evals/v5-m6/projects.ts` 均退出 0。内含实际 7/7/0、未声明零启动、无关编辑拒绝、T2-B–G、空格路径、缓存阻断、两处终态故障、丢回执和撤权。没有 NOT_RUN。没有复用此前的实例。本次已另获 [0038](../adr/0038-local-desktop.md) 的两项限定安全授权，仍须按实测开放。
 
@@ -275,7 +275,7 @@ Windows 最小反例中进程返回 4，追加状态输出使外层为 0。修�
 
 ## S0 · 范围定稿与接续
 
-A–D 已采纳。新增 0042–0046，统一[最终收尾任务书](../planning/V5.1-IMPLEMENTATION.md#s0)、[专项附录和总判据](../planning/V5.1-ACCEPTANCE.md#s0)。S0 仅文档与交叉检查。无新增产品实现、工程运行、真实模型调用、远程验证或发布。上列 CI 不覆盖本次规划文本。后续获准恢复开发时先从 [S1.1](../planning/V5.1-IMPLEMENTATION.md#s1) 核实原提交。
+A–D 已采纳。新增 0042–0046，统一[最终收尾任务书](archive/V5.1-IMPLEMENTATION.md#s0)、[专项附录和总判据](archive/V5.1-ACCEPTANCE.md#s0)。S0 仅文档与交叉检查。无新增产品实现、工程运行、真实模型调用、远程验证或发布。上列 CI 不覆盖本次规划文本。后续获准恢复开发时先从 [S1.1](archive/V5.1-IMPLEMENTATION.md#s1) 核实原提交。
 
 **S0 静态复核。** 逐项对照 B00–09、R01–15、UI01–10、E01–10、F01–08、LIVE01–09 与 X01–12、V01–16、M01–20、FR01–18。检查主表编号连续且无重复、本地引用目标和显式锚点、表格列数、冲突标记与空白。按原始数据复加请求与费用。128 个主表编号包含原批次、风险和观察项，不能折算为已通过的用例数。
 
@@ -830,7 +830,7 @@ S5/75712778/Windows/20261231-final，镜像 c8c72c63，checkProgram 与构建身
 
 ## 2026-12-31 · v5.1.0 最终交付审查
 
-按[收尾矩阵](../planning/V5.1-ACCEPTANCE.md#evidence)和[本人调整的平台范围](../planning/V5.1-IMPLEMENTATION.md#limits)分别判断。历史批次的阻塞、首次失败及中断保留在原处。本次核对补齐 Windows 跨账户、注销、最终构建恢复、双端工程回归和重开时的请求计数。
+按[收尾矩阵](archive/V5.1-ACCEPTANCE.md#evidence)和[本人调整的平台范围](archive/V5.1-IMPLEMENTATION.md#limits)分别判断。历史批次的阻塞、首次失败及中断保留在原处。本次核对补齐 Windows 跨账户、注销、最终构建恢复、双端工程回归和重开时的请求计数。
 
 | 事项 | 结论 | 依据与适用范围 |
 |---|---|---|
@@ -904,7 +904,7 @@ S5/75712778/Windows/20261231-final，镜像 c8c72c63，checkProgram 与构建身
 1. **冻结与首败。** 首版独立判题漏拒 5 个异常样本。修正后 1 正 13 反均符合预期，`node ui.mjs --dry` 合成 5/5。`node freeze.mjs --seal` 后清单 SHA-256 为 `82a86880cc0699164090bfef6896b8875853fb68b589a8b6dc1576b83f989572`。真实 `node ui.mjs --live` 第一份正文 244 字符。冷开 6422 ms 后新对话在 29055 ms 产生四选一的 ask_user_decision，卡片含正确下一步和限制。脚本仅等待终态正文，570 轮轮询、585272 ms 后退出 1。保留 decision-01/first-stop。原 `node independent-check.mjs` 仍退出 1，缺第二份正文与预期完成记录，**五份正文判题 FAIL**。
 2. **只读核对和停止。** 不更改原判题与输入。decision-01 先分别运行 `node restore.mjs --synthetic` 与 `--cards`，再以 `node verify.mjs` 核续测清单 `529ddfaf7763598e6ffd2e111b04a2b0352bdb78068f8e44c2aa546df610c249`。`node restore.mjs --check` 用同实例重开，两次读回原卡，与持久化记录相符。经正式停止入口结束该任务，ABORTED、卡片 CANCELLED。没有代选、补写 finish 或重发。首次核账误取不存在的时间字段，`node account2.mjs --audit` 和 `--close` 按实际顺序、TLS 成功、用量和宿主 SETTLED 核实后，在原取样槽结算 2026 微美元，之前 51 条不变。
 3. **只发送剩余三次。** `node restore.mjs --remaining` 退出 0。第 3 次原对话纠正形成候选，明确确认后项目修订 5→6、下一步版本 1→2。第 4 次新进程、新对话得到新进度与限制，未沿用旧值。第 5 次切换项目后只留适用偏好。三份正文 1527、1331、288 字符。全部 4 份正文即时回读摘要相符，5 个宿主正常退出，1 次交互停在用户选择。
-4. **独立复核。** Chrome 159 合成选择卡实点，初始四项均未选，选择后操作启用，未提交。真实历史浏览器检查首次误设改版后仍能读旧来源。browser-02 的 `node receipts.mjs` 确认两段旧来源已失效，接口各报 1 个来源撤销，页面脱敏，无过期卡片。新两段可读且摘要相符，前后 7 张表及请求摘要未变化。`node audit1.mjs` 核原始卡片、正文、出站、冷开时序、持久化版本和费用，15 个异常样本均拒绝。**按[UI03 产品判据](../planning/V5.1-ACCEPTANCE.md#ui)短时记忆、纠正和隔离通过**。此判据检查当前决定和实际披露。第 2 次交互没有最终正文，不计为完整回答，不以补充检查覆盖原脚本结论。
+4. **独立复核。** Chrome 159 合成选择卡实点，初始四项均未选，选择后操作启用，未提交。真实历史浏览器检查首次误设改版后仍能读旧来源。browser-02 的 `node receipts.mjs` 确认两段旧来源已失效，接口各报 1 个来源撤销，页面脱敏，无过期卡片。新两段可读且摘要相符，前后 7 张表及请求摘要未变化。`node audit1.mjs` 核原始卡片、正文、出站、冷开时序、持久化版本和费用，15 个异常样本均拒绝。**按[UI03 产品判据](archive/V5.1-ACCEPTANCE.md#ui)短时记忆、纠正和隔离通过**。此判据检查当前决定和实际披露。第 2 次交互没有最终正文，不计为完整回答，不以补充检查覆盖原脚本结论。
 
 **实际样本。** [LIVE01、03、05、06](#s5) 取 0990d1e6。原始 Python 独立完成调查、首次声明、非零退出、诊断、跨轮重读、有效修改、唯一同参零退出、额外边界与非法输入，原件、产物和客户端答复相符。03 为新留出首次计分。05 核非 Git 原件与合计，06 核用户暂存、未暂存和未跟踪内容。LIVE02 首轮漏交付，b1cafeaf 同题复验通过，辅助程序变化导致 kept 误报，原始资料另按字节及反例复核。LIVE04 先未找到入口，再缺中间依赖重读，最终 [75712778 同题复验](#final-review) 实际补读后唯一同参 1→0，收到结果。后续共享逻辑以双端确定性测试核对，最终产品仅变更注销前端，新构建补 UI03，未重抽前六题。LIVE07 Java、LIVE08 修改后中断、LIVE09 跨语言新留出各 **NOT_RUN**，无追加扩展题授权。
 

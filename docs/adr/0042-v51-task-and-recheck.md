@@ -1,6 +1,6 @@
 # ADR-0042 · 原提交、修复归属与前台复验
 
-**已采纳，S0 设计定稿，S1 起验证。** 适用 [B04 精简 B+C](../planning/specs/B04-RECHECK.md) 和 [X02、X04、X09](../planning/V5.1-ACCEPTANCE.md#checks)。补充 [0037](0037-v51-evidence.md) 的任务关联，窄调 [0035](0035-trusted-local-execution.md) B1 的歧义处理。未授予额外的本机、资料或结果权限。
+**已采纳，S0 设计定稿，S1 起验证。** 适用 [B04 精简 B+C](../v5.1/archive/specs/B04-RECHECK.md) 和 [X02、X04、X09](../v5.1/archive/V5.1-ACCEPTANCE.md#checks)。补充 [0037](0037-v51-evidence.md) 的任务关联，窄调 [0035](0035-trusted-local-execution.md) B1 的歧义处理。未授予额外的本机、资料或结果权限。
 
 ## 原因与取舍
 
@@ -17,4 +17,4 @@
 
 ## 证据与回退
 
-先复现首发 202 和双目录歧义。执行 [V01–V16](../planning/specs/B04-RECHECK.md#acceptance)，联测 M14–17、FR02–06、FR15 和 F08。保留原单入口判题，另验双目录正反例。回退先停用新引用与选择，退回既有保守拒绝。保留真实回执、待核实标识、未决效果及费用，不回滚文件或派发记录。
+先复现首发 202 和双目录歧义。执行 [V01–V16](../v5.1/archive/specs/B04-RECHECK.md#acceptance)，联测 M14–17、FR02–06、FR15 和 F08。保留原单入口判题，另验双目录正反例。回退先停用新引用与选择，退回既有保守拒绝。保留真实回执、待核实标识、未决效果及费用，不回滚文件或派发记录。

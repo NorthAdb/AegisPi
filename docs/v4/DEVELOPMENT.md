@@ -1,6 +1,6 @@
 # v4 开发与验收手册
 
-> 以下为 v4 记录。v5.1 开发查[当前阶段](../planning/V5.1-IMPLEMENTATION.md#s0)，v5.0 使用查[安装与恢复](../v5/INSTALLATION.md)。
+> 以下为 v4 记录。v5.1 查[交付审查](../v5.1/RESULTS.md#delivery)，v5.0 使用查[该版指南](https://github.com/NorthAdb/AegisPi/blob/v5.0.0/docs/planning/V5-INSTALLATION.md)。
 
 [当前任务](README.md) · [源码与架构](ARCHITECTURE.md) · [按功能运行测试](../../tests/README.md) · [架构决策](../README.md#架构决策)
 

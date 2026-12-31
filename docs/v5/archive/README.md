@@ -1,6 +1,6 @@
 # v5.0 研发档案
 
-仅用于追溯 v5.0 的设计、反例和验收。当前使用见[安装与恢复](../INSTALLATION.md)和[发行说明](../CHANGELOG.md)。v5.1 按[收尾任务书](../../planning/V5.1-IMPLEMENTATION.md#s0)接续。旧路径、行号、授权、费用及候选成绩均按记录时点解释。
+仅用于追溯 v5.0 的设计、反例和验收。v5.0.0 使用见[该版安装指南](https://github.com/NorthAdb/AegisPi/blob/v5.0.0/docs/planning/V5-INSTALLATION.md)。v5.1 见[交付审查](../../v5.1/RESULTS.md#delivery)。旧路径、行号、授权、费用及候选成绩均按记录时点解释。
 
 | 追溯问题 | 直接查阅 |
 |---|---|

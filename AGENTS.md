@@ -1,6 +1,6 @@
 # AegisPi 工程约束
 
-先核对用户当前指令、分支、工作区和暂存区。v5.1 接续从[最终收尾任务书首节](docs/planning/V5.1-IMPLEMENTATION.md#s0)定位当前阶段，按表查对应的验收编号、ADR 和专项。无需顺读所有历史文档。范围讨论、原型和旧验收不能代替开发授权、实现或本轮证据。
+先核对用户当前指令、分支、工作区和暂存区。v5.1 接续先核对[交付审查](docs/v5.1/RESULTS.md#delivery)，按[原任务书首节](docs/v5.1/archive/V5.1-IMPLEMENTATION.md#s0)查对应的验收编号、ADR 和专项。无需顺读所有历史文档。范围讨论、原型和旧验收不能代替开发授权、实现或本轮证据。
 
 **适用版本。** v5 使用单一装配、新目录初始化和同构建配对恢复，见[安装指南](docs/v5/INSTALLATION.md)、[0032](docs/adr/0032-v5-product-retirement.md)与[0033](docs/adr/0033-v5-fresh-install.md)。快照还原仅供离线核对。旧输入明确拒绝，不自动增权、迁入或改写旧数据。接替旧能力时先保留仍有效的保护与独立断言，未经对应批次验证不得放宽。v4 的升级、双档和旧合同仅适用于其历史基线，维护查[v4 入口](docs/v4/README.md)。
 
@@ -32,7 +32,7 @@
 
 ## 5. 测试与证据
 
-- v5.1 按[当前阶段的执行索引](docs/planning/V5.1-ACCEPTANCE.md#execution)选用例，按[测试指南](tests/README.md)执行。提交前核对[通用门禁](docs/v4/DEVELOPMENT.md#gates)。重负载串行，检查可用内存，只回收本轮能确认归属的 Docker 资源。
+- v5.1 按[当前阶段的执行索引](docs/v5.1/archive/V5.1-ACCEPTANCE.md#execution)选用例，按[测试指南](tests/README.md)执行。提交前核对[通用门禁](docs/v4/DEVELOPMENT.md#gates)。重负载串行，检查可用内存，只回收本轮能确认归属的 Docker 资源。
 - 仓库公开。人工标注、Bad Case 私有样本、真实账号数据与 `.env` 只留本地，入库仅用合成或脱敏夹具。真实模型及外部调用按授权范围执行。
 - 每项验收附提交、实际命令、退出码、环境版本和脱敏证据，列明未验证项。分开记录首次失败与重试、本机与 CI、合成与真实模型。v1（327/327）、v2（Stage 1–3 + R-14）、v3 与 v3.1 的历史成绩分列，不计入当前验收。
 

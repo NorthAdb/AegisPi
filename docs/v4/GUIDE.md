@@ -1,6 +1,6 @@
 # AegisPi v4.1 使用指南
 
-> 以下为 v4 记录。v5.1 开发查[当前阶段](../planning/V5.1-IMPLEMENTATION.md#s0)，v5.0 使用查[安装与恢复](../v5/INSTALLATION.md)。
+> 以下为 v4 记录。v5.1 查[交付审查](../v5.1/RESULTS.md#delivery)，v5.0 使用查[该版指南](https://github.com/NorthAdb/AegisPi/blob/v5.0.0/docs/planning/V5-INSTALLATION.md)。
 
 [功能全景](FEATURES.md) · [安装与启动](../../README.md#双端快速启动) · [首次试用](#trial) · [模型设置](#models) · [遇到异常](#遇到异常) · [部署维护](OPERATIONS.md) · [已知限制](CHANGELOG.md#limits)
 

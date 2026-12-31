@@ -1,6 +1,6 @@
 # ADR-0040 · 5.1.0 候选构建和验证
 
-已采纳，限本次 [B09](../planning/V5.1-IMPLEMENTATION.md#batches) 的新授权。
+已采纳，限本次 [B09](../v5.1/archive/V5.1-IMPLEMENTATION.md#batches) 的新授权。
 
 ## 版本
 

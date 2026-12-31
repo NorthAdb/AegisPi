@@ -2,7 +2,7 @@
 
 **v5.0.0 · 运行在自己电脑上的个人 AI 工作台**
 
-> 本页介绍[已发布的 v5.0.0](https://github.com/NorthAdb/AegisPi/tree/v5.0.0)。当前分支为尚未发布的 v5.1.0 候选，请使用全新隔离目录。见[试用说明](docs/v5.1/PREVIEW.md)、[候选验收与限制](docs/v5.1/RESULTS.md#delivery)及[任务书](docs/planning/V5.1-IMPLEMENTATION.md#s0)。
+> 本页介绍[已发布的 v5.0.0](https://github.com/NorthAdb/AegisPi/tree/v5.0.0)。当前分支为尚未发布的 v5.1.0 候选，请使用全新隔离目录。见[试用说明](docs/v5.1/PREVIEW.md)、[候选验收与限制](docs/v5.1/RESULTS.md#delivery)及[任务书](docs/v5.1/archive/V5.1-IMPLEMENTATION.md#s0)。
 
 [快速启动](#双端快速启动) · [安装与恢复](docs/v5/INSTALLATION.md) · [版本变化](docs/v5/CHANGELOG.md) · [验证与限制](#开发与验证) · [文档中心](docs/README.md) · [v4 维护分支](https://github.com/NorthAdb/AegisPi/tree/v4)
 
