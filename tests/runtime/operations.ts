@@ -139,8 +139,11 @@ try {
       path.resolve("tests/runtime/windows-account.ps1"), "-Port", String(port)],
       { input: encrypted, env, timeout: 90_000, windowsHide: true });
     commands.otherAccount = peer.status;
-    const stage = peer.stderr.toString().match(/^account-check [a-z]+ [A-Za-z]+Exception -?\d+\r?$/m)?.[0];
-    assert.equal(peer.status, 0, `Windows other-account test failed: ${peer.status ?? peer.error?.name} ${stage ?? ""}`);
+    const diagnostic = peer.stderr.toString();
+    const stage = diagnostic.match(/account-check (?:input|modules|create|standard|launch|pipe|cleanup) -?\d+\b/)?.[0]
+      ?? (/PSSecurityException|UnauthorizedAccess|running scripts is disabled/i.test(diagnostic)
+        ? "script policy" : "interpreter or child");
+    assert.equal(peer.status, 0, `Windows other-account test failed: ${peer.status ?? peer.error?.name} ${stage}`);
     assert(peer.stdout.toString().trim() === "peer-verified", "Missing account check acknowledgement");
     const state = new DatabaseSync(path.join(dataDir, "aegis-gov.sqlite"), { readOnly: true });
     try {

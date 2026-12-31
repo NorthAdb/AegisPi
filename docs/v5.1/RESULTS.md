@@ -805,3 +805,10 @@ S5/75712778/Windows/20261231-final，镜像 c8c72c63，checkProgram 与构建身
 - **修复。** 注销与 401 走同一入口，复用原页面通道收发。其他页面失效时清理本页，禁止反向广播。移除单独的发送函数。npm.cmd run build --prefix web 后，Chrome 159 和 Edge 159 各复验一次，rapid-fixed1 和 rapid-fixed2 退出 0。即时输入保留，旁路只收到一次通知。另一端发送失效后输入清空，旧会话不可用。重新打开无旧草稿，提交与预留均为 0。
 - **联验。** 同一隔离证据目录，node tests/suites/workspace.ts --data-dir 指向 workspace-data，--evidence-dir 指向 workspace-evidence，workspace_54d64c9d 退出 0，5/5，Docker 清理通过。真实断线后游标一致，迟到回执只对应一次提交，注销关闭原流并返回 401，失效审批新增邮件 0。npm.cmd run typecheck、node tests/suites/regression.ts --check-foundation、node tests/check-infrastructure.ts 均退出 0。此处是工作区增量，构建已改，完整候选另列。
 - **首败二。** 163843044679 通过 1/1、29/29。node tests/runtime/operations.ts 热开已导航，跨账户子进程退出 1，未保存失败阶段。后续 Windows 增量、恢复和浏览器步骤 NOT_RUN。增加分阶段退出码和受限的错误类型、数字诊断，显式加载系统模块，禁止回显命令和子进程正文。本机脚本仍在创建账户前拒绝。上述隔离目录中 node check-child.mjs 退出 0，使用同账户合成样本时识别可解密，子程序退出 24、HTTP 0 次。无效合成字节和模拟 401 对照退出 0、HTTP 1 次。仅验证判据，未据此判断跨账户结果。
+
+### S4 复核 · 账户环境与判据
+
+注销修复 bdbf9dec，受测提交 3660f71ee9c9bfbe53ed947e6d2b4c1fad25039e，树 8e78e5a3624551a021fa93f6a5f0e6572e29074b，src 763f4df61140c7d39d56d37de994e1a6535c2caf，web/src 0d8b6ce3cc06fe0ed37875d7e7b2449755684094。构建 d36196708702ff04b71e1acf1eca3e6079fa5eda8703e770803ce96859230567。本人另准最终修复构建 UI03 五次，不重抽 LIVE。
+
+- [52924518067](https://github.com/NorthAdb/AegisPi/actions/runs/52924518067) attempt 1，合并检出 9ae80b02，父提交 3f246d52 与 3660f71e，树与后者一致。163852729676 的 workspace_a892f4b7 五项全过，凭据命中 0，Docker 清理和治理核心均通过。163852304289 仍在第二账户检查退出 1，无可识别的阶段。未据此推定系统错误码或跨账户读取成功。
+- 本机用合成 Win32Exception 复现了原诊断丢失带数字类型的情况。改为白名单阶段名和数字。测试在托管临时机上为新建的测试身份核对内置普通用户组，缺少时仅加入该组，子进程还须证明是该普通用户、不是管理员。无权限则判失败。S4/f9718e71/Windows/20261231-logout 的 diagnostic1、local-guard2、child-control3 记录合成异常、创建前拒绝和同身份对照。node --check tests/runtime/operations.ts、node tests/check-infrastructure.ts 退出 0。本机账户和系统策略未修改。
