@@ -1,0 +1,178 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1360" height="1020" viewBox="0 0 1360 1020" role="img" aria-labelledby="title desc" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif">
+<title id="title">一条笔记怎样进入下一次对话？</title>
+<desc id="desc">项目进度、个人偏好和笔记独立保存。L0 可随上下文载入，各层都能按需检索。沿引用逐跳查权，整理建议经确认后可以把长正文移到 L2。</desc>
+<defs>
+<pattern id="dots" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1.05" fill="#dde1e5"/></pattern>
+<linearGradient id="paper" x2="1" y2="1"><stop stop-color="#fffdf7"/><stop offset="1" stop-color="#f1f6fb"/></linearGradient>
+</defs>
+<rect x="1" y="1" width="1358" height="1018" rx="24" fill="url(#paper)" stroke="#c8d4df" stroke-width="1.5"/>
+<rect x="2" y="2" width="1356" height="1016" rx="23" fill="url(#dots)" stroke="none" stroke-width="1.5"/>
+<g id="heading">
+<g transform="translate(28 25) scale(1.08)">
+<rect x="0" y="0" width="50" height="50" rx="12" fill="#132b46" stroke="none" stroke-width="1.5"/>
+<g transform="scale(1.78)"><path d="M5.2 22.8L12.6 5.2H16.6L11.4 17.5L15.4 17.5L13.7 21.3H9.8L9.2 22.8H5.2Z" fill="#fff"/><path d="M17.3 9.2L22.8 22.8H18.4L15.1 14.3L17.3 9.2Z" fill="#8ee5d0"/></g>
+<circle cx="43" cy="3" r="5" fill="#fc7845" stroke="#ffffff" stroke-width="1.5"/>
+</g>
+<text x="103" y="40" font-size="17" fill="#7043b3" font-weight="700" text-anchor="start" font-family="Consolas, Menlo, monospace" letter-spacing="1">AEGISPI   /   02   LONG-TERM MEMORY</text>
+<text x="101" y="84" font-size="34" fill="#132b46" font-weight="700" text-anchor="start">一条笔记怎样进入下一次对话？</text>
+<path d="M28 109H1332" stroke="#253d6a" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1228 62L1265 62" stroke="#b64b12" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 7"/>
+<path transform="translate(1265 62) rotate(0)" fill="#b64b12" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<text x="1275" y="69" font-size="19" fill="#b64b12" font-weight="600" text-anchor="start">反馈</text>
+<path d="M1075 62L1112 62" stroke="#067763" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(1112 62) rotate(0)" fill="#067763" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<text x="1122" y="69" font-size="19" fill="#067763" font-weight="600" text-anchor="start">按需查询</text>
+<path d="M962 62L999 62" stroke="#7043b3" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(999 62) rotate(0)" fill="#7043b3" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<text x="1009" y="69" font-size="19" fill="#7043b3" font-weight="600" text-anchor="start">载入</text>
+</g>
+<g id="sources">
+<rect x="28" y="128" width="46" height="34" rx="9" fill="#7043b3" stroke="none" stroke-width="1.5"/>
+<text x="51" y="152" font-size="20" fill="#ffffff" font-weight="700" text-anchor="middle">A</text>
+<text x="87" y="154" font-size="24" fill="#132b46" font-weight="700" text-anchor="start">先决定保存位置，再决定本轮能读什么</text>
+<text x="1052" y="150" font-size="18" fill="#7043b3" font-weight="700" text-anchor="start" font-family="Consolas, Menlo, monospace" letter-spacing="1">CONTEXT ASSEMBLY</text>
+<rect x="28" y="181" width="269" height="217" rx="14" fill="#ffffff" stroke="#c4b5e6" stroke-width="1.7"/>
+<g transform="translate(45 198) scale(1.0833333333333333)">
+<path d="M3 16 16 3q2-2 5 1 2 2 0 4L8 21l-6 1zM14 5l5 5M3 16l5 5" stroke="#7043b3" stroke-width="1.85" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="83" y="221" font-size="23" fill="#132b46" font-weight="700" text-anchor="start">你保存的内容</text>
+<g transform="translate(47 249) scale(0.9583333333333334)">
+<path d="M5 2h9l5 5v15H5zM14 2v6h5M9 12h6M9 16h4" stroke="#235ac4" stroke-width="1.85" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="81" y="270" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">项目的下一步</text>
+<g transform="translate(47 297) scale(0.9583333333333334)">
+<path d="M8 3h8l-1 7 4 5H5l4-5zM12 15v7" stroke="#235ac4" stroke-width="1.85" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="81" y="318" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">希望怎样回答</text>
+<g transform="translate(47 346) scale(0.9583333333333334)">
+<path d="M12 6Q8 2 2 4v15q6-2 10 2 4-4 10-2V4q-6-2-10 2v15" stroke="#7043b3" stroke-width="1.85" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="81" y="367" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">值得留存的资料</text>
+<path d="M299 263L380 263" stroke="#235ac4" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(380 263) rotate(0)" fill="#235ac4" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<text x="339.5" y="250" font-size="19" fill="#235ac4" font-weight="600" text-anchor="middle">确认</text>
+<path d="M299 354L380 354" stroke="#7043b3" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(380 354) rotate(0)" fill="#7043b3" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<text x="339.5" y="341" font-size="19" fill="#7043b3" font-weight="600" text-anchor="middle">保存</text>
+<rect x="383" y="181" width="567" height="217" rx="17" fill="#ffffff" stroke="#c4b5e6" stroke-width="1.8"/>
+<rect x="398" y="196" width="258" height="78" rx="11" fill="#edf4ff" stroke="none" stroke-width="1.5"/>
+<text x="414" y="228" font-size="22" fill="#235ac4" font-weight="700" text-anchor="start">项目进度</text>
+<text x="414" y="260" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">按项目核对版本</text>
+<rect x="669" y="196" width="266" height="78" rx="11" fill="#edf4ff" stroke="none" stroke-width="1.5"/>
+<text x="685" y="228" font-size="22" fill="#235ac4" font-weight="700" text-anchor="start">个人偏好</text>
+<text x="685" y="260" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">按个人版本维护</text>
+<rect x="398" y="288" width="171" height="95" rx="12" fill="#f4efff" stroke="none" stroke-width="1.5"/>
+<text x="483" y="326" font-size="26" fill="#7043b3" font-weight="700" text-anchor="middle">L0</text>
+<text x="483" y="363" font-size="20" fill="#132b46" font-weight="500" text-anchor="middle">常驻笔记</text>
+<rect x="581" y="288" width="171" height="95" rx="12" fill="#f4efff" stroke="none" stroke-width="1.5"/>
+<text x="666" y="326" font-size="26" fill="#7043b3" font-weight="700" text-anchor="middle">L1</text>
+<text x="666" y="363" font-size="20" fill="#132b46" font-weight="500" text-anchor="middle">新建默认层</text>
+<rect x="764" y="288" width="171" height="95" rx="12" fill="#f4efff" stroke="none" stroke-width="1.5"/>
+<text x="849" y="326" font-size="26" fill="#7043b3" font-weight="700" text-anchor="middle">L2</text>
+<text x="849" y="363" font-size="20" fill="#132b46" font-weight="500" text-anchor="middle">可存聊天回答</text>
+<rect x="1062" y="181" width="270" height="217" rx="14" fill="#132b46" stroke="#132b46" stroke-width="1.7"/>
+<g transform="translate(1079 198) scale(1.0833333333333333)">
+<path d="M1 7l11-5 11 5-11 5zM2 12l10 5 10-5M2 17l10 5 10-5" stroke="#aee1ff" stroke-width="1.85" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="1117" y="221" font-size="23" fill="#ffffff" font-weight="700" text-anchor="start">本轮上下文</text>
+<path d="M1078 237h238" stroke="#44607c" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1079" y="269" font-size="20" fill="#ddecff" font-weight="500" text-anchor="start">仅装入获准的内容</text>
+<rect x="1078" y="283" width="238" height="34" rx="8" fill="#e7e0ff" stroke="none" stroke-width="1.5"/>
+<text x="1197" y="307" font-size="19" fill="#132b46" font-weight="700" text-anchor="middle">L0 快照上限</text>
+<text x="1197" y="356" font-size="23" fill="#ffffff" font-weight="700" text-anchor="middle">12 条  /  2,200 字符</text>
+<path d="M951 235L1059 235" stroke="#235ac4" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(1059 235) rotate(0)" fill="#235ac4" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<text x="1005" y="222" font-size="19" fill="#235ac4" font-weight="600" text-anchor="middle">选取背景</text>
+<path d="M482 383L482 427L1011 427L1011 333L1059 333" stroke="#7043b3" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(1059 333) rotate(0)" fill="#7043b3" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<rect x="560" y="410" width="244" height="34" rx="11" fill="#ffffff" stroke="#c8d4df" stroke-width="1.3"/>
+<text x="682" y="434" font-size="19" fill="#7043b3" font-weight="600" text-anchor="middle">按域与接收方筛选 L0</text>
+</g>
+<g id="retrieval">
+<rect x="28" y="510" width="1304" height="230" rx="17" fill="#ffffff" stroke="#94cabb" stroke-width="1.8"/>
+<rect x="46" y="527" width="46" height="34" rx="9" fill="#067763" stroke="none" stroke-width="1.5"/>
+<text x="69" y="551" font-size="20" fill="#ffffff" font-weight="700" text-anchor="middle">B</text>
+<text x="105" y="553" font-size="24" fill="#132b46" font-weight="700" text-anchor="start">按需召回 · 三层笔记共用检索路径</text>
+<text x="1064" y="551" font-size="18" fill="#067763" font-weight="700" text-anchor="start" font-family="Consolas, Menlo, monospace" letter-spacing="1">memory_recall</text>
+<path d="M425 399L425 454L178 454L178 507" stroke="#067763" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(178 507) rotate(90)" fill="#067763" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<rect x="200.5" y="437" width="219" height="34" rx="11" fill="#ffffff" stroke="#c8d4df" stroke-width="1.3"/>
+<text x="310" y="461" font-size="19" fill="#067763" font-weight="600" text-anchor="middle">三层笔记参与检索</text>
+<path d="M1121 400L1121 507" stroke="#067763" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(1121 507) rotate(90)" fill="#067763" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<rect x="1058.5" y="437" width="125" height="34" rx="11" fill="#ffffff" stroke="#c8d4df" stroke-width="1.3"/>
+<text x="1121" y="461" font-size="19" fill="#067763" font-weight="600" text-anchor="middle">工具查询</text>
+<path d="M1253 509L1253 401" stroke="#b64b12" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 7"/>
+<path transform="translate(1253 401) rotate(-90)" fill="#b64b12" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<rect x="1195" y="437" width="118" height="34" rx="11" fill="#ffffff" stroke="#c8d4df" stroke-width="1.3"/>
+<text x="1254" y="461" font-size="19" fill="#b64b12" font-weight="600" text-anchor="middle">返回结果</text>
+<rect x="45" y="577" width="270" height="136" rx="11" fill="#e5f7ef" stroke="none" stroke-width="1.5"/>
+<text x="61" y="609" font-size="22" fill="#067763" font-weight="700" text-anchor="start">01  缩小范围</text>
+<text x="61" y="641" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">用户、作用域、记忆域</text>
+<text x="61" y="671" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">排除已删除和过期项</text>
+<text x="61" y="701" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">跳过归档和隔离项</text>
+<path d="M317 645L355 645" stroke="#067763" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(355 645) rotate(0)" fill="#067763" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<rect x="358" y="577" width="244" height="136" rx="11" fill="#e5f7ef" stroke="none" stroke-width="1.5"/>
+<text x="374" y="609" font-size="22" fill="#067763" font-weight="700" text-anchor="start">02  找到种子笔记</text>
+<text x="374" y="641" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">FTS5 与 BM25</text>
+<text x="374" y="671" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">中文查询另合并</text>
+<text x="374" y="701" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">子串匹配结果</text>
+<path d="M604 645L648 645" stroke="#067763" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(648 645) rotate(0)" fill="#067763" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<rect x="651" y="577" width="361" height="136" rx="11" fill="#e5f7ef" stroke="none" stroke-width="1.5"/>
+<text x="666" y="608" font-size="21" fill="#067763" font-weight="700" text-anchor="start">03  沿引用逐跳复核权限</text>
+<circle cx="710" cy="646" r="19" fill="#ffffff" stroke="#067763" stroke-width="2"/>
+<text x="710" y="653" font-size="19" fill="#067763" font-weight="700" text-anchor="middle">A</text>
+<text x="710" y="698" font-size="18" fill="#132b46" font-weight="400" text-anchor="middle">命中</text>
+<path d="M731 646L808 646" stroke="#067763" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(808 646) rotate(0)" fill="#067763" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<circle cx="830" cy="646" r="19" fill="#ffffff" stroke="#067763" stroke-width="2"/>
+<text x="830" y="653" font-size="19" fill="#067763" font-weight="700" text-anchor="middle">B</text>
+<text x="830" y="698" font-size="18" fill="#132b46" font-weight="400" text-anchor="middle">一跳</text>
+<path d="M851 646L928 646" stroke="#067763" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(928 646) rotate(0)" fill="#067763" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<circle cx="950" cy="646" r="19" fill="#ffffff" stroke="#067763" stroke-width="2"/>
+<text x="950" y="653" font-size="19" fill="#067763" font-weight="700" text-anchor="middle">C</text>
+<text x="950" y="698" font-size="18" fill="#132b46" font-weight="400" text-anchor="middle">两跳</text>
+<path d="M1014 645L1057 645" stroke="#067763" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(1057 645) rotate(0)" fill="#067763" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<rect x="1060" y="577" width="255" height="136" rx="11" fill="#e5f7ef" stroke="none" stroke-width="1.5"/>
+<text x="1076" y="609" font-size="22" fill="#067763" font-weight="700" text-anchor="start">04  最多返回 8 条</text>
+<text x="1076" y="641" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">单条正文 ≤ 600</text>
+<text x="1076" y="671" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">合计正文 ≤ 2,400</text>
+<text x="1076" y="701" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">超限整条跳过</text>
+</g>
+<g id="dreaming">
+<rect x="28" y="765" width="1304" height="228" rx="17" fill="#ffffff" stroke="#c4b5e6" stroke-width="1.8"/>
+<rect x="46" y="782" width="46" height="34" rx="9" fill="#7043b3" stroke="none" stroke-width="1.5"/>
+<text x="69" y="806" font-size="20" fill="#ffffff" font-weight="700" text-anchor="middle">C</text>
+<text x="105" y="808" font-size="24" fill="#132b46" font-weight="700" text-anchor="start">Dreaming · 长正文移出常驻快照后，怎样保留来源？</text>
+<text x="1063" y="806" font-size="18" fill="#7043b3" font-weight="700" text-anchor="start" font-family="Consolas, Menlo, monospace" letter-spacing="1">DEMOTE_TO_L2</text>
+<rect x="45" y="837" width="241" height="130" rx="11" fill="#f4efff" stroke="none" stroke-width="1.5"/>
+<text x="61" y="869" font-size="22" fill="#7043b3" font-weight="700" text-anchor="start">长笔记示例</text>
+<text x="61" y="901" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">L0 含标题与标识</text>
+<text x="61" y="931" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">整行超过 600 字符</text>
+<path d="M288 901L351 901" stroke="#b64b12" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 7"/>
+<path transform="translate(351 901) rotate(0)" fill="#b64b12" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<text x="319.5" y="888" font-size="19" fill="#b64b12" font-weight="600" text-anchor="middle">提议</text>
+<rect x="354" y="837" width="255" height="130" rx="11" fill="#fff2df" stroke="none" stroke-width="1.5"/>
+<text x="370" y="869" font-size="22" fill="#b64b12" font-weight="700" text-anchor="start">你选择接受</text>
+<text x="370" y="901" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">复核建议与来源版本</text>
+<text x="370" y="931" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">已发生变化就拒绝</text>
+<path d="M611 901L681 901" stroke="#7043b3" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(681 901) rotate(0)" fill="#7043b3" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<text x="646" y="888" font-size="19" fill="#7043b3" font-weight="600" text-anchor="middle">写回</text>
+<rect x="684" y="837" width="238" height="130" rx="11" fill="#f4efff" stroke="none" stroke-width="1.5"/>
+<text x="700" y="869" font-size="22" fill="#7043b3" font-weight="700" text-anchor="start">新 L0 短指引</text>
+<text x="700" y="901" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">仅保留指向</text>
+<text x="700" y="931" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">原笔记的说明</text>
+<path d="M924 901L1066 901" stroke="#7043b3" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(1066 901) rotate(0)" fill="#7043b3" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<text x="995" y="888" font-size="19" fill="#7043b3" font-weight="600" text-anchor="middle">引用原文</text>
+<rect x="1069" y="837" width="246" height="130" rx="11" fill="#f4efff" stroke="none" stroke-width="1.5"/>
+<text x="1085" y="869" font-size="22" fill="#7043b3" font-weight="700" text-anchor="start">原笔记转入 L2</text>
+<text x="1085" y="901" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">原文仍保存在本地</text>
+<text x="1085" y="931" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">送模时仍受长度限制</text>
+</g>
+</svg>

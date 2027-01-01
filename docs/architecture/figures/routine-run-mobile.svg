@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="420" height="550" viewBox="0 0 420 550" role="img" aria-labelledby="title desc" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif">
+<title id="title">七次定时触发，两次请求模型</title>
+<desc id="desc">模拟七个计划日，首三次读取被拒，第 4、6 次请求模型，第 5 次跳过，撤权后第 7 次失败。</desc>
+<rect x="1" y="1" width="418" height="548" rx="16" fill="#f7faff" stroke="#c9d7e6"/>
+<rect x="1" y="1" width="418" height="54" rx="15" fill="#122b46" stroke="none"/>
+<rect x="1" y="30" width="418" height="26" rx="0" fill="#122b46" stroke="none"/>
+<rect x="20" y="17" width="24" height="23" rx="4" fill="#122b46" stroke="#75e5c7"/>
+<path d="M20 24 H44 M26 14 v6 M38 14 v6 M27 31 l3 3 7-6" fill="none" stroke="#75e5c7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="59" y="35" font-size="20" fill="#fff" font-weight="700">文件检查例程</text>
+<text x="401" y="34" font-size="14" fill="#bce9ea" font-weight="700" text-anchor="end">7 次触发  /  2 次请求</text>
+<text x="20" y="87" font-size="14" fill="#486079">计划日</text>
+<text x="105" y="87" font-size="14" fill="#486079">文件权限或状态</text>
+<text x="243" y="87" font-size="14" fill="#486079">处理结果</text>
+<text x="361" y="87" font-size="14" fill="#486079">请求</text>
+<rect x="12" y="100" width="396" height="45" rx="7" fill="#fff" stroke="#d6e1ee"/>
+<rect x="14" y="102" width="5" height="41" rx="2" fill="#aa3b1a" stroke="none"/>
+<text x="31" y="128" font-size="17" fill="#122b46" font-weight="700" font-family="Consolas, Menlo, monospace">12/01</text>
+<rect x="104" y="107" width="95" height="31" rx="6" fill="#fff0e6" stroke="none"/>
+<text x="151" y="129" font-size="16" fill="#aa3b1a" font-weight="700" text-anchor="middle">未授权</text>
+<text x="242" y="128" font-size="16" fill="#122b46">读取被拒</text>
+<text x="359" y="128" font-size="16" fill="#486079">0 次</text>
+<rect x="12" y="152" width="396" height="45" rx="7" fill="#fff" stroke="#d6e1ee"/>
+<rect x="14" y="154" width="5" height="41" rx="2" fill="#aa3b1a" stroke="none"/>
+<text x="31" y="180" font-size="17" fill="#122b46" font-weight="700" font-family="Consolas, Menlo, monospace">12/02</text>
+<rect x="104" y="159" width="95" height="31" rx="6" fill="#fff0e6" stroke="none"/>
+<text x="151" y="181" font-size="16" fill="#aa3b1a" font-weight="700" text-anchor="middle">未授权</text>
+<text x="242" y="180" font-size="16" fill="#122b46">读取被拒</text>
+<text x="359" y="180" font-size="16" fill="#486079">0 次</text>
+<rect x="12" y="204" width="396" height="45" rx="7" fill="#fff" stroke="#d6e1ee"/>
+<rect x="14" y="206" width="5" height="41" rx="2" fill="#aa3b1a" stroke="none"/>
+<text x="31" y="232" font-size="17" fill="#122b46" font-weight="700" font-family="Consolas, Menlo, monospace">12/03</text>
+<rect x="104" y="211" width="95" height="31" rx="6" fill="#fff0e6" stroke="none"/>
+<text x="151" y="233" font-size="16" fill="#aa3b1a" font-weight="700" text-anchor="middle">未授权</text>
+<text x="242" y="232" font-size="16" fill="#122b46">读取被拒</text>
+<text x="359" y="232" font-size="16" fill="#486079">0 次</text>
+<rect x="12" y="256" width="396" height="45" rx="7" fill="#fff" stroke="#d6e1ee"/>
+<rect x="14" y="258" width="5" height="41" rx="2" fill="#006c58" stroke="none"/>
+<text x="31" y="284" font-size="17" fill="#122b46" font-weight="700" font-family="Consolas, Menlo, monospace">12/04</text>
+<rect x="104" y="263" width="95" height="31" rx="6" fill="#e1f6ee" stroke="none"/>
+<text x="151" y="285" font-size="16" fill="#006c58" font-weight="700" text-anchor="middle">已授权</text>
+<text x="242" y="284" font-size="16" fill="#122b46">首次分析</text>
+<text x="359" y="284" font-size="16" fill="#006c58" font-weight="700">1 次</text>
+<rect x="12" y="308" width="396" height="45" rx="7" fill="#fff" stroke="#d6e1ee"/>
+<rect x="14" y="310" width="5" height="41" rx="2" fill="#2155b3" stroke="none"/>
+<text x="31" y="336" font-size="17" fill="#122b46" font-weight="700" font-family="Consolas, Menlo, monospace">12/05</text>
+<rect x="104" y="315" width="95" height="31" rx="6" fill="#eaf2ff" stroke="none"/>
+<text x="151" y="337" font-size="16" fill="#2155b3" font-weight="700" text-anchor="middle">未变更</text>
+<text x="242" y="336" font-size="16" fill="#122b46">跳过分析</text>
+<text x="359" y="336" font-size="16" fill="#486079">0 次</text>
+<rect x="12" y="360" width="396" height="45" rx="7" fill="#fff" stroke="#d6e1ee"/>
+<rect x="14" y="362" width="5" height="41" rx="2" fill="#006c58" stroke="none"/>
+<text x="31" y="388" font-size="17" fill="#122b46" font-weight="700" font-family="Consolas, Menlo, monospace">12/06</text>
+<rect x="104" y="367" width="95" height="31" rx="6" fill="#e1f6ee" stroke="none"/>
+<text x="151" y="389" font-size="16" fill="#006c58" font-weight="700" text-anchor="middle">已更新</text>
+<text x="242" y="388" font-size="16" fill="#122b46">再次分析</text>
+<text x="359" y="388" font-size="16" fill="#006c58" font-weight="700">1 次</text>
+<rect x="12" y="412" width="396" height="45" rx="7" fill="#fff" stroke="#d6e1ee"/>
+<rect x="14" y="414" width="5" height="41" rx="2" fill="#aa3b1a" stroke="none"/>
+<text x="31" y="440" font-size="17" fill="#122b46" font-weight="700" font-family="Consolas, Menlo, monospace">12/07</text>
+<rect x="104" y="419" width="95" height="31" rx="6" fill="#fff0e6" stroke="none"/>
+<text x="151" y="441" font-size="16" fill="#aa3b1a" font-weight="700" text-anchor="middle">已撤权</text>
+<text x="242" y="440" font-size="16" fill="#122b46">读取被拒</text>
+<text x="359" y="440" font-size="16" fill="#486079">0 次</text>
+<text x="20" y="493" font-size="17" fill="#122b46" font-weight="700" font-family="Consolas, Menlo, monospace">watched.txt</text>
+<text x="147" y="493" font-size="15" fill="#486079">文件元数据预检</text>
+<text x="20" y="524" font-size="15" fill="#486079">模拟计划日  ·  每天 12:00 UTC  ·  本机调度记录</text>
+</svg>

@@ -1,0 +1,307 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1442" viewBox="0 0 1800 1442" role="img" aria-labelledby="title desc" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif">
+<title id="title">AegisPi · 常驻 Agent 数据流</title>
+<desc id="desc">上方从工作台到宿主、Pi Durable 和工具，请求向右，结果向左。下方为项目接续、三层记忆、知识、工具分流与执行账本。箭头标注数据读写与授权检查。</desc>
+<defs>
+<pattern id="dots" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1.05" fill="#dde1e5"/></pattern>
+<linearGradient id="paper" x2="1" y2="1"><stop stop-color="#fffdf7"/><stop offset="1" stop-color="#f1f6fb"/></linearGradient>
+</defs>
+<rect x="1" y="1" width="1798" height="1440" rx="24" fill="url(#paper)" stroke="#c8d4df" stroke-width="1.5"/>
+<rect x="2" y="2" width="1796" height="1438" rx="23" fill="url(#dots)" stroke="none" stroke-width="1.5"/>
+<g id="masthead">
+<g transform="translate(33 27) scale(1.28)">
+<rect x="0" y="0" width="50" height="50" rx="12" fill="#132b46" stroke="none" stroke-width="1.5"/>
+<g transform="scale(1.78)"><path d="M5.2 22.8L12.6 5.2H16.6L11.4 17.5L15.4 17.5L13.7 21.3H9.8L9.2 22.8H5.2Z" fill="#fff"/><path d="M17.3 9.2L22.8 22.8H18.4L15.1 14.3L17.3 9.2Z" fill="#8ee5d0"/></g>
+<circle cx="43" cy="3" r="5" fill="#fc7845" stroke="#ffffff" stroke-width="1.5"/>
+</g>
+<text x="117" y="44" font-size="17" fill="#c44b26" font-weight="700" text-anchor="start" font-family="Consolas, Menlo, monospace" letter-spacing="1">PERSONAL AI AGENT   /   ALWAYS ON   /   V5.1.0</text>
+<text x="115" y="89" font-size="43" fill="#132b46" font-weight="700" text-anchor="start">AegisPi</text>
+<text x="307" y="86" font-size="34" fill="#132b46" font-weight="700" text-anchor="start">常驻架构与数据流</text>
+<rect x="831" y="33" width="937" height="54" rx="14" fill="#ffffff" stroke="#c8d4df" stroke-width="1.5"/>
+<path d="M854 60h43" stroke="#20366a" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="909" y="68" font-size="20" fill="#20366a" font-weight="700" text-anchor="start">任务与执行</text>
+<path d="M1076 60h43" stroke="#c44b26" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 7"/>
+<text x="1131" y="68" font-size="20" fill="#c44b26" font-weight="700" text-anchor="start">结果与决定</text>
+<path d="M1301 60h43" stroke="#7043b3" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1356" y="68" font-size="20" fill="#7043b3" font-weight="700" text-anchor="start">记忆与上下文</text>
+<path d="M1545 60h43" stroke="#067763" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1600" y="68" font-size="20" fill="#067763" font-weight="700" text-anchor="start">知识与账本</text>
+<path d="M30 114H1770" stroke="#20366a" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g id="execution-lane">
+<rect x="31" y="137" width="64" height="33" rx="8" fill="#20366a" stroke="none" stroke-width="1.5"/>
+<text x="63" y="161" font-size="19" fill="#ffffff" font-weight="700" text-anchor="middle">01</text>
+<text x="109" y="163" font-size="26" fill="#132b46" font-weight="700" text-anchor="start">任务执行与结果回传</text>
+<text x="406" y="161" font-size="18" fill="#415974" font-weight="700" text-anchor="start" font-family="Consolas, Menlo, monospace" letter-spacing="1">CONTROL  &amp;  EXECUTION</text>
+<path d="M600 218V202Q600 188 586 188H159Q144 188 144 203V214" stroke="#20366a" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 7"/>
+<path transform="translate(144 216) rotate(90)" fill="#20366a" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<circle cx="600" cy="218" r="5" fill="#20366a" stroke="none" stroke-width="2"/>
+<rect x="232" y="173" width="274" height="35" rx="12" fill="#ffffff" stroke="#c8d4df" stroke-width="1.2"/>
+<text x="369" y="198" font-size="20" fill="#20366a" font-weight="700" text-anchor="middle">断线后按原键查询</text>
+<text x="1768" y="163" font-size="22" fill="#415974" font-weight="600" text-anchor="end">宿主持续调度  ·  模型按需运行</text>
+<rect x="30" y="220" width="260" height="312" rx="17" fill="#ffffff" stroke="#20366a" stroke-width="1.7"/>
+<g transform="translate(49 237) scale(1.25)">
+<path d="M4 3h16q2 0 2 2v11q0 2-2 2h-9l-6 4v-4H4q-2 0-2-2V5q0-2 2-2M7 9h10M7 13h6" stroke="#20366a" stroke-width="1.85" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="91" y="262" font-size="27" fill="#132b46" font-weight="700" text-anchor="start">工作台</text>
+<text x="272" y="259" font-size="17" fill="#20366a" font-weight="700" text-anchor="end" font-family="Consolas, Menlo, monospace" letter-spacing="1">I/O</text>
+<path d="M47 281h226" stroke="#c8d4df" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="44" y="295" width="232" height="99" rx="10" fill="#edf4ff" stroke="none" stroke-width="1.5"/>
+<text x="59" y="327" font-size="22" fill="#235ac4" font-weight="700" text-anchor="start">发起任务</text>
+<text x="59" y="359" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">对话 · 项目选择</text>
+<rect x="44" y="405" width="232" height="110" rx="10" fill="#fff2df" stroke="none" stroke-width="1.5"/>
+<text x="59" y="437" font-size="22" fill="#b64b12" font-weight="700" text-anchor="start">等你处理</text>
+<text x="59" y="469" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">审批 · 选择方案</text>
+<text x="59" y="499" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">审阅文件差异</text>
+<rect x="414" y="220" width="389" height="312" rx="17" fill="#ffffff" stroke="#20366a" stroke-width="1.7"/>
+<g transform="translate(433 237) scale(1.25)">
+<path d="M1 7l11-5 11 5-11 5zM2 12l10 5 10-5M2 17l10 5 10-5" stroke="#20366a" stroke-width="1.85" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="475" y="262" font-size="27" fill="#132b46" font-weight="700" text-anchor="start">AegisPi 宿主</text>
+<text x="785" y="259" font-size="17" fill="#20366a" font-weight="700" text-anchor="end" font-family="Consolas, Menlo, monospace" letter-spacing="1">HOST</text>
+<path d="M431 281h355" stroke="#c8d4df" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="429" y="295" width="164" height="130" rx="10" fill="#edf4ff" stroke="none" stroke-width="1.5"/>
+<text x="444" y="327" font-size="22" fill="#235ac4" font-weight="700" text-anchor="start">受理请求</text>
+<text x="444" y="359" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">提交键去重</text>
+<text x="444" y="389" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">核对身份</text>
+<rect x="621" y="295" width="167" height="130" rx="10" fill="#edf4ff" stroke="none" stroke-width="1.5"/>
+<text x="636" y="327" font-size="22" fill="#235ac4" font-weight="700" text-anchor="start">上下文</text>
+<text x="636" y="359" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">选取背景</text>
+<text x="636" y="389" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">筛选工具</text>
+<path d="M595 357L618 357" stroke="#20366a" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(618 357) rotate(0)" fill="#20366a" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<rect x="429" y="437" width="359" height="78" rx="10" fill="#f4efff" stroke="none" stroke-width="1.5"/>
+<text x="444" y="467" font-size="22" fill="#7043b3" font-weight="700" text-anchor="start">定时例程</text>
+<text x="444" y="497" font-size="20" fill="#132b46" font-weight="400" text-anchor="start">到期 → 可选预检 → 跳过或提交</text>
+<path d="M583 460H607V413H593" stroke="#7043b3" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(592 413) rotate(180)" fill="#7043b3" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<rect x="929" y="220" width="365" height="312" rx="17" fill="#ffffff" stroke="#20366a" stroke-width="1.7"/>
+<g transform="translate(948 237) scale(1.25)">
+<path d="M21 10A9 9 0 0 0 5 6L3 9M3 3v6h6M3 14a9 9 0 0 0 16 4l2-3M21 21v-6h-6" stroke="#20366a" stroke-width="1.85" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="990" y="262" font-size="27" fill="#132b46" font-weight="700" text-anchor="start">Pi Durable</text>
+<text x="1276" y="259" font-size="17" fill="#20366a" font-weight="700" text-anchor="end" font-family="Consolas, Menlo, monospace" letter-spacing="1">AGENT LOOP</text>
+<path d="M946 281h331" stroke="#c8d4df" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="945" y="295" width="333" height="130" rx="11" fill="#132b46" stroke="none" stroke-width="1.5"/>
+<rect x="958" y="313" width="124" height="49" rx="9" fill="#2c4969" stroke="none" stroke-width="1.5"/>
+<text x="1020" y="345" font-size="22" fill="#ffffff" font-weight="700" text-anchor="middle">模型决策</text>
+<rect x="1141" y="313" width="124" height="49" rx="9" fill="#2c4969" stroke="none" stroke-width="1.5"/>
+<text x="1203" y="345" font-size="22" fill="#ffffff" font-weight="700" text-anchor="middle">工具队列</text>
+<path d="M1084 337L1137 337" stroke="#a7d9ff" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(1137 337) rotate(0)" fill="#a7d9ff" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<path d="M1203 363V388H1020V367" stroke="#ffb091" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 7"/>
+<path transform="translate(1020 365) rotate(-90)" fill="#ffb091" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<rect x="1064" y="371" width="95" height="34" rx="14" fill="#132b46" stroke="none" stroke-width="1.5"/>
+<text x="1111" y="395" font-size="20" fill="#ffccac" font-weight="700" text-anchor="middle">结果</text>
+<rect x="945" y="437" width="333" height="78" rx="10" fill="#edf4ff" stroke="none" stroke-width="1.5"/>
+<text x="960" y="469" font-size="22" fill="#235ac4" font-weight="700" text-anchor="start">提交回答 · 保存执行轨迹</text>
+<text x="960" y="501" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">pi-durable.sqlite</text>
+<rect x="1420" y="220" width="350" height="312" rx="17" fill="#ffffff" stroke="#067763" stroke-width="1.7"/>
+<g transform="translate(1439 237) scale(1.25)">
+<path d="M3 4h18q1 0 1 1v14q0 1-1 1H3q-1 0-1-1V5q0-1 1-1M6 9l3 3-3 3M12 15h5" stroke="#067763" stroke-width="1.85" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="1481" y="262" font-size="27" fill="#132b46" font-weight="700" text-anchor="start">工具调度</text>
+<text x="1752" y="259" font-size="17" fill="#067763" font-weight="700" text-anchor="end" font-family="Consolas, Menlo, monospace" letter-spacing="1">TOOLS</text>
+<path d="M1437 281h316" stroke="#c8d4df" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="1435" y="295" width="320" height="87" rx="10" fill="#e5f7ef" stroke="none" stroke-width="1.5"/>
+<text x="1450" y="327" font-size="22" fill="#067763" font-weight="700" text-anchor="start">执行前重新核权</text>
+<text x="1450" y="359" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">模式、范围和来源仍有效？</text>
+<path d="M1595 384L1595 419" stroke="#067763" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(1595 419) rotate(90)" fill="#067763" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<rect x="1435" y="422" width="320" height="93" rx="10" fill="#edf4ff" stroke="none" stroke-width="1.5"/>
+<text x="1450" y="454" font-size="22" fill="#235ac4" font-weight="700" text-anchor="start">通过后按会话分派</text>
+<text x="1450" y="486" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">调用工具 → 检查返回内容</text>
+<path d="M294 335L410 335" stroke="#20366a" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(410 335) rotate(0)" fill="#20366a" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<text x="352" y="321" font-size="20" fill="#20366a" font-weight="700" text-anchor="middle">请求</text>
+<path d="M410 430L294 430" stroke="#c44b26" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 7"/>
+<path transform="translate(294 430) rotate(180)" fill="#c44b26" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<text x="352" y="461" font-size="20" fill="#c44b26" font-weight="700" text-anchor="middle">卡片</text>
+<path d="M807 335L925 335" stroke="#20366a" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(925 335) rotate(0)" fill="#20366a" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<text x="866" y="321" font-size="20" fill="#20366a" font-weight="700" text-anchor="middle">提交</text>
+<path d="M925 430L807 430" stroke="#c44b26" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 7"/>
+<path transform="translate(807 430) rotate(180)" fill="#c44b26" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<text x="866" y="461" font-size="20" fill="#c44b26" font-weight="700" text-anchor="middle">回答</text>
+<path d="M1298 335L1416 335" stroke="#20366a" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(1416 335) rotate(0)" fill="#20366a" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<text x="1357" y="321" font-size="20" fill="#20366a" font-weight="700" text-anchor="middle">调用</text>
+<path d="M1416 430L1298 430" stroke="#c44b26" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 7"/>
+<path transform="translate(1298 430) rotate(180)" fill="#c44b26" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<text x="1357" y="461" font-size="20" fill="#c44b26" font-weight="700" text-anchor="middle">结果</text>
+</g>
+<g id="data-ports">
+<path d="M155 715V598Q155 586 167 586H457Q469 586 469 574V538" stroke="#7043b3" stroke-width="2.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(469 535) rotate(-90)" fill="#7043b3" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<circle cx="155" cy="714" r="5" fill="#7043b3" stroke="none" stroke-width="2"/>
+<rect x="178" y="568" width="262" height="35" rx="12" fill="#ffffff" stroke="#c8d4df" stroke-width="1.2"/>
+<text x="309" y="593" font-size="20" fill="#7043b3" font-weight="700" text-anchor="middle">项目背景 → 新会话</text>
+<path d="M348 715V656Q348 644 360 644H599Q611 644 611 632V538" stroke="#7043b3" stroke-width="2.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(611 535) rotate(-90)" fill="#7043b3" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<circle cx="348" cy="714" r="5" fill="#7043b3" stroke="none" stroke-width="2"/>
+<rect x="371" y="626" width="217" height="35" rx="12" fill="#ffffff" stroke="#c8d4df" stroke-width="1.2"/>
+<text x="479.5" y="651" font-size="20" fill="#7043b3" font-weight="700" text-anchor="middle">L0 快照按域载入</text>
+<path d="M737 538V709" stroke="#7043b3" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 7"/>
+<path transform="translate(737 712) rotate(90)" fill="#7043b3" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<circle cx="737" cy="536" r="5" fill="#7043b3" stroke="none" stroke-width="2"/>
+<rect x="634" y="562" width="205" height="35" rx="12" fill="#ffffff" stroke="#c8d4df" stroke-width="1.2"/>
+<text x="736.5" y="587" font-size="20" fill="#7043b3" font-weight="700" text-anchor="middle">确认或按规则保存</text>
+<path d="M859 715V655Q859 643 871 643H964Q976 643 976 631V538" stroke="#7043b3" stroke-width="2.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(976 535) rotate(-90)" fill="#7043b3" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<circle cx="859" cy="714" r="5" fill="#7043b3" stroke="none" stroke-width="2"/>
+<rect x="801" y="626" width="235" height="35" rx="12" fill="#ffffff" stroke="#c8d4df" stroke-width="1.2"/>
+<text x="918.5" y="651" font-size="20" fill="#7043b3" font-weight="700" text-anchor="middle">召回内容与来源版本</text>
+<path d="M1176 711L1176 536" stroke="#067763" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(1176 536) rotate(-90)" fill="#067763" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<path transform="translate(1176 712) rotate(90)" fill="#067763" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<rect x="1063" y="589" width="219" height="35" rx="12" fill="#ffffff" stroke="#c8d4df" stroke-width="1.2"/>
+<text x="1172.5" y="614" font-size="20" fill="#067763" font-weight="700" text-anchor="middle">研究问题与证据</text>
+<path d="M1450 536L1450 711" stroke="#067763" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(1450 711) rotate(90)" fill="#067763" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<rect x="1357" y="565" width="186" height="35" rx="12" fill="#ffffff" stroke="#c8d4df" stroke-width="1.2"/>
+<text x="1450" y="590" font-size="20" fill="#067763" font-weight="700" text-anchor="middle">会话与参数</text>
+<circle cx="1450" cy="536" r="5" fill="#067763" stroke="none" stroke-width="2"/>
+<path d="M1315 1235V552H1253Q1240 552 1240 539V536" stroke="#067763" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(1240 535) rotate(-90)" fill="#067763" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<circle cx="1315" cy="1234" r="5" fill="#067763" stroke="none" stroke-width="2"/>
+<rect x="1230" y="637" width="157" height="35" rx="12" fill="#ffffff" stroke="#c8d4df" stroke-width="1.2"/>
+<text x="1308.5" y="662" font-size="20" fill="#067763" font-weight="700" text-anchor="middle">发送前预留</text>
+<path d="M1658 711L1658 536" stroke="#c44b26" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 7"/>
+<path transform="translate(1658 536) rotate(-90)" fill="#c44b26" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<rect x="1550" y="627" width="215" height="35" rx="12" fill="#ffffff" stroke="#c8d4df" stroke-width="1.2"/>
+<text x="1657.5" y="652" font-size="20" fill="#c44b26" font-weight="700" text-anchor="middle">返回获准的结果</text>
+<circle cx="1658" cy="711" r="5" fill="#c44b26" stroke="none" stroke-width="2"/>
+</g>
+<g id="memory-and-continuity">
+<rect x="30" y="716" width="884" height="439" rx="17" fill="#ffffff" stroke="#c9b6e6" stroke-width="2"/>
+<rect x="46" y="736" width="64" height="33" rx="8" fill="#7043b3" stroke="none" stroke-width="1.5"/>
+<text x="78" y="760" font-size="19" fill="#ffffff" font-weight="700" text-anchor="middle">02A</text>
+<text x="124" y="762" font-size="26" fill="#132b46" font-weight="700" text-anchor="start">项目接续与三层记忆</text>
+<text x="611" y="760" font-size="18" fill="#7043b3" font-weight="700" text-anchor="start" font-family="Consolas, Menlo, monospace" letter-spacing="1">MEMORY &amp; CONTEXT</text>
+<path d="M48 783H893" stroke="#c9b6e6" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="48" y="799" width="213" height="334" rx="12" fill="#f1f6fc" stroke="none" stroke-width="1.5"/>
+<g transform="translate(67 818) scale(1.0416666666666667)">
+<path d="M5 2h9l5 5v15H5zM14 2v6h5M9 12h6M9 16h4" stroke="#235ac4" stroke-width="1.85" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="102" y="841" font-size="22" fill="#235ac4" font-weight="700" text-anchor="start">项目记录</text>
+<rect x="59" y="865" width="191" height="35" rx="12" fill="#ffffff" stroke="#c8d4df" stroke-width="1.2"/>
+<text x="154.5" y="890" font-size="20" fill="#235ac4" font-weight="700" text-anchor="middle">确认下一步</text>
+<path d="M154 906L154 940" stroke="#235ac4" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(154 940) rotate(90)" fill="#235ac4" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<rect x="59" y="948" width="191" height="35" rx="12" fill="#ffffff" stroke="#c8d4df" stroke-width="1.2"/>
+<text x="154.5" y="973" font-size="20" fill="#235ac4" font-weight="700" text-anchor="middle">保存项目版本</text>
+<path d="M154 989L154 1023" stroke="#235ac4" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(154 1023) rotate(90)" fill="#235ac4" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<rect x="59" y="1031" width="191" height="35" rx="12" fill="#ffffff" stroke="#c8d4df" stroke-width="1.2"/>
+<text x="154.5" y="1056" font-size="20" fill="#235ac4" font-weight="700" text-anchor="middle">换会话再读取</text>
+<text x="154" y="1112" font-size="19" fill="#415974" font-weight="400" text-anchor="middle">个人偏好单独保存</text>
+<rect x="274" y="799" width="622" height="334" rx="12" fill="#f7f4fc" stroke="none" stroke-width="1.5"/>
+<rect x="287" y="814" width="192" height="151" rx="10" fill="#f4efff" stroke="none" stroke-width="1.5"/>
+<text x="302" y="846" font-size="22" fill="#7043b3" font-weight="700" text-anchor="start">L0  常驻快照</text>
+<text x="302" y="878" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">最多 12 条</text>
+<text x="302" y="908" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">共 2,200 字符</text>
+<text x="302" y="938" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">按披露许可筛选</text>
+<rect x="492" y="814" width="184" height="151" rx="10" fill="#f4efff" stroke="none" stroke-width="1.5"/>
+<text x="507" y="846" font-size="22" fill="#7043b3" font-weight="700" text-anchor="start">L1  按需笔记</text>
+<text x="507" y="878" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">新建默认层</text>
+<text x="507" y="908" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">需要常驻时</text>
+<text x="507" y="938" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">手动转入 L0</text>
+<rect x="689" y="814" width="194" height="151" rx="10" fill="#f4efff" stroke="none" stroke-width="1.5"/>
+<text x="704" y="846" font-size="22" fill="#7043b3" font-weight="700" text-anchor="start">L2  按需笔记</text>
+<text x="704" y="878" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">存入聊天回答</text>
+<text x="704" y="908" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">也可保存 L0</text>
+<text x="704" y="938" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">移出的长正文</text>
+<path d="M379 966V984H787V966M583 966V984" stroke="#7043b3" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M583 984L583 1002" stroke="#7043b3" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(583 1002) rotate(90)" fill="#7043b3" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<rect x="287" y="1004" width="596" height="52" rx="9" fill="#ffffff" stroke="#c9b6e6" stroke-width="1.5"/>
+<text x="585" y="1038" font-size="21" fill="#7043b3" font-weight="700" text-anchor="middle">FTS5 检索  →  最多两跳引用  →  逐条复核披露</text>
+<g transform="translate(295 1081) scale(1)">
+<path d="M12 5c-4-6-9-1-8 3-4 2-3 8 0 9-1 5 6 7 8 3 3 4 9 2 8-3 3-1 4-7 0-9 1-4-4-9-8-3v15M4 8q4 0 4 4M20 8q-4 0-4 4M4 17l3-1M20 17l-3-1" stroke="#7043b3" stroke-width="1.85" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="332" y="1102" font-size="21" fill="#132b46" font-weight="600" text-anchor="start">Dreaming 提议整理 → 你审阅 → 更新或归档</text>
+</g>
+<g id="knowledge">
+<rect x="934" y="716" width="365" height="439" rx="17" fill="#ffffff" stroke="#9bcfc5" stroke-width="2"/>
+<rect x="951" y="736" width="64" height="33" rx="8" fill="#067763" stroke="none" stroke-width="1.5"/>
+<text x="983" y="760" font-size="19" fill="#ffffff" font-weight="700" text-anchor="middle">02B</text>
+<text x="1031" y="762" font-size="26" fill="#132b46" font-weight="700" text-anchor="start">知识与证据</text>
+<path d="M952 783H1287" stroke="#9bcfc5" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="950" y="795" width="333" height="75" rx="10" fill="#e5f7ef" stroke="none" stroke-width="1.5"/>
+<text x="965" y="827" font-size="22" fill="#067763" font-weight="700" text-anchor="start">多轮研究</text>
+<text x="965" y="859" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">检索 Wiki → 核对原文引用</text>
+<path d="M1117 896L1117 873" stroke="#067763" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(1117 873) rotate(-90)" fill="#067763" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<rect x="950" y="899" width="333" height="75" rx="10" fill="#e5f7ef" stroke="none" stroke-width="1.5"/>
+<text x="965" y="931" font-size="22" fill="#067763" font-weight="700" text-anchor="start">Wiki 提案 → 审阅差异</text>
+<text x="965" y="963" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">通过后更新 wiki/ 概念页</text>
+<path d="M1117 1002L1117 977" stroke="#067763" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(1117 977) rotate(-90)" fill="#067763" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<rect x="950" y="1005" width="333" height="55" rx="9" fill="#e5f7ef" stroke="none" stroke-width="1.5"/>
+<text x="1116" y="1040" font-size="21" fill="#067763" font-weight="700" text-anchor="middle">投递资料 → 记录原文与版本</text>
+<path d="M954 1075H1279" stroke="#9bcfc5" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="953" y="1102" font-size="20" fill="#132b46" font-weight="600" text-anchor="start">RSS 订阅 → 每日简报</text>
+<text x="953" y="1132" font-size="20" fill="#132b46" font-weight="600" text-anchor="start">网页复查 → 满足变化条件才提醒</text>
+</g>
+<g id="tool-selection">
+<rect x="1331" y="716" width="439" height="439" rx="17" fill="#ffffff" stroke="#9bcfc5" stroke-width="2"/>
+<rect x="1346" y="736" width="64" height="33" rx="8" fill="#067763" stroke="none" stroke-width="1.5"/>
+<text x="1378" y="760" font-size="19" fill="#ffffff" font-weight="700" text-anchor="middle">02C</text>
+<text x="1426" y="762" font-size="26" fill="#132b46" font-weight="700" text-anchor="start">按会话选择执行路径</text>
+<path d="M1347 783H1752" stroke="#9bcfc5" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="1350" y="798" width="396" height="35" rx="12" fill="#ffffff" stroke="#c8d4df" stroke-width="1.2"/>
+<text x="1548" y="823" font-size="20" fill="#20366a" font-weight="700" text-anchor="middle">绑定了可信本机目录？</text>
+<path d="M1369 833V990" stroke="#20366a" stroke-width="2.3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1369 882L1423 882" stroke="#20366a" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(1423 882) rotate(0)" fill="#20366a" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<path d="M1369 990L1423 990" stroke="#20366a" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(1423 990) rotate(0)" fill="#20366a" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<text x="1396" y="868" font-size="19" fill="#20366a" font-weight="700" text-anchor="middle">是</text>
+<text x="1396" y="975" font-size="19" fill="#20366a" font-weight="700" text-anchor="middle">否</text>
+<rect x="1426" y="846" width="327" height="102" rx="10" fill="#fff2df" stroke="none" stroke-width="1.5"/>
+<text x="1441" y="878" font-size="22" fill="#b64b12" font-weight="700" text-anchor="start">核对原页面租约</text>
+<text x="1441" y="910" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">文件授权 → 读写与编辑</text>
+<text x="1441" y="940" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">账户委托 → 运行命令</text>
+<rect x="1426" y="960" width="327" height="58" rx="12" fill="#e5f7ef" stroke="none" stroke-width="1.5"/>
+<text x="1440" y="996" font-size="20" fill="#067763" font-weight="700" text-anchor="start">启用计算 → QuickJS</text>
+<path d="M1398 990V1089" stroke="#067763" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1398 1047L1423 1047" stroke="#067763" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(1423 1047) rotate(0)" fill="#067763" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<path d="M1398 1089L1423 1089" stroke="#067763" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(1423 1089) rotate(0)" fill="#067763" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<text x="1436" y="1053" font-size="20" fill="#132b46" font-weight="600" text-anchor="start">绑受管目录 → 查找、读取、创建</text>
+<text x="1436" y="1096" font-size="20" fill="#132b46" font-weight="600" text-anchor="start">未绑目录 → 可委派 Worker</text>
+<path d="M1568 1101L1568 1115" stroke="#067763" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(1568 1115) rotate(90)" fill="#067763" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<text x="1440" y="1136" font-size="20" fill="#067763" font-weight="700" text-anchor="start">仅 Worker 可运行沙箱模板</text>
+</g>
+<g id="ledger">
+<path d="M489 1156V1232" stroke="#067763" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(489 1157) rotate(-90)" fill="#067763" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<path transform="translate(489 1231) rotate(90)" fill="#067763" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<rect x="344" y="1175" width="290" height="35" rx="12" fill="#ffffff" stroke="#c8d4df" stroke-width="1.2"/>
+<text x="489" y="1200" font-size="20" fill="#067763" font-weight="700" text-anchor="middle">笔记版本与项目记录</text>
+<path d="M1116 1157L1116 1230" stroke="#067763" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(1116 1230) rotate(90)" fill="#067763" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<rect x="975" y="1175" width="282" height="35" rx="12" fill="#ffffff" stroke="#c8d4df" stroke-width="1.2"/>
+<text x="1116" y="1200" font-size="20" fill="#067763" font-weight="700" text-anchor="middle">来源版本与审阅记录</text>
+<path d="M1570 1157L1570 1230" stroke="#067763" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(1570 1230) rotate(90)" fill="#067763" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<rect x="1442" y="1175" width="256" height="35" rx="12" fill="#ffffff" stroke="#c8d4df" stroke-width="1.2"/>
+<text x="1570" y="1200" font-size="20" fill="#067763" font-weight="700" text-anchor="middle">命令退出与复验回执</text>
+<rect x="30" y="1234" width="1740" height="177" rx="17" fill="#ffffff" stroke="#9bcfc5" stroke-width="2"/>
+<rect x="48" y="1250" width="64" height="33" rx="8" fill="#067763" stroke="none" stroke-width="1.5"/>
+<text x="80" y="1274" font-size="19" fill="#ffffff" font-weight="700" text-anchor="middle">03</text>
+<text x="129" y="1276" font-size="26" fill="#132b46" font-weight="700" text-anchor="start">宿主账本</text>
+<text x="293" y="1274" font-size="19" fill="#067763" font-weight="700" text-anchor="start" font-family="Consolas, Menlo, monospace" letter-spacing="1">aegis-gov.sqlite</text>
+<text x="1746" y="1274" font-size="21" fill="#415974" font-weight="600" text-anchor="end">Pi 保存运行轨迹，宿主按原请求核对操作和费用</text>
+<rect x="48" y="1294" width="514" height="98" rx="10" fill="#e5f7ef" stroke="none" stroke-width="1.5"/>
+<text x="63" y="1326" font-size="22" fill="#067763" font-weight="700" text-anchor="start">模型请求</text>
+<text x="63" y="1358" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">核对接收方 → 预留费用 → 结算</text>
+<rect x="580" y="1294" width="541" height="98" rx="10" fill="#edf4ff" stroke="none" stroke-width="1.5"/>
+<text x="595" y="1326" font-size="22" fill="#235ac4" font-weight="700" text-anchor="start">本机复验</text>
+<text x="595" y="1358" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">原检查失败 → 重读并修复 → 关联原检查</text>
+<rect x="1139" y="1294" width="613" height="98" rx="10" fill="#fff2df" stroke="none" stroke-width="1.5"/>
+<text x="1154" y="1326" font-size="22" fill="#b64b12" font-weight="700" text-anchor="start">外部写入</text>
+<text x="1154" y="1358" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">批准 → 领取发送权 → 回执丢失时保留 UNKNOWN</text>
+</g>
+</svg>

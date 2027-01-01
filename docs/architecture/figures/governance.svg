@@ -1,0 +1,143 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1360" height="846" viewBox="0 0 1360 846" role="img" aria-labelledby="title desc" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif">
+<title id="title">同样丢了回执，应该重发还是等待？</title>
+<desc id="desc">邮件审批和领取发送权有两个条件更新。提交中断后保留未知状态。模型请求另按费用预留和发送事实判断能否重试。</desc>
+<defs>
+<pattern id="dots" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1.05" fill="#dde1e5"/></pattern>
+<linearGradient id="paper" x2="1" y2="1"><stop stop-color="#fffdf7"/><stop offset="1" stop-color="#f1f6fb"/></linearGradient>
+</defs>
+<rect x="1" y="1" width="1358" height="844" rx="24" fill="url(#paper)" stroke="#c8d4df" stroke-width="1.5"/>
+<rect x="2" y="2" width="1356" height="842" rx="23" fill="url(#dots)" stroke="none" stroke-width="1.5"/>
+<g id="heading">
+<g transform="translate(28 25) scale(1.08)">
+<rect x="0" y="0" width="50" height="50" rx="12" fill="#132b46" stroke="none" stroke-width="1.5"/>
+<g transform="scale(1.78)"><path d="M5.2 22.8L12.6 5.2H16.6L11.4 17.5L15.4 17.5L13.7 21.3H9.8L9.2 22.8H5.2Z" fill="#fff"/><path d="M17.3 9.2L22.8 22.8H18.4L15.1 14.3L17.3 9.2Z" fill="#8ee5d0"/></g>
+<circle cx="43" cy="3" r="5" fill="#fc7845" stroke="#ffffff" stroke-width="1.5"/>
+</g>
+<text x="103" y="40" font-size="17" fill="#b64b12" font-weight="700" text-anchor="start" font-family="Consolas, Menlo, monospace" letter-spacing="1">AEGISPI   /   05   PERMISSIONS &amp; RECOVERY</text>
+<text x="101" y="84" font-size="34" fill="#132b46" font-weight="700" text-anchor="start">同样丢了回执，应该重发还是等待？</text>
+<path d="M28 109H1332" stroke="#253d6a" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1188 62L1225 62" stroke="#b64b12" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 7"/>
+<path transform="translate(1225 62) rotate(0)" fill="#b64b12" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<text x="1235" y="69" font-size="19" fill="#b64b12" font-weight="600" text-anchor="start">中断路径</text>
+<path d="M1035 62L1072 62" stroke="#253d6a" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(1072 62) rotate(0)" fill="#253d6a" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<text x="1082" y="69" font-size="19" fill="#253d6a" font-weight="600" text-anchor="start">状态变化</text>
+</g>
+<g id="approval">
+<rect x="28" y="128" width="46" height="34" rx="9" fill="#b64b12" stroke="none" stroke-width="1.5"/>
+<text x="51" y="152" font-size="20" fill="#ffffff" font-weight="700" text-anchor="middle">A</text>
+<text x="87" y="154" font-size="24" fill="#132b46" font-weight="700" text-anchor="start">邮件发送 · 两次条件更新分别保护审批和发送权</text>
+<text x="1094" y="150" font-size="17" fill="#b64b12" font-weight="700" text-anchor="start" font-family="Consolas, Menlo, monospace" letter-spacing="1">EXTERNAL WRITE</text>
+<rect x="28" y="182" width="252" height="173" rx="14" fill="#ffffff" stroke="#aec9ec" stroke-width="1.7"/>
+<g transform="translate(45 199) scale(1.0833333333333333)">
+<path d="M5 2h9l5 5v15H5zM14 2v6h5M9 12h6M9 16h4" stroke="#235ac4" stroke-width="1.85" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="83" y="222" font-size="23" fill="#132b46" font-weight="700" text-anchor="start">待审批提案</text>
+<path d="M44 238h220" stroke="#c8d4df" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="45" y="270" font-size="20" fill="#415974" font-weight="500" text-anchor="start">绑定审批版本与内容</text>
+<text x="45" y="302" font-size="20" fill="#415974" font-weight="500" text-anchor="start">等待用户决定</text>
+<rect x="44" y="307" width="220" height="34" rx="8" fill="#edf4ff" stroke="none" stroke-width="1.5"/>
+<text x="154" y="331" font-size="19" fill="#235ac4" font-weight="700" text-anchor="middle">PENDING</text>
+<path d="M282 267L378 267" stroke="#253d6a" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(378 267) rotate(0)" fill="#253d6a" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<text x="330" y="254" font-size="19" fill="#253d6a" font-weight="600" text-anchor="middle">批准</text>
+<rect x="381" y="182" width="314" height="173" rx="14" fill="#ffffff" stroke="#94cabb" stroke-width="1.7"/>
+<g transform="translate(398 199) scale(1.0833333333333333)">
+<path d="M12 2l9 3v6q0 7-9 11-9-4-9-11V5zM8 12l3 3 5-6" stroke="#067763" stroke-width="1.85" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="436" y="222" font-size="23" fill="#132b46" font-weight="700" text-anchor="start">第一次条件更新</text>
+<path d="M397 238h282" stroke="#c8d4df" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="398" y="270" font-size="20" fill="#415974" font-weight="500" text-anchor="start">批准当前版本并登记操作</text>
+<text x="398" y="302" font-size="20" fill="#415974" font-weight="500" text-anchor="start">同一事务写入唤醒信号</text>
+<rect x="397" y="307" width="282" height="34" rx="8" fill="#e5f7ef" stroke="none" stroke-width="1.5"/>
+<text x="538" y="331" font-size="19" fill="#067763" font-weight="700" text-anchor="middle">APPROVED  +  READY</text>
+<path d="M697 267L792 267" stroke="#253d6a" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(792 267) rotate(0)" fill="#253d6a" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<text x="744.5" y="254" font-size="19" fill="#253d6a" font-weight="600" text-anchor="middle">领取</text>
+<rect x="795" y="182" width="281" height="173" rx="14" fill="#ffffff" stroke="#94cabb" stroke-width="1.7"/>
+<g transform="translate(812 199) scale(1.0833333333333333)">
+<path d="M4 11h16v10H4zM7 11V7a5 5 0 0 1 10 0v4M12 15v2" stroke="#067763" stroke-width="1.85" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="850" y="222" font-size="23" fill="#132b46" font-weight="700" text-anchor="start">第二次条件更新</text>
+<path d="M811 238h249" stroke="#c8d4df" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="812" y="270" font-size="20" fill="#415974" font-weight="500" text-anchor="start">仅 READY 可以被领取</text>
+<text x="812" y="302" font-size="20" fill="#415974" font-weight="500" text-anchor="start">领取成功才发送</text>
+<rect x="811" y="307" width="249" height="34" rx="8" fill="#e5f7ef" stroke="none" stroke-width="1.5"/>
+<text x="935.5" y="331" font-size="19" fill="#067763" font-weight="700" text-anchor="middle">SUBMITTING</text>
+<path d="M1078 267L1136 267" stroke="#253d6a" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(1136 267) rotate(0)" fill="#253d6a" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<text x="1107" y="254" font-size="19" fill="#253d6a" font-weight="600" text-anchor="middle">回执</text>
+<rect x="1139" y="182" width="193" height="173" rx="14" fill="#ffffff" stroke="#94cabb" stroke-width="1.7"/>
+<g transform="translate(1156 199) scale(1.0833333333333333)">
+<path d="M2 14l4-10h12l4 10v6H2zM2 14h6l1 3h6l1-3h6" stroke="#067763" stroke-width="1.85" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="1194" y="222" font-size="23" fill="#132b46" font-weight="700" text-anchor="start">确定结果</text>
+<path d="M1155 238h161" stroke="#c8d4df" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1156" y="270" font-size="20" fill="#415974" font-weight="500" text-anchor="start">成功或失败</text>
+<rect x="1152" y="307" width="167" height="34" rx="8" fill="#e5f7ef" stroke="none" stroke-width="1.5"/>
+<text x="1235.5" y="331" font-size="19" fill="#067763" font-weight="700" text-anchor="middle">写入终态</text>
+<path d="M936 357L936 421L830 421" stroke="#b64b12" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 7"/>
+<path transform="translate(830 421) rotate(180)" fill="#b64b12" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<rect x="945" y="403" width="326" height="34" rx="11" fill="#ffffff" stroke="#c8d4df" stroke-width="1.3"/>
+<text x="1108" y="427" font-size="19" fill="#b64b12" font-weight="600" text-anchor="middle">发送后崩溃，重启时仍无回执</text>
+<rect x="486" y="381" width="342" height="83" rx="11" fill="#fff2df" stroke="none" stroke-width="1.5"/>
+<text x="502" y="413" font-size="22" fill="#b64b12" font-weight="700" text-anchor="start">UNKNOWN · 结果待核对</text>
+<text x="502" y="445" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">等待人工查证，禁止自动重发</text>
+<path d="M485 421L421 421L421 358" stroke="#b63e48" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 7"/>
+<path transform="translate(421 358) rotate(-90)" fill="#b63e48" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<path d="M410 360l22 22m0-22l-22 22" stroke="#b63e48" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="37" y="418" font-size="21" fill="#b63e48" font-weight="700" text-anchor="start">重复唤醒无法重新领取发送权</text>
+<rect x="28" y="486" width="1304" height="64" rx="13" fill="#132b46" stroke="none" stroke-width="1.5"/>
+<text x="51" y="526" font-size="20" fill="#9dd8fc" font-weight="700" text-anchor="start" font-family="Consolas, Menlo, monospace" letter-spacing="1">SMTP</text>
+<text x="142" y="527" font-size="21" fill="#ffffff" font-weight="700" text-anchor="start">故障注入</text>
+<text x="338" y="527" font-size="21" fill="#ffffff" font-weight="600" text-anchor="middle">接收 1 封</text>
+<path d="M408 519L467 519" stroke="#a5b9d5" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(467 519) rotate(0)" fill="#a5b9d5" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<text x="548" y="527" font-size="21" fill="#ffffff" font-weight="600" text-anchor="middle">首次重启</text>
+<path d="M618 519L677 519" stroke="#a5b9d5" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(677 519) rotate(0)" fill="#a5b9d5" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<text x="753" y="527" font-size="21" fill="#ffffff" font-weight="600" text-anchor="middle">重放信号</text>
+<path d="M823 519L882 519" stroke="#a5b9d5" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(882 519) rotate(0)" fill="#a5b9d5" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<text x="961" y="527" font-size="21" fill="#ffffff" font-weight="600" text-anchor="middle">再次重启</text>
+<path d="M1031 519L1090 519" stroke="#a5b9d5" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(1090 519) rotate(0)" fill="#a5b9d5" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<text x="1191" y="527" font-size="21" fill="#94f4d2" font-weight="600" text-anchor="middle">累计仍为 1 封</text>
+</g>
+<g id="reservation">
+<rect x="28" y="581" width="46" height="34" rx="9" fill="#067763" stroke="none" stroke-width="1.5"/>
+<text x="51" y="605" font-size="20" fill="#ffffff" font-weight="700" text-anchor="middle">B</text>
+<text x="87" y="607" font-size="24" fill="#132b46" font-weight="700" text-anchor="start">模型请求 · 根据发送事实处理费用预留</text>
+<text x="1128" y="604" font-size="18" fill="#067763" font-weight="700" text-anchor="start" font-family="Consolas, Menlo, monospace" letter-spacing="1">BUDGET</text>
+<rect x="28" y="660" width="260" height="115" rx="11" fill="#edf4ff" stroke="none" stroke-width="1.5"/>
+<text x="44" y="692" font-size="22" fill="#235ac4" font-weight="700" text-anchor="start">HELD  ·  发送前预留</text>
+<text x="44" y="724" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">核对任务与日额度</text>
+<text x="44" y="754" font-size="20" fill="#132b46" font-weight="500" text-anchor="start">按请求绑定原账户</text>
+<path d="M290 717H343V655H398M343 717H398M343 717V779H398" stroke="#253d6a" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="343" cy="717" r="5" fill="#253d6a" stroke="none" stroke-width="2"/>
+<path transform="translate(399 655) rotate(0)" fill="#253d6a" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<rect x="403" y="629" width="929" height="53" rx="10" fill="#ffffff" stroke="#94cabb" stroke-width="1.5"/>
+<text x="421" y="662" font-size="20" fill="#132b46" font-weight="600" text-anchor="start">确认未发送</text>
+<path d="M633 655L675 655" stroke="#067763" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(675 655) rotate(0)" fill="#067763" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<rect x="688" y="638" width="221" height="34" rx="8" fill="#e5f7ef" stroke="none" stroke-width="1.5"/>
+<text x="798.5" y="662" font-size="19" fill="#067763" font-weight="700" text-anchor="middle">RELEASED</text>
+<text x="933" y="662" font-size="20" fill="#132b46" font-weight="400" text-anchor="start">释放预留后，符合条件才有限重试</text>
+<path transform="translate(399 717) rotate(0)" fill="#253d6a" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<rect x="403" y="691" width="929" height="53" rx="10" fill="#ffffff" stroke="#aec9ec" stroke-width="1.5"/>
+<text x="421" y="724" font-size="20" fill="#132b46" font-weight="600" text-anchor="start">收到实际用量</text>
+<path d="M633 717L675 717" stroke="#235ac4" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(675 717) rotate(0)" fill="#235ac4" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<rect x="688" y="700" width="221" height="34" rx="8" fill="#edf4ff" stroke="none" stroke-width="1.5"/>
+<text x="798.5" y="724" font-size="19" fill="#235ac4" font-weight="700" text-anchor="middle">SETTLED</text>
+<text x="933" y="724" font-size="20" fill="#132b46" font-weight="400" text-anchor="start">按实际用量结算</text>
+<path transform="translate(399 779) rotate(0)" fill="#253d6a" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<rect x="403" y="753" width="929" height="53" rx="10" fill="#ffffff" stroke="#e8b690" stroke-width="1.5"/>
+<text x="421" y="786" font-size="20" fill="#132b46" font-weight="600" text-anchor="start">已发送，用量超时</text>
+<path d="M633 779L675 779" stroke="#b64b12" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(675 779) rotate(0)" fill="#b64b12" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<rect x="688" y="762" width="221" height="34" rx="8" fill="#fff2df" stroke="none" stroke-width="1.5"/>
+<text x="798.5" y="786" font-size="19" fill="#b64b12" font-weight="700" text-anchor="middle">CHARGED_BOUND</text>
+<text x="933" y="786" font-size="20" fill="#132b46" font-weight="400" text-anchor="start">先按上界计费，迟到用量更正原账户</text>
+</g>
+</svg>

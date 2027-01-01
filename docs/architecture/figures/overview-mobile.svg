@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="548" height="1470" viewBox="0 0 548 1470" role="img" aria-labelledby="title desc" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif">
+<title id="title">AegisPi · 数据流</title>
+<desc id="desc">对话与例程受理后，项目和 L0 进入上下文，Pi 通过工具读取笔记和 Wiki 或执行操作。工具结果返回模型，宿主保存费用和回执。</desc>
+<defs>
+<pattern id="dots" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1.05" fill="#dde1e5"/></pattern>
+<linearGradient id="paper" x2="1" y2="1"><stop stop-color="#fffdf7"/><stop offset="1" stop-color="#f1f6fb"/></linearGradient>
+</defs>
+<rect x="1" y="1" width="546" height="1468" rx="24" fill="url(#paper)" stroke="#c8d4df" stroke-width="1.5"/>
+<rect x="2" y="2" width="544" height="1466" rx="23" fill="url(#dots)" stroke="none" stroke-width="1.5"/>
+<g transform="translate(23 18) scale(0.95)">
+<rect x="0" y="0" width="50" height="50" rx="12" fill="#132b46" stroke="none" stroke-width="1.5"/>
+<g transform="scale(1.78)"><path d="M5.2 22.8L12.6 5.2H16.6L11.4 17.5L15.4 17.5L13.7 21.3H9.8L9.2 22.8H5.2Z" fill="#fff"/><path d="M17.3 9.2L22.8 22.8H18.4L15.1 14.3L17.3 9.2Z" fill="#8ee5d0"/></g>
+<circle cx="43" cy="3" r="5" fill="#fc7845" stroke="#ffffff" stroke-width="1.5"/>
+</g>
+<text x="88" y="55" font-size="35" fill="#132b46" font-weight="700" text-anchor="start">AegisPi</text>
+<text x="311" y="51" font-size="20" fill="#415974" font-weight="700" text-anchor="start" font-family="Consolas, Menlo, monospace" letter-spacing="1">DATA FLOW  5.1</text>
+<g id="admission">
+<rect x="21" y="95" width="232" height="86" rx="14" fill="#edf4ff" stroke="#c8d4df" stroke-width="1.5"/>
+<text x="137" y="130" font-size="23" fill="#235ac4" font-weight="700" text-anchor="middle">工作台</text>
+<text x="137" y="162" font-size="20" fill="#132b46" font-weight="400" text-anchor="middle">对话或确认决定</text>
+<rect x="294" y="95" width="232" height="86" rx="14" fill="#edf4ff" stroke="#c8d4df" stroke-width="1.5"/>
+<text x="410" y="130" font-size="23" fill="#235ac4" font-weight="700" text-anchor="middle">定时例程</text>
+<text x="410" y="162" font-size="20" fill="#132b46" font-weight="400" text-anchor="middle">到期后可预检变化</text>
+<path d="M137 182v23h273v-23" stroke="#235ac4" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M273 205L273 230" stroke="#235ac4" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(273 230) rotate(90)" fill="#235ac4" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<rect x="21" y="232" width="505" height="71" rx="14" fill="#132b46" stroke="none" stroke-width="1.5"/>
+<text x="274" y="276" font-size="23" fill="#ffffff" font-weight="700" text-anchor="middle">宿主受理请求，组装获准的上下文</text>
+<path d="M145 346L145 305" stroke="#7043b3" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(145 305) rotate(-90)" fill="#7043b3" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<path d="M405 346L405 305" stroke="#7043b3" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(405 305) rotate(-90)" fill="#7043b3" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<rect x="21" y="349" width="235" height="86" rx="14" fill="#f4efff" stroke="#c8d4df" stroke-width="1.5"/>
+<text x="138.5" y="384" font-size="23" fill="#7043b3" font-weight="700" text-anchor="middle">项目记录</text>
+<text x="138.5" y="416" font-size="20" fill="#132b46" font-weight="400" text-anchor="middle">确认进度 → 保存版本</text>
+<rect x="291" y="349" width="235" height="86" rx="14" fill="#f4efff" stroke="#c8d4df" stroke-width="1.5"/>
+<text x="408.5" y="384" font-size="23" fill="#7043b3" font-weight="700" text-anchor="middle">L0  常驻快照</text>
+<text x="408.5" y="416" font-size="20" fill="#132b46" font-weight="400" text-anchor="middle">按域载入，限制长度</text>
+<path d="M526 263h10v209H274v20" stroke="#235ac4" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(274 493) rotate(90)" fill="#235ac4" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<text x="211" y="464" font-size="20" fill="#235ac4" font-weight="700" text-anchor="middle">上下文 + 可用工具</text>
+<rect x="21" y="495" width="232" height="86" rx="14" fill="#edf4ff" stroke="#c8d4df" stroke-width="1.5"/>
+<text x="137" y="530" font-size="23" fill="#235ac4" font-weight="700" text-anchor="middle">Pi 模型决策</text>
+<text x="137" y="562" font-size="20" fill="#132b46" font-weight="400" text-anchor="middle">按预算发送请求</text>
+<rect x="294" y="495" width="232" height="86" rx="14" fill="#e5f7ef" stroke="#c8d4df" stroke-width="1.5"/>
+<text x="410" y="530" font-size="23" fill="#067763" font-weight="700" text-anchor="middle">工具调用</text>
+<text x="410" y="562" font-size="20" fill="#132b46" font-weight="400" text-anchor="middle">执行前重新核权</text>
+<path d="M254 521L292 521" stroke="#235ac4" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(292 521) rotate(0)" fill="#235ac4" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<path d="M293 555L255 555" stroke="#b64b12" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 7"/>
+<path transform="translate(255 555) rotate(180)" fill="#b64b12" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<path d="M138 582v28h270v-28" stroke="#b64b12" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 7"/>
+<rect x="175" y="592" width="196" height="34" rx="14" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="273" y="616" font-size="20" fill="#b64b12" font-weight="700" text-anchor="middle">结果回传给模型</text>
+</g>
+<g id="tools">
+<path d="M410 581h127V1244H510" stroke="#067763" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M537 701L508 701" stroke="#067763" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(508 701) rotate(180)" fill="#067763" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<path d="M537 858L508 858" stroke="#067763" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(508 858) rotate(180)" fill="#067763" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<path d="M537 1075L508 1075" stroke="#067763" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(508 1075) rotate(180)" fill="#067763" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+<rect x="21" y="644" width="486" height="138" rx="14" fill="#ffffff" stroke="#c8d4df" stroke-width="1.5"/>
+<text x="40" y="680" font-size="23" fill="#7043b3" font-weight="700" text-anchor="start">02A  按需召回</text>
+<text x="40" y="722" font-size="21" fill="#132b46" font-weight="400" text-anchor="start">L1 新建笔记 · L2 可存入聊天回答</text>
+<text x="40" y="761" font-size="21" fill="#132b46" font-weight="400" text-anchor="start">FTS5 检索 → 沿引用复核读取与披露</text>
+<rect x="21" y="800" width="486" height="138" rx="14" fill="#ffffff" stroke="#c8d4df" stroke-width="1.5"/>
+<text x="40" y="836" font-size="23" fill="#067763" font-weight="700" text-anchor="start">02B  知识与研究</text>
+<text x="40" y="878" font-size="21" fill="#132b46" font-weight="400" text-anchor="start">投递资料 → 审阅差异 → 更新 Wiki</text>
+<text x="40" y="917" font-size="21" fill="#132b46" font-weight="400" text-anchor="start">研究问题 → 检索 Wiki → 引用原文</text>
+<rect x="21" y="956" width="486" height="257" rx="14" fill="#ffffff" stroke="#c8d4df" stroke-width="1.5"/>
+<text x="40" y="992" font-size="23" fill="#235ac4" font-weight="700" text-anchor="start">02C  工具分派</text>
+<text x="40" y="1034" font-size="21" fill="#132b46" font-weight="400" text-anchor="start">可信本机 → 检查原页租约 → 文件或命令</text>
+<text x="40" y="1073" font-size="21" fill="#132b46" font-weight="400" text-anchor="start">其他会话可按配置使用 QuickJS</text>
+<text x="40" y="1112" font-size="21" fill="#132b46" font-weight="400" text-anchor="start">绑定受管目录 → 查找、读取、创建</text>
+<text x="40" y="1151" font-size="21" fill="#132b46" font-weight="400" text-anchor="start">未绑定目录 → 可委派 Worker</text>
+<text x="40" y="1190" font-size="21" fill="#132b46" font-weight="400" text-anchor="start">运行中的 Worker 才能调用沙箱模板</text>
+</g>
+<rect x="21" y="1230" width="486" height="214" rx="14" fill="#132b46" stroke="none" stroke-width="1.5"/>
+<text x="43" y="1271" font-size="23" fill="#ffffff" font-weight="700" text-anchor="start">03  执行轨迹与宿主账本</text>
+<text x="43" y="1311" font-size="20" fill="#ffffff" font-weight="400" text-anchor="start">Pi Durable 保存会话和已提交的回答</text>
+<text x="43" y="1348" font-size="20" fill="#ffffff" font-weight="400" text-anchor="start">宿主核对项目、许可、费用与操作回执</text>
+<text x="43" y="1385" font-size="20" fill="#ffffff" font-weight="400" text-anchor="start">原操作失败 → 关联修复 → 按原参数复验</text>
+<text x="43" y="1422" font-size="20" fill="#ffffff" font-weight="400" text-anchor="start">外部写入结果不明 → 等你核对，暂停重发</text>
+<path transform="translate(507 1244) rotate(180)" fill="#067763" d="M0 0 -11 -5.5 -9 0 -11 5.5Z"/>
+</svg>

@@ -2,10 +2,12 @@
 
 | 要做的事 | 从这里开始 |
 |---|---|
-| 了解 v5.1.0 | [项目首页](../README.md) · [版本变化与限制](v5/CHANGELOG.md) · [试用示例](v5.1/PREVIEW.md) |
+| 了解 v5.1.0 | [项目首页](../README.md) · [版本变化与限制](v5/CHANGELOG.md) · [试用示例](v5.1/PREVIEW.md) · [例程与复验的离线对照实验](architecture/evaluation.md#demo) |
+| 跟着工作台操作 | [例程](v5.1/PREVIEW.md#routine-history) · [记忆](v5.1/PREVIEW.md#memory-notes) · [研究与关注](v5.1/PREVIEW.md#research-report) · [Wiki 审阅](v5.1/PREVIEW.md#wiki-review) · [复验](v5.1/PREVIEW.md#task-receipts) |
+| 理解常驻 Agent | [架构全览](architecture/README.md) · [调度](architecture/runtime.md) · [记忆](architecture/memory.md) · [知识](architecture/knowledge.md) · [工具](architecture/execution.md) · [治理](architecture/governance.md) · [评测](architecture/evaluation.md) |
 | 在新目录试用 | [安装](v5/INSTALLATION.md) · [桌面与口令](v5/INSTALLATION.md#console) · [可信本机](v5/INSTALLATION.md#local) · [备份与离线核对](v5/INSTALLATION.md#普通重启和恢复) |
-| 复查候选 | [交付结论](v5.1/RESULTS.md#delivery) · [真实模型首轮](v5.1/RESULTS.md#s5) · [依赖公告](v5.1/RESULTS.md#delivery-deps) · [PR #13](https://github.com/NorthAdb/AegisPi/pull/13) |
-| 查实现或复现实验 | [源码入口](../README.md#架构与数据归属) · [测试命令](../tests/README.md) · [工程约束](../AGENTS.md) |
+| 复查发行前候选 | [交付结论](v5.1/RESULTS.md#delivery) · [真实模型首轮](v5.1/RESULTS.md#s5) · [依赖公告](v5.1/RESULTS.md#delivery-deps) · [PR #13](https://github.com/NorthAdb/AegisPi/pull/13) |
+| 查实现或复现实验 | [宿主与 Pi 的分工](../README.md#architecture) · [测试命令](../tests/README.md) · [工程约束](../AGENTS.md) |
 | 维护已发行的 v5.0.0 | [该版安装指南](https://github.com/NorthAdb/AegisPi/blob/v5.0.0/docs/planning/V5-INSTALLATION.md) · [该版发行说明](https://github.com/NorthAdb/AegisPi/blob/v5.0.0/docs/v5/CHANGELOG.md) |
 
 ## 开发与规划
