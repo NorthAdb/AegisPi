@@ -98,6 +98,15 @@ db.prepare(`INSERT INTO budget_reservations (request_id, runtime_epoch, conversa
   VALUES ('request', ?, ?, 'task', 'router', 'task', 'day',
   '2026-11-28', 'Asia/Hong_Kong', '{"piTaskId":41}', 100, 70, ?, ?, 'SETTLED')`)
   .run(runtimeEpoch, owner.conversationId, now + 105, now + 1000);
+// A task ID alone cannot authorize attribution, even within a shared scope.
+const bindReservation = db.prepare(`UPDATE budget_reservations
+  SET principal_id=?, scope_id=?, root_conversation_id=? WHERE request_id='request'`);
+for (const identity of [null, ["other", owner.scopeId, owner.conversationId],
+  [owner.principalId, "different", owner.conversationId], [owner.principalId, owner.scopeId, "12"]]) {
+  if (identity) bindReservation.run(...identity);
+  assert.deepEqual(listConversationRunsForPrincipal(db, owner).map(r => r.cost.requestCount), [0, 0]);
+}
+bindReservation.run(owner.principalId, owner.scopeId, owner.conversationId);
 const receipts = listConversationRunsForPrincipal(db, owner);
 assert.deepEqual(receipts.map((r) => [r.runId, r.status, r.cost.attributed, r.cost.settledMu]), [
   ["next", "RUNNING", false, 0], ["first", "DONE", true, 70],

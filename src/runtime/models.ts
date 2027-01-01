@@ -1,3 +1,4 @@
+import { GenerationTask } from "@earendil-works/pi-durable";
 import { streamIdleGuard } from "./pi-sdk/stream-idle.ts";
 import type { DatabaseSync } from "node:sqlite";
 import {
@@ -5,6 +6,7 @@ import {
   createModels,
   clampThinkingLevel,
   getSupportedThinkingLevels,
+  retryDelayMs,
   createProvider,
   type Api,
   type AssistantMessage,
@@ -57,6 +59,8 @@ import { createPinnedModelFetch, parseWebUrl } from "../capabilities/web/http.ts
 import { validateAttachmentImage } from "../capabilities/attachments/images.ts";
 import { withImmediateTx, writeAuditEvent } from "../governance/db.ts";
 import { evaluateConversationModelDisclosure, listConversationSources } from "../governance/policy.ts";
+import { canRetryUnsent } from "./unsent-recovery.ts";
+import { setTimeout as delay } from "node:timers/promises";
 import { verifyRequestAuthorityBinding, type RequestAuthorityBinding } from "../governance/request-authority.ts";
 import type { HostPhaseTelemetry, PhaseAttribution } from "./telemetry.ts";
 import { prepareVaultHistory } from "./pi-sdk/vault-history.ts";
@@ -108,6 +112,7 @@ export interface HostModelsConfig {
     purpose: BudgetPurpose;
   }) => { ok: true; parentRoundKey?: string; firstEntryId?: number; inheritedRequestIds?: string[] } | { ok: false; code: string; reason: string };
   onRequestAuthorityBound?: (info: {
+    registerRenewal?: (replace:(binding:RequestAuthorityBinding)=>void)=>void;
     requestId: string;
     binding: RequestAuthorityBinding;
     isStillAuthorized: () => boolean;
@@ -120,6 +125,7 @@ export interface HostModelsConfig {
   defaultDayLimitMu?: number;
   settleTimeoutMs?: number;
   /** Test seam for B06: simulates provable pre-transport failure after reservation and before HTTP send. */
+  retryAfter?:()=>number|undefined;
   shouldFailBeforeTransport?: (requestId: string, owner: ResolvedBudgetOwner) => string | null;
   /** Test seam for B07: injected into reserveBudget after first account update. */
   injectFaultAfterFirstAccount?: () => void;
@@ -950,7 +956,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
   ): AssistantMessageEventStream => {
     const modelsForRequest = inner;
     const now = nowFn();
-    const requestId = mintId("mreq");
+    let requestId = mintId("mreq");
 
     // 1. Resolve unforgeable phase attribution from HostPhaseTelemetry WeakMap
     const attr = config.telemetry.resolve(options?.telemetry);
@@ -1228,10 +1234,9 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
     }
 
     // 4. Atomic dual-account reservation (T6) strictly BEFORE any physical send
-    try {
-      reserveBudget(config.govDb, {
+    const reserve = (now:number) => reserveBudget(config.govDb, {
         requestId,
-        runtimeEpoch: config.getRuntimeEpoch(),
+        runtimeEpoch,
         conversationId: owner.conversationId,
         ownerTaskId: owner.ownerTaskId,
         purpose: owner.purpose,
@@ -1254,12 +1259,14 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
         ...(boundAuthority ? { authorityBinding: boundAuthority } : {}),
         injectFaultAfterFirstAccount: config.injectFaultAfterFirstAccount,
       });
+    try {
+      reserve(now);
     } catch (err) {
       const errMsg = err instanceof BudgetDeniedError ? err.message : err instanceof Error ? err.message : String(err);
       return createImmediateErrorStream(model, errMsg, now);
     }
 
-    config.onReservationRecorded?.({
+    const recorded = () => config.onReservationRecorded?.({
       requestId,
       ownerTaskId: owner.ownerTaskId,
       conversationId: owner.conversationId,
@@ -1268,9 +1275,12 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
       method: entryMethod,
     });
 
+    recorded();
+
     // 5. Provable pre-transport failure check (B06): releases both holds with evidence, 0 HTTP sent!
     const preTransportErr = config.shouldFailBeforeTransport?.(requestId, owner);
-    if (preTransportErr) {
+    const simulateDns = preTransportErr==="fixture_temporary_dns" && model.provider==="fake-local" && isLoopbackHost(new URL(effectiveBaseUrl).hostname);
+    if (preTransportErr && !simulateDns) {
       releaseBudgetReservation(config.govDb, {
         requestId,
         reason: preTransportErr,
@@ -1411,8 +1421,10 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
     const requestAbort = new AbortController();
     const parentSignal = options?.signal ? AbortSignal.any([options.signal, requestAbort.signal]) : requestAbort.signal;
     const idle = streamIdleGuard(parentSignal);
+    let replaceActive: ((binding:RequestAuthorityBinding)=>void)|undefined;
     if (boundAuthority) {
       config.onRequestAuthorityBound?.({
+        registerRenewal: replace=>{replaceActive=replace},
         requestId,
         binding: boundAuthority,
         isStillAuthorized: authorized,
@@ -1421,17 +1433,22 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
     }
     const pinned = !config.fetchImpl && slot.standardCatalog;
     let attempted = false;
+    let retrySince:number|undefined;
     let closedBeforeSend = false;
     const dispatch = () => {
+      if (retrySince!==undefined && config.retryAfter?.()!==retrySince) throw Error('recovery_disabled');
       if (closedBeforeSend || idle.signal.aborted || dispatched) throw new Error("model_send_cancelled");
       beforeSend();
       dispatched = true;
     };
     // Pinned transports resolve DNS and buffer the body before their final
     // synchronous send gate. An abort during that preparation is provably unsent.
-    const transport = config.fetchImpl ?? (pinned
+    const transportFor = (id:string) => config.fetchImpl ?? (pinned
       ? createPinnedModelFetch(new URL(effectiveBaseUrl).origin, slot.allowLoopback === true,
-        slot.allowLoopback === true && slotApiKey === LOCAL_MODEL_CREDENTIAL, dispatch) : globalThis.fetch);
+        slot.allowLoopback === true && slotApiKey === LOCAL_MODEL_CREDENTIAL, () => {
+          if (id!==requestId) throw Error("model_attempt_expired");
+          dispatch();
+        }) : globalThis.fetch);
     // Seal the fetch gate before releasing. A deferred SDK fetch must never
     // be able to spend a reservation after its terminal callback.
     const releaseUnsent = () => {
@@ -1451,9 +1468,53 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
         if (closedBeforeSend || idle.signal.aborted) throw new Error("cognitive_send_cancelled");
         if (attempted) throw new Error("model_duplicate_transport");
         attempted = true;
-        if (pinned) beforeSend();
+        if (pinned || simulateDns) beforeSend();
         else dispatch();
-        return transport(input, init);
+        // ADR-0043. One SDK fetch. Only the pinned pre-socket DNS failure
+        // may receive a fresh reservation. Each transport closes over its own ID.
+        if (!pinned && !simulateDns) return transportFor(requestId)(input,init);
+        const send = async (attempt:number,fixture:boolean):Promise<Response> => {
+          try {
+            if (fixture) throw Object.assign(new Error("fixture"),{code:"EAI_AGAIN"});
+            return await transportFor(requestId)(input,init);
+          } catch (error) {
+            if (dispatched || closedBeforeSend || finished || idle.signal.aborted || !boundAuthority || !replaceActive ||
+                (error as NodeJS.ErrnoException)?.code!=="EAI_AGAIN" ||
+                attr.taskName!==GenerationTask.definition.name || entryMethod!=="streamSimple" ||
+                owner.purpose!=="router" || pool!=="prod" || research || cognitive ||
+                typeof init?.body!=="string" || input instanceof Request) throw error;
+            releaseUnsent();
+            const old:RequestAuthorityBinding=boundAuthority;
+            const next=attempt+1;
+            const since=config.retryAfter?.();
+            if (since===undefined || !canRetryUnsent(config.govDb,old,next,since)) throw error;
+            await delay(retryDelayMs({baseDelayMs:2000},next),undefined,{signal:idle.signal});
+            if (finished || idle.signal.aborted || init.signal?.aborted || !authorized() ||
+                requestId!==old.requestId || findSlot(model,owner.purpose,pool)!==slot ||
+                config.vault.resolveSecretInMemory(slot.credentialSlotId)!==slotApiKey ||
+                config.retryAfter?.()!==since || !canRetryUnsent(config.govDb,old,next,since)) throw error;
+            retrySince=since;
+            assertModelUrl(effectiveBaseUrl,egressPolicy);
+            requestId=mintId("mreq");
+            boundAuthority={...old,requestId,inheritedRequestIds:[...old.inheritedRequestIds,old.requestId]};
+            try {reserve(nowFn())}
+            catch (denied) {
+              requestId=old.requestId;
+              boundAuthority=old;
+              throw denied;
+            }
+            closedBeforeSend=false;
+            replaceActive(boundAuthority);
+            recorded();
+            const fault=config.shouldFailBeforeTransport?.(requestId,owner);
+            if (fault && (!simulateDns || fault!=="fixture_temporary_dns")) throw error;
+            beforeSend();
+            config.onTransportDispatch?.({requestId,baseUrl:effectiveBaseUrl,provider:model.provider,modelId:model.id});
+            if (!pinned && !fault) dispatch();
+            return send(next,!!fault);
+          }
+        };
+        return send(0,simulateDns);
       },
       config.onHttpFetchAttempt,
       egressPolicy,

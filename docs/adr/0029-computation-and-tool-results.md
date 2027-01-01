@@ -1,14 +1,14 @@
 # ADR-0029 · 轻量计算、工具发现与结果交付
 
-> **v5.0 适用说明。** M7.5 按 [0032](0032-v5-product-retirement.md) 将原标准前台条件落实到当前有效权限，退出旧技能执行。计算隔离、桥接、附件、输出与结果披露不放宽。 [M7.5 已本地签收](../planning/V5-M75-CLOSURE.md)。[M7.6 实施与限制](../planning/V5-IMPLEMENTATION.md#m76)。[0035](0035-trusted-local-execution.md#delivery) 仅补充决定三的终态诊断。单独同意后可交付来源可追到本次调用但无法逐行归属文件的安全片段，禁止原文旁路。纯计算不获得命令能力。
+> **v5.0 适用说明。** M7.5 按 [0032](0032-v5-product-retirement.md) 将原标准前台条件落实到当前有效权限，退出旧技能执行。计算隔离、桥接、附件、输出与结果披露不放宽。 [M7.5 已本地签收](../v5/archive/V5-M75-CLOSURE.md)。[M7.6 实施与限制](../v5/archive/V5-IMPLEMENTATION.md#m76)。[0035](0035-trusted-local-execution.md#delivery) 仅补充决定三的终态诊断。单独同意后可交付来源可追到本次调用但无法逐行归属文件的安全片段，禁止原文旁路。纯计算不获得命令能力。
 
-**2026-12-26 采纳，目标 v5.0，M2 已验证命令输出收集，[M5](../planning/V5-IMPLEMENTATION.md#m5-evidence)接入计算与发现，最终交付待验。** 对应 D2、D7 与前台执行回执。仅替代 [0006](0006-read-only-code-mode.md) 在标准档前台纯计算的启用条件与发现方式。继续执行 [0007](0007-tool-image-persistence-boundary.md)、[0022](0022-budget-and-latency.md)、[0026](0026-in-flight-revocation.md) 和 [0028](0028-work-modes-and-local-trust.md)。严格档与既有后台身份不扩权。[共同门槛](../README.md#v5-adrs)
+**2026-12-26 采纳，目标 v5.0，M2 已验证命令输出收集，[M5](../v5/archive/V5-IMPLEMENTATION.md#m5-evidence)接入计算与发现，最终交付待验。** 对应 D2、D7 与前台执行回执。仅替代 [0006](0006-read-only-code-mode.md) 在标准档前台纯计算的启用条件与发现方式。继续执行 [0007](0007-tool-image-persistence-boundary.md)、[0022](0022-budget-and-latency.md)、[0026](0026-in-flight-revocation.md) 和 [0028](0028-work-modes-and-local-trust.md)。严格档与既有后台身份不扩权。[共同门槛](../README.md#v5-adrs)
 
-**实施与精简验收。** [V26](../planning/V5-IMPLEMENTATION.md#trim4)、[V27](../planning/V5-IMPLEMENTATION.md#trim5)与[V28](../planning/V5-IMPLEMENTATION.md#trim6)分别核对实际能力、脚本子集和单次命令。[回执与长循环](../planning/V5-PROPOSAL.md#fig9)按不同用途复核。M2 的合成诊断须经 M6 真实测试输出验证，不能为减少代码移除结果披露检查。按 [M4a](../planning/V5-IMPLEMENTATION.md#m4a)查发现后的下一轮可见性，按 [M5](../planning/V5-IMPLEMENTATION.md#trim5)查纯计算的隐式输出文件。两项均以真实 SDK 接线和副作用为准。
+**实施与精简验收。** [V26](../v5/archive/V5-IMPLEMENTATION.md#trim4)、[V27](../v5/archive/V5-IMPLEMENTATION.md#trim5)与[V28](../v5/archive/V5-IMPLEMENTATION.md#trim6)分别核对实际能力、脚本子集和单次命令。[回执与长循环](../v5/archive/V5-PROPOSAL.md#fig9)按不同用途复核。M2 的合成诊断须经 M6 真实测试输出验证，不能为减少代码移除结果披露检查。按 [M4a](../v5/archive/V5-IMPLEMENTATION.md#m4a)查发现后的下一轮可见性，按 [M5](../v5/archive/V5-IMPLEMENTATION.md#trim5)查纯计算的隐式输出文件。两项均以真实 SDK 接线和副作用为准。
 
 ## 决定一 · 无 Docker、无本机命令也能完成小报表
 
-[实际试用](../planning/V5-PROPOSAL.md#why)中，Agent 曾把东区小计当总额。首版必须能直接查找、分段读取、确定性累计、核对纳入与排除、写出 CSV 再读回。用户不必配置连接器或代跑脚本。**标准档常规前台默认提供 QuickJS 纯计算**，仍尊重任务限制、明确禁用和历史 Stage 限制。用现有 [Code Mode](../../src/runtime/code-mode.ts) 与上游沙箱，直接工具负责输入输出，不另建脚本平台。
+[实际试用](../v5/archive/V5-PROPOSAL.md#why)中，Agent 曾把东区小计当总额。首版必须能直接查找、分段读取、确定性累计、核对纳入与排除、写出 CSV 再读回。用户不必配置连接器或代跑脚本。**标准档常规前台默认提供 QuickJS 纯计算**，仍尊重任务限制、明确禁用和历史 Stage 限制。用现有 [Code Mode](../../src/runtime/code-mode.ts) 与上游沙箱，直接工具负责输入输出，不另建脚本平台。
 
 | 能力 | 边界 |
 |---|---|
@@ -21,7 +21,7 @@
 
 ## 决定二 · 只计算一份可用能力
 
-L3 复用同一只读判断，输入角色、工作方式、对话工具集合、任务限制、当前授权与现场可用性，输出可用操作及不可用原因。按[图 2A](../planning/V5-PROPOSAL.md#fig2a)为直接工具、延迟发现、提示、脚本和 Web 分别选取所需信息。各入口可见范围可以不同，必须能逐项解释依据。判断本身不写库、不发审批、不连接服务。变化时重算，调用时仍由 L1 和实际执行入口复核，旧页面和旧工具清单都不能放行。
+L3 复用同一只读判断，输入角色、工作方式、对话工具集合、任务限制、当前授权与现场可用性，输出可用操作及不可用原因。按[图 2A](../v5/archive/V5-PROPOSAL.md#fig2a)为直接工具、延迟发现、提示、脚本和 Web 分别选取所需信息。各入口可见范围可以不同，必须能逐项解释依据。判断本身不写库、不发审批、不连接服务。变化时重算，调用时仍由 L1 和实际执行入口复核，旧页面和旧工具清单都不能放行。
 
 - 常用文件、计算和可用命令直接列明。低频功能按需发现。采用目标版 1.12.0 的 `api()` 查询**已过滤**的脚本目录，旧发现函数同样过滤，未授权签名、命名空间和路径均不可见。纯计算允许目录为空。嵌套调用按真实父链在执行、返回、缓存复用与恢复时重查。 `caller` 区分模型与工具直接调用，只用于决定结果形态，不能替代主体、用途与父任务核验。
 - 无有效输入快照不暴露 `skill_run_script`，主对话不暴露 Worker 专用 `worker_run_sandbox_job`。项目说明只是资料，不能触发安装、扩权或启动项目自带服务器。提示提供实际 OS、执行位置、适用说明、任务目标与验证要求。区分未配置、暂不可用、缺权限、暂停、撤权和未验证。
@@ -29,11 +29,11 @@ L3 复用同一只读判断，输入角色、工作方式、对话工具集合�
 
 ## 决定三 · 命令走 B1，运行中只送状态
 
-**首版在执行接口收集结果。** [E3 嵌套验证](../planning/V5-VALIDATION.md#e3-output)中，1.12.0 原生 bash 给调用程序的结构化输出可从完整文件回读。只改 `api.output` 的样本仍返回 80,025 字节原文。运行中不让原始数据进入通用工具输出链。通过 `NodeExecutionEnv.exec` 关闭原文溢写，按回调的流标识收集受限内容，独立记录省略量。首版不向 Code Mode 开放 shell，不为改造通用 bash 输出而复制上游工具。
+**首版在执行接口收集结果。** [E3 嵌套验证](../v5/archive/V5-VALIDATION.md#e3-output)中，1.12.0 原生 bash 给调用程序的结构化输出可从完整文件回读。只改 `api.output` 的样本仍返回 80,025 字节原文。运行中不让原始数据进入通用工具输出链。通过 `NodeExecutionEnv.exec` 关闭原文溢写，按回调的流标识收集受限内容，独立记录省略量。首版不向 Code Mode 开放 shell，不为改造通用 bash 输出而复制上游工具。
 
 若未来包装会转换输出的原生工具，必须关闭 `api.outputWindow`，对 `structuredOutput` 使用允许字段，清除 `fullOutputPath` 以及诊断和错误中的路径。还要在写入前阻止原文溢写。删字段不能追回已落盘原文，固定外层回复也不能证明任意嵌套调用安全。
 
-[H4 §9.3](../planning/V5-VALIDATION.md#h4-results) 的原生对照出现早期回调和全文溢写。只在 afterTool 拦截已经太晚。只给 retainedOutput 塞运行状态又会丢失真实诊断。选择有界内存和终态检查，不建实时分片日志系统。
+[H4 §9.3](../v5/archive/V5-VALIDATION.md#h4-results) 的原生对照出现早期回调和全文溢写。只在 afterTool 拦截已经太晚。只给 retainedOutput 塞运行状态又会丢失真实诊断。选择有界内存和终态检查，不建实时分片日志系统。
 
 | 时点 | 必须做到 |
 |---|---|
@@ -59,4 +59,4 @@ H4 的 32 KiB 窗口、最多 8 行是试验参数。最终容量以大输出、
 1. **H3、H5** 验算术、BigInt、输入与输出超限、取消、重启、重放及清理。对照正常代码、CSV、锁文件、合成令牌与私钥。测未授权发现和嵌套调用计数。桥接不合格则关闭，直接工具与纯计算仍须独立交付。
 2. **H2、H4、H9** 覆盖坏图、跨流拆分、截断、大输出、环境继承、错误和撤权。观察替身实收、Web、日志、临时目录、轨迹、双库及 WAL 字节。模型、工具调用程序、进度、错误与诊断分别做标记回读，覆盖首尾、省略区和大于 1 MiB 的内容。既要挡住原文，也要让安全的编译错误、断言位置和期望值能支撑独立修复。发现原始溢写或越权立即关闭对应入口。
 3. **H7** 双端用 15–30 轮合成读改测，分别触发手动、阈值、溢出压缩与中断恢复，验证分页不误停、空转能停、触顶不续发、旧依据不复活。分别记录用量和真实缓存回执，缺测标明。
-4. **H1** 按[独立判定](../planning/V5-PROPOSAL.md#acceptance)复读产物。漏地区、单位错、人工代跑或只交脚本均未达标。无法可靠交付时不放行 v5.0。
+4. **H1** 按[独立判定](../v5/archive/V5-PROPOSAL.md#acceptance)复读产物。漏地区、单位错、人工代跑或只交脚本均未达标。无法可靠交付时不放行 v5.0。

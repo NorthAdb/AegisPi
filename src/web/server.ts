@@ -1,3 +1,8 @@
+import { MODEL_PROBE_SCOPE_PREFIX } from "../governance/conversation-authority.ts";
+import { registerDesktop } from "./desktop.ts";
+import { readFileSync } from "node:fs";
+import { buildIdentity } from "../governance/generation.ts";
+import { directConsole, isDesktop } from "./local-request.ts";
 import { readApprovalView } from "./approval-view.ts";
 import { createWikiReviewRefs } from "./wiki-review.ts";
 import { createWikiHttp } from "../runtime/wiki-http.ts";
@@ -104,6 +109,7 @@ export interface ConnectorReadOnlyStatus {
 }
 
 export interface WebServerConfig {
+  managedDesktop?: boolean | {open:NonNullable<Parameters<typeof registerDesktop>[5]>};
   cognitive?: CognitiveConsoleService;
   host: AegisHostRuntime;
   bindHost?: string;
@@ -507,6 +513,12 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
   });
   app.use("*", async (c, next) => {
     if (closingWeb) return c.json({ error: "host_restarting" }, 503);
+    // Desktop requests were checked against the exact TLS origin on the separate listener.
+    if (isDesktop(c.req.raw)) {
+      if (c.req.path==="/api/auth/login") return c.json({error:"desktop_only"},403);
+      await next();
+      return;
+    }
     const hostHeader = c.req.header("host");
     if (!isAllowedHostForProfile(hostHeader, boundPort, mobileHttps)) {
       return c.json({ error: "invalid_host" }, 403);
@@ -521,7 +533,8 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     await next();
   });
 
-  app.get("/", (c) => {
+  app.on("GET",["/","/desktop"], (c) => {
+    if (c.req.path==="/desktop" && !isDesktop(c.req.raw)) return c.notFound();
     const idx = readStaticDistFile(webDistDir, "index.html");
     if (idx.ok) {
       c.header("content-security-policy", CONSOLE_CSP);
@@ -571,6 +584,12 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       pairedCheckOk: config.host.startupReport.pairedCheck.ok,
     });
   });
+
+  const desktop=config.managedDesktop && bindHost==="127.0.0.1" && !mobileHttps.enabled &&
+    principalCredentials.length===1 && principalCredentials[0]?.principalId===defaultPrincipalId &&
+    principalCredentials[0].token===config.consoleToken && /^[0-9a-f]{64}$/.test(config.consoleToken ?? "")
+      ? registerDesktop(app,config,defaultPrincipalId,principalCredentials[0].token,()=>boundPort,
+        typeof config.managedDesktop==="object" ? config.managedDesktop.open : undefined) : undefined;
 
   app.post("/api/auth/login", async (c) => {
     const now = nowFn();
@@ -643,7 +662,13 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
 
   const todoStreams = new Map<() => void, string>();
 
+  app.post("/api/auth/desktop/remove", (c) => {
+    if (!desktop || !directConsole(config,c.env,c.req.raw) || c.get("authSession").principalId!==defaultPrincipalId) return c.json({ok:false},403);
+    desktop.lock(true);
+    return c.json({ok:true});
+  });
   app.post("/api/auth/logout", (c) => {
+    if (isDesktop(c.req.raw)) desktop?.lock();
     const session = c.get("authSession");
     config.cognitive?.quoteCheck.clear(session.tokenDigest);
     wikiHttp.logout(session.tokenDigest);
@@ -667,6 +692,29 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     if (config.operatorConnections?.applying) return c.json({ ok: false, error: "settings_busy" }, 503);
     await next();
   };
+  const installedBuild=buildIdentity();
+  const version=JSON.parse(readFileSync(new URL("../../package.json",import.meta.url),"utf8")).version;
+  app.post("/api/operator-settings/readiness",checkOperatorSettings,c=>{
+    if (!directConsole(config,c.env,c.req.raw)) return c.json({ok:false},403);
+    const host=config.host;
+    const grants=host.govDb.prepare(`SELECT DISTINCT operation FROM continuity_grants
+      WHERE principal_id=? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?) ORDER BY operation`)
+      .all(c.get("authSession").principalId,nowFn()).map(row=>row.operation);
+    // Do not infer that the currently selected credentials still work from a
+    // historical request, even if the provider and model still match.
+    const probe=host.govDb.prepare(`SELECT c.created_at AS at,r.status,
+      (SELECT count(*) FROM budget_reservations b WHERE b.runtime_epoch=c.runtime_epoch
+       AND b.conversation_id=c.conversation_id AND b.principal_id=c.principal_id AND b.state='SETTLED') AS settled
+      FROM chat_commands c JOIN conversation_scopes s USING(runtime_epoch,conversation_id,principal_id)
+      LEFT JOIN conversation_runs r USING(runtime_epoch,conversation_id,principal_id,scope_id)
+      WHERE c.runtime_epoch=? AND c.principal_id=? AND s.scope_id GLOB ? AND c.chat_key='operator-test:'||c.conversation_id
+      ORDER BY c.created_at DESC,c.rowid DESC LIMIT 1`).get(host.runtimeEpoch,c.get("authSession").principalId,MODEL_PROBE_SCOPE_PREFIX+"*");
+    const snapshot=host.govDb.prepare("SELECT max(occurred_at) AS at FROM audit_events WHERE entity_type='installation' AND entity_id='restore' AND event_type='snapshot_restricted'").get();
+    c.header("cache-control","no-store");
+    return c.json({ok:true,probe,snapshotAt:snapshot?.at,build:installedBuild,version,instance:host.runtimeEpoch,directory:host.config.dataDir,
+      pair:host.startupReport.pairedCheck.ok,active:host.isAcceptingCommands,desktop:desktop?.status(),
+      grants,model:Boolean(config.operatorConnections?.active.model)});
+  });
   // Snapshots are authoritative on reconnect. Only currently authorized rows enter deltas.
   const memoryScope = config.host.config.defaultScopeId ?? "scope:default";
   let closingMemoryStreams = false;
@@ -749,6 +797,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     baseUrl: `http://${bindHost}:${boundPort}`,
     projectionHub,
     close: async () => {
+      desktop?.close();
       config.cognitive?.quoteCheck.stop();
       stopProjects?.();
       closingMemoryStreams = true;

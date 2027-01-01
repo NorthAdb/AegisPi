@@ -1,3 +1,4 @@
+import { StudyOptions,type StudyChoices } from "../components/StudyNote";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@earendil-works/elanor-react";
 import { projectPost, projectsChanged, searchSources, sourceRef, useProjectRefresh, type Summary } from "../client/projects";
@@ -5,15 +6,17 @@ import { ProjectFiles, type FileRef, type Directory } from "./ProjectFiles";
 import { AUTH_ENDED } from "../client/tab-drafts";
 
 type Context = Pick<Summary,"name"|"goal"|"projectId"|"revision"> & {
+  history?:{text:string;revision:number;undone:boolean;preference:boolean}[];
   directory?:Directory;
   linkId:string; entries:{entryId:string; kind:string; origin?:string; version:number; body:string; conditions?:string; reason?:string}[];
-  continuation?:{fingerprint:string;preview:string;principal:string;active:boolean;compression:boolean;
+  continuation?:{omitted:number;fingerprint:string;preview:string;principal:string;active:boolean;compression:boolean;
     permission?:{includeFuture:boolean;expiresAt:number|null};target:{provider:string;modelId:string;baseUrl:string}};
   disclosure:{available:false}|{available:true;active:boolean;preview:string;fingerprint:string;characters:number;
     destination:{provider:string;modelId:string;baseUrl:string}};
 };
 
-export function ChatProject({ conversationId, runtimeEpoch, open, nextPage, summary, disabled, onRevoked, reference }: {
+export function ChatProject({ study,conversationId, runtimeEpoch, open, nextPage, summary, disabled, onRevoked, reference }: {
+  study?:StudyChoices;
   reference:(file:FileRef)=>void;
   onRevoked: () => void;
   nextPage:(projectId?:string,revision?:number,fromLinkId?:string,linkOnly?:boolean,analysis?:boolean)=>void;
@@ -131,7 +134,22 @@ export function ChatProject({ conversationId, runtimeEpoch, open, nextPage, summ
   const active = disclosure?.active || continued?.active;
   const kinds: Record<string,string> = {constraint:"限制",decision:"决定",progress:"进展",pending:"待办",next:"下一步"};
   return <details className="border-b border-line px-4 py-1 text-xs shrink-0 max-h-[30vh] overflow-auto break-words" data-chat-project>
-    <summary className="cursor-pointer">{context ? (active ? "已带背景 · " : "仅关联 · ")+context.name : "关联项目 · 继续到新对话"}</summary>
+    <summary className="cursor-pointer">{context ? (active ? "已带背景 · " : "仅关联 · ")+context.name : "关联项目 · 继续到新对话"}
+      {context?.directory?.bound && <span data-directory-mode>
+        {context.directory.local ? " · 可信本机绑定" : " · 受管目录"}
+        {context.directory.active ? context.directory.local ? " · 任务文件访问中" : context.directory.write ? " · 可另存产物" : " · 文件只读" : " · 文件访问未生效"}
+      </span>}
+    </summary>
+    {continued?.omitted ? <p role="status">背景限 6000 字符。已保留目标、限制和确认的决定，省略 {continued.omitted} 条进度、下一步或待办。发送前请核对预览。</p> : null}
+    {!!context?.history?.length && <details data-study-history>
+      <summary>本对话记录来源 · 最近 32 条消息</summary>
+      <ul>{context.history.map(row=><li key={String(row.preference)+row.revision}>
+        {row.preference?"个人偏好":"项目进度"} · 保存时版本 {row.revision}{row.undone?" · 已撤销":""} · {row.text}
+      </li>)}</ul>
+      <p>这里列出保存时的原句。当前内容以最新项目和偏好为准。</p>
+    </details>}
+    {study && !(context?.directory?.bound && context.directory.local) &&
+      <StudyOptions key={context?.linkId ?? "ordinary"} choices={study} context={context}/>}
     <div className="flex flex-wrap gap-2 my-2">
       <Button hierarchy="primary" data-project-page disabled={busy || disabled}
         onClick={()=>nextPage(context?.projectId,context?.revision,context?.linkId)}>继续到新对话</Button>

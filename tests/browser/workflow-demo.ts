@@ -376,13 +376,21 @@ async function main(): Promise<void> {
     await reviewConsoleThemes(browser.cdp, path.join(evidenceDir, "screenshots"), "conversation");
 
     await clickNewConversation();
+    // Stop before the first delta. manual-stop.ts separately verifies that
+    // text already received before a stop survives reopening the conversation.
     await fakeModel.queue({ clear: true, scripts: [
-      { kind: "text", modelId: routerId, chunks: ["HELD_STOP_PART_", "NEVER_COMPLETES"], chunkDelayMs: 4000 },
+      scripts.hold("demo-stop", "HELD_STOP_PART_NEVER_COMPLETES", routerId),
     ] });
     const stopId = await sendChat("Run until stopped.");
-    await waitForExpr(`document.querySelector('[data-action="abort-generation"]')`, 12_000, "stop button while running");
-    await evalJs(`document.querySelector('[data-action="abort-generation"]').click()`);
-    await until(async () => (await snapshot(stopId)).foreground?.running === false ? true : undefined, "stopped");
+    try {
+      assert.equal((await fakeModel.waitBarrier("demo-stop")).arrived, true);
+      assert.equal((await snapshot(stopId)).foreground?.running, true);
+      await waitForExpr(`document.querySelector('[data-action="abort-generation"]:enabled')`, 12_000, "stop button while running");
+      await evalJs(`document.querySelector('[data-action="abort-generation"]').click()`);
+      await until(async () => (await snapshot(stopId)).foreground?.running === false ? true : undefined, "stopped");
+    } finally {
+      await fakeModel.releaseBarrier("demo-stop");
+    }
     assert.equal((await snapshot(stopId)).messages?.some((m) => JSON.stringify(m.content ?? "").includes("HELD_STOP_PART_")), false);
 
     await clickNewConversation();

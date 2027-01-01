@@ -833,6 +833,8 @@ const vaultWorkspace = operatorSettings ? createVaultWorkspace({
 }) : undefined;
 const cognitive = vaultWorkspace && createCognitivePipeline({ host: () => hostRef!, vault: vaultWorkspace, ...workspaceOwner });
 const host = await AegisHostRuntime.start({
+  continueAfter:operatorSettings.continueAfter,
+  retryAfter:operatorSettings.retryAfter,
   initializeOnly,
   dataDir,
   vault,
@@ -1295,6 +1297,7 @@ const web = await startWebServer({
   bindHost,
   port: listenPort,
   webDistDir,
+  managedDesktop: Boolean(managementId || unixSocketPath),
   ...(mobileHttpsOrigin ? { mobileHttps: { enabled: true, publicOrigin: mobileHttpsOrigin } } : {}),
   consoleToken,
   consoleTokens,

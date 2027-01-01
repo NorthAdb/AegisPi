@@ -1,21 +1,29 @@
+import { randomBytes } from "node:crypto";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { ConversationId } from "@earendil-works/pi-durable";
 import assert from "node:assert/strict";
 import { owner, type openCognitiveFixture } from "../../tests/fakes/cognitive-fixture.ts";
 
-// Stop scheduling before teardown and observe every in-flight HTTP result.
-export async function withPulses(send: () => Promise<unknown>, work: () => Promise<unknown>) {
-  const pending: Promise<void>[] = [];
-  const errors: unknown[] = [];
-  const timer = setInterval(() => {
-    pending.push(send().then(() => {}, error => { errors.push(error); }));
-  }, 4000);
-  try { await work(); }
-  finally {
-    clearInterval(timer);
-    await Promise.all(pending);
-  }
-  if (errors.length) throw new AggregateError(errors, "Foreground pulse failed");
+export const pageHeaders=()=>({"x-aegis-page":randomBytes(32).toString("hex")});
+
+export async function withPresence(
+  post:(endpoint:string,body:object,status?:number,extra?:object)=>Promise<any>,
+  conversationId:string,runtimeEpoch:string,chatKey:string,content:string,work:()=>Promise<unknown>) {
+  const headers=pageHeaders();
+  const endpoint="conversations/"+conversationId;
+  await post(endpoint+"/chat",{runtimeEpoch,chatKey,content},200,headers);
+  let finished=false;
+  const presence=async()=>{
+    let answer:string|undefined;
+    while (!finished) {
+      const result=await post(endpoint+"/presence",{runtimeEpoch,chatKey,proof:headers["x-aegis-page"],answer});
+      if (!result.ok) return;
+      assert.match(result.challenge,/^[a-f0-9]{64}$/);
+      answer=result.challenge;
+    }
+  };
+  const results=await Promise.allSettled([presence(),Promise.resolve().then(work).finally(()=>{finished=true;})]);
+  for (const result of results) if (result.status==="rejected") throw result.reason;
 }
 
 export async function prepareProject(host: Awaited<ReturnType<typeof openCognitiveFixture>>["host"], root: string,

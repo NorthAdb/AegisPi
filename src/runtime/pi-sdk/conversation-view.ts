@@ -1,3 +1,4 @@
+import { continuationPrompt } from "./text-continuation.ts";
 import { AssistantEntry, UserEntry, type Conversation } from "@earendil-works/pi-durable";
 import { publicAttachment, readAttachmentReferences, type ConversationAttachments } from "../../capabilities/attachments/store.ts";
 
@@ -14,6 +15,7 @@ export interface ConversationLiveSummary {
     stopped?: boolean;
     stopCode?: "disclosure_denied";
     truncated?: boolean;
+    continuation?:boolean;
     timestamp?: number;
     durationMs?: number;
     toolResult?: { callId: string; name: string; failed: boolean };
@@ -64,6 +66,16 @@ export function projectMessages(
   // Pi commits interrupted entries but deliberately excludes them from model
   // context. Restore only visible text to the UI, never reasoning or tool calls.
   const edited = new Set(ctxView.entries.flatMap(entry => entry.edits?.map(edit => edit.target) ?? []));
+  for (let i=projected.length-1;i>0;i--) {
+    const input=projected[i]!;
+    if (input.role!=="user" || input.content!==continuationPrompt || !projected[i-1]?.truncated) continue;
+    const entry=ctxView.entries.find(e=>Number(e.id)===input.entryId);
+    const original=ctxView.entries.find(e=>Number(e.id)===projected[i-1]!.entryId);
+    if (entry?.byTaskId!==undefined && original?.byTaskId===entry.byTaskId) {
+      projected.splice(i,1);
+      if (projected[i]?.role==="assistant") projected[i]!.continuation=true;
+    }
+  }
   const interrupted = ctxView.entries.flatMap(entry => {
     if (!AssistantEntry.is(entry) || edited.has(entry.id)) return [];
     return (entry.model ?? []).flatMap(message => {

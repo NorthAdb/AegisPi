@@ -1,6 +1,6 @@
 # v4 开发与验收手册
 
-> v5 分支请先看[候选说明与验证范围](../planning/V5-M8-RESULTS.md)和[全新安装与配对恢复](../planning/V5-INSTALLATION.md)。以下保留 v4 记录。
+> 以下为 v4 记录。v5.1 查[交付审查](../v5.1/RESULTS.md#delivery)，v5.0 使用查[该版指南](https://github.com/NorthAdb/AegisPi/blob/v5.0.0/docs/planning/V5-INSTALLATION.md)。
 
 [当前任务](README.md) · [源码与架构](ARCHITECTURE.md) · [按功能运行测试](../../tests/README.md) · [架构决策](../README.md#架构决策)
 
@@ -60,13 +60,13 @@ v4.1.0 使用 **v25** 治理库，迁移对照 v4.0.1 为 v24。从 [`openGovern
 
 | 引入版本与定义 | 持久化与验证 |
 |---|---|
-| [v21](../../src/governance/wiki-index-schema.ts) | 文档版本、块与 FTS 属于可重建索引。宿主限制和撤权记录独立保存，重建索引不得恢复权限 |
-| [v22](../../src/governance/wiki-revision-schema.ts) | 结论、锚点和修订历史属于权威记录。以主体、项目、Vault、真实来源类型及 ID、规范目标路径识别提案序列。新增修订记录，按序列和修订号唯一，每版有独立 ID。基线、候选、证据与授权版本相同的重试复用结果。原待审失效与追加新版本在同一事务内完成，旧决定只读。旧提案按原 ID 兼容读取，旧审批接口不得绕过新版本校验 |
-| [v23](../../src/governance/research-schema.ts) | 宿主保存任务修订、步骤、成本、停止原因和报告引用，Pi 持有执行检查点。不能仅靠进程内 Map 恢复 |
-| [v24](../../src/governance/watch-schema.ts) | 普通采集继续按 URL 或内容去重。显式复查独立记录来源版本，以主体、项目、Vault、来源及版本号唯一，绑定检查 ID、父版本和内容指纹。重复检查幂等，相同正文可复用，A→B→A 仍保留三次观测和两次变化的历史。按变更事件去重提醒，不能仅用正文哈希 |
-| [v25](../../src/governance/project-schema.ts) | 开发版按 [ADR-0024](../adr/0024-project-context-and-usage.md) 保存项目修订、条目历史、来源、影响与处理记录、补贴正文关联及用量归属。旧预留新增列保持空值。用 [中断恢复](../../tests/migration/projects.ts) 和 [配对回退](../../tests/migration/v41-restore.ts) 验证。 |
+| [v21](https://github.com/NorthAdb/AegisPi/blob/5318c4136f1f5e25889cb20676c161edd94779f3/src/governance/wiki-index-schema.ts) | 文档版本、块与 FTS 属于可重建索引。宿主限制和撤权记录独立保存，重建索引不得恢复权限 |
+| [v22](https://github.com/NorthAdb/AegisPi/blob/5318c4136f1f5e25889cb20676c161edd94779f3/src/governance/wiki-revision-schema.ts) | 结论、锚点和修订历史属于权威记录。以主体、项目、Vault、真实来源类型及 ID、规范目标路径识别提案序列。新增修订记录，按序列和修订号唯一，每版有独立 ID。基线、候选、证据与授权版本相同的重试复用结果。原待审失效与追加新版本在同一事务内完成，旧决定只读。旧提案按原 ID 兼容读取，旧审批接口不得绕过新版本校验 |
+| [v23](https://github.com/NorthAdb/AegisPi/blob/5318c4136f1f5e25889cb20676c161edd94779f3/src/governance/research-schema.ts) | 宿主保存任务修订、步骤、成本、停止原因和报告引用，Pi 持有执行检查点。不能仅靠进程内 Map 恢复 |
+| [v24](https://github.com/NorthAdb/AegisPi/blob/5318c4136f1f5e25889cb20676c161edd94779f3/src/governance/watch-schema.ts) | 普通采集继续按 URL 或内容去重。显式复查独立记录来源版本，以主体、项目、Vault、来源及版本号唯一，绑定检查 ID、父版本和内容指纹。重复检查幂等，相同正文可复用，A→B→A 仍保留三次观测和两次变化的历史。按变更事件去重提醒，不能仅用正文哈希 |
+| [v25](https://github.com/NorthAdb/AegisPi/blob/5318c4136f1f5e25889cb20676c161edd94779f3/src/governance/project-schema.ts) | 开发版按 [ADR-0024](../adr/0024-project-context-and-usage.md) 保存项目修订、条目历史、来源、影响与处理记录、补贴正文关联及用量归属。旧预留新增列保持空值。用 [中断恢复](https://github.com/NorthAdb/AegisPi/blob/5318c4136f1f5e25889cb20676c161edd94779f3/tests/migration/projects.ts) 和 [配对回退](https://github.com/NorthAdb/AegisPi/blob/5318c4136f1f5e25889cb20676c161edd94779f3/tests/migration/v41-restore.ts) 验证。 |
 
-**迁移验收。** 覆盖空库、v19 旧数据、重复打开、中断恢复与配对备份还原。核对 [v19 迁移](../../tests/migration/governance-v19.ts)、[Vault](../../tests/security/trust-profile-and-vault-writer.ts)、[基础层](../../tests/governance/storage-and-budget.ts)、[R14A](../../tests/browser/workspace-and-memory.ts) 与 [R14C](../../tests/security/path-jail-and-trace.ts) 的固定版本断言和输出。历史夹具保留当时预期，当前库精确断言目标版本，禁止统一放宽为 `>= 19`。 升级和回退按 [ADR-0019](../adr/0019-pi-sdk-upgrade.md) 及[停机备份与恢复](OPERATIONS.md#backup)执行。禁止使用旧版直接打开升级后的双库。
+**迁移验收。** 覆盖空库、v19 旧数据、重复打开、中断恢复与配对备份还原。核对 [v19 迁移](https://github.com/NorthAdb/AegisPi/blob/5318c4136f1f5e25889cb20676c161edd94779f3/tests/migration/governance-v19.ts)、[Vault](../../tests/security/trust-profile-and-vault-writer.ts)、[基础层](../../tests/governance/storage-and-budget.ts)、[R14A](../../tests/browser/workspace-and-memory.ts) 与 [R14C](../../tests/security/path-jail-and-trace.ts) 的固定版本断言和输出。历史夹具保留当时预期，当前库精确断言目标版本，禁止统一放宽为 `>= 19`。 升级和回退按 [ADR-0019](../adr/0019-pi-sdk-upgrade.md) 及[停机备份与恢复](OPERATIONS.md#backup)执行。禁止使用旧版直接打开升级后的双库。
 
 **旧库兼容专项。** 保留可读取 `ae1b43e` 的 Git 历史，运行 `node tests/migration/v41-restore.ts`。核对隔离升级及重启、不同版本的独立空目录恢复、Vault 许可失效、快照前后 `UNKNOWN` 的差异和双库身份。旧程序能否启动不能用来判断版本兼容。另用 `node tests/runtime/project-disclosure.ts` 验证重启后旧背景不可续用及新会话确认。
 
@@ -357,7 +357,7 @@ v4.1 新增入口由 [v41 双端清单](../../tests/README.md#v41-ci)串行执�
 | ID | 必须验证 |
 |---|---|
 | G01 | 路径、DNS Pin、扫描、凭据隔离、严格档、预算、原典硬只读、不可逆副作用防重发保持。用 B04 比较前后，调整边界须先有 ADR |
-| G02 | 复用[影子回放](../../src/runtime/shadow-replay.ts)，工具输入匹配、录制输出复用、检索污染与最终答案分别断言。注入工具相同但回答错误、主例修复邻题退化、无参考三种情形。相邻问题失败不能被总分覆盖 |
+| G02 | 复用[影子回放](https://github.com/NorthAdb/AegisPi/blob/5318c4136f1f5e25889cb20676c161edd94779f3/src/runtime/shadow-replay.ts)，工具输入匹配、录制输出复用、检索污染与最终答案分别断言。注入工具相同但回答错误、主例修复邻题退化、无参考三种情形。相邻问题失败不能被总分覆盖 |
 | G03 | 比较实验禁止触及真实工作区、外部写入和记忆。区分缓存、模型成本、重复调用与未运行。日志和公开夹具脱敏 |
 | G04 | Windows 与 Linux 使用锁定版本，保留分层、冻结、完整性、类型、Web 构建、相关阶段与 Docker 生命周期回归。在[分层检查](../../tests/suites/regression.ts)中把 `src/cli/` 识别为外层入口。验证 [trace.ts](../../src/cli/trace.ts) 现有导入通过，CLI 直连能力层和内层反向导入 CLI 均失败。新增 CLI 另验导入副作用。沿用 [CI](../../.github/workflows/ci.yml) |
 | G05 | 按[工作台要求](#ui)独立签收。改动后复验对应路径的视觉、交互、授权与错误恢复，涉及持续关注时做全流程复验 |

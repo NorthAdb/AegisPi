@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { prepareProject, withPulses } from "./prepare.ts";
+import { prepareProject, withPresence, pageHeaders } from "./prepare.ts";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -11,9 +11,17 @@ import { createProjectStore } from "../../src/governance/project-store.ts";
 
 import { projectSources } from "../../src/runtime/project-sources.ts";
 import { directoryPin, managedRecord } from "../../src/governance/managed-directory.ts";
+import { currentLocalSubmission } from "../../src/runtime/foreground/lease.ts";
 
 const dir = mkdtempSync(join(tmpdir(),"m6-host-"));
-const root = realpathSync.native(mkdtempSync(resolve("aegis-repair-")));
+// The history test owns a fresh wrapping key. Never use personal Linux credentials.
+delete process.env.AEGISPI_MASTER_KEY;
+process.env.XDG_CONFIG_HOME=join(dir,"config");
+const imeOnly=process.argv.includes("--ime-only");
+const sleepOnly=process.argv.includes("--sleep-only");
+const handsOn=process.argv.includes("--hands-on") || sleepOnly || imeOnly;
+// Keep interrupted manual fixtures outside the candidate checkout.
+const root = realpathSync.native(mkdtempSync(resolve(handsOn?"..":".","aegis-repair-")));
 const vault = join(dir,"vault");
 mkdirSync(vault);
 writeFileSync(join(root,"sum.cjs"),"module.exports = n => n > 100 ? n - 1 : n;");
@@ -49,11 +57,44 @@ try {
 
     const { projectId, conv, conversationId, runtimeEpoch, id, can, names, chatKey, selection, allow } = await prepareProject(host, root, post);
     const store = createProjectStore(db,()=>true,projectSources(host,owner));
-    const browser = process.argv.includes("--browser") ?
-      await (await import("../../tests/support/cli-helpers.ts")).launchReliableHeadlessBrowser() : undefined;
-    try {
-    if (!browser) await post("projects/context",{conversationId,runtimeEpoch,selection:{...allow,acceptAccountRisk:true}});
+    const minimize=process.argv.includes("--minimize");
+    const switchApp=process.argv.includes("--switch-app");
+    if(handsOn) {
+      assert.equal(process.platform,"win32");
+      assert.equal([imeOnly,sleepOnly,process.argv.includes("--hands-on")].filter(Boolean).length,1);
+      console.log("MANUAL 正在打开隔离浏览器，请等待蓝色提示。");
+    }
+    const browser = minimize || switchApp || handsOn ? await (await import("../../tests/support/cli-helpers.ts")).launchWindowBrowser() :
+      process.argv.includes("--browser") ? await (await import("../../tests/support/cli-helpers.ts")).launchReliableHeadlessBrowser() : undefined;
+    manualRun: try {
+    if(handsOn && browser) {
+      // CDP visibility alone also passes for a browser started with SW_HIDE.
+      const pid=browser.child.pid;
+      assert(pid);
+      const visible=execFileSync(join(process.env.SystemRoot!,"System32/WindowsPowerShell/v1.0/powershell.exe"),
+        ["-NoProfile","-NonInteractive","-Command",
+          "$p=Get-Process -Id "+pid+"; for($i=0;$i -lt 40;$i++){ $p.Refresh(); "+
+          "if($p.MainWindowHandle -ne 0){'visible';break}; Start-Sleep -Milliseconds 100 }"],
+        {windowsHide:true,timeout:10000,encoding:"utf8"});
+      if(visible.trim()!=="visible") throw Error("Windows browser window not visible");
+      console.log("MANUAL Windows 已检测到独立浏览器窗口。若被遮挡，请用 Alt+Tab 切到测试浏览器。");
+    }
+    const history=(action:string,selected?:string,status=200)=>post("projects/context",{conversationId,runtimeEpoch,
+      selection:{mode:"directoryHistory",projectId,revision:store.get(owner,projectId).revision,action,selected}},status);
     if (!browser) {
+      for (const action of ["enable","list","read"]) await history(action,undefined,409);
+      for (const action of ["status","disable","clear"]) {
+        const {directory}=await history(action);
+        assert(!directory.status.enabled && !directory.detail);
+        assert.deepEqual(directory.items,[]);
+      }
+      await post("projects/context",{conversationId,runtimeEpoch,selection:{...allow,acceptAccountRisk:true}});
+      assert(!(await history("list")).directory.status.enabled);
+      assert((await history("enable")).directory.status.enabled);
+      const count=(await fake.stats()).totalPhysicalRequests;
+      await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey:"without-proof",content:"test"},409);
+      assert.equal(db.prepare("SELECT count(*) n FROM chat_commands WHERE chat_key='without-proof'").get()?.n,0);
+      assert.equal((await fake.stats()).totalPhysicalRequests,count);
       await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey:"invalid",content:"test",attachmentIds:[]},400);
       assert.equal(db.prepare("SELECT count(*) n FROM chat_commands WHERE chat_key='invalid'").get()?.n,0);
     }
@@ -88,10 +129,65 @@ try {
         await clickConsole(page,"[data-nav-view=chat]");
       await clickConsole(page,'[data-conversation-item="'+conversationId+'"]');
       await clickConsole(page,"[data-chat-input]");
+      if(imeOnly || process.argv.includes("--hands-on")) {
+        await page.send("Page.bringToFront");
+        const sent=await fake.stats();
+        const commands=()=>db.prepare("SELECT count(*) n FROM chat_commands").get()!.n;
+        const before=commands();
+        await page.evalJs(`(()=>{
+          const input=document.querySelector('[data-chat-input]');
+          const tip=document.createElement('aside');
+          tip.popover='manual';
+          tip.style='position:fixed;inset:8px auto auto 5%;margin:0;padding:16px;background:#10233b;color:white';
+          tip.id='manual-check';
+          tip.textContent='请用系统中文输入法在聊天框输入「学习」，用空格选词，不要发送。';
+          document.body.append(tip);
+          tip.showPopover();
+          let matched=false;
+          input.addEventListener('compositionstart',e=>{
+            if(!e.isTrusted)return;
+            matched=false;
+            tip.dataset.started='1';tip.dataset.composed='0';
+            tip.textContent='已检测到输入法，请用空格选「学习」。';
+          });
+          input.addEventListener('compositionend',e=>{
+            // Edge can finish an IME edit with an untrusted compositionend.
+            // Require the trusted composing input itself to establish the value.
+            if(!tip.dataset.started)return;
+            delete tip.dataset.started;
+            const ok=matched && e.data==='学习' && input.value==='学习';
+            tip.dataset.composed=ok?'1':'0';
+            tip.textContent=ok?'已识别「学习」，正在检查有无误发送。':'请清空后重新打 xuexi，空格选「学习」。';
+          });
+          input.addEventListener('input',e=>{
+            if(tip.dataset.started)matched=e.isTrusted && e.isComposing &&
+              e.inputType==='insertCompositionText' && input.value==='学习';
+            if(!e.isTrusted || input.value!=='学习' || e.inputType==='insertFromPaste')tip.dataset.composed='0';
+            if(!tip.dataset.started && tip.dataset.composed!=='1')
+              tip.textContent='请清空后用中文输入法打 xuexi，空格选「学习」，请勿粘贴。';
+          });
+          input.focus();
+        })()`);
+        console.log("MANUAL 请在带蓝色提示的测试窗口输入「学习」，请勿按回车。");
+        await page.waitFor("document.querySelector('#manual-check')?.dataset.composed==='1' && document.querySelector('[data-chat-input]')?.value==='学习'",120000);
+        await new Promise(resolve=>setTimeout(resolve,800));
+        assert(await page.evalJs("document.querySelector('[data-chat-input]')?.value==='学习'"));
+        assert.equal(commands(),before);
+        assert.equal((await fake.stats()).totalPhysicalRequests,sent.totalPhysicalRequests);
+        await page.evalJs("document.querySelector('#manual-check').remove();document.querySelector('[data-chat-input]').select()");
+        console.log("PASS human IME composition, no admission or request");
+        if(imeOnly) break manualRun;
+      }
+      if(handsOn) console.log("MANUAL 正在自动准备睡眠测试，约一分钟。请等出现睡眠提示后再操作。");
       await page.send("Input.insertText",{text:task});
       await clickConsole(page,"[data-chat-project] summary");
       const panel = "[data-managed-files]";
       await clickConsole(page,panel+" summary");
+      await clickConsole(page,panel+" [data-file-history] summary");
+      await page.waitFor("document.querySelector('[data-file-history]')?.innerText.includes('全实例已关闭')");
+      assert(!await page.evalJs("!!document.querySelector('[data-file-history] [data-history-toggle], [data-file-history] pre')"));
+      await clickConsole(page,panel+" [data-file-history] summary");
+      await page.waitFor("!document.querySelector('[data-file-history] button')");
       await clickConsole(page,panel+" input");
       await page.send("Input.insertText",{text:root});
       assert.equal(await page.evalJs("document.querySelector('[data-managed-files] select').value"),"");
@@ -106,15 +202,19 @@ try {
       await clickConsole(page,panel+" button");
       await page.waitFor("document.querySelector('[data-managed-files] summary')?.innerText.includes('可信本机')");
       await page.send("Emulation.setDeviceMetricsOverride",{width:1280,height:860,deviceScaleFactor:1,mobile:false});
-      console.log("before send",await page.evalJs("JSON.stringify([document.querySelector('[data-chat-input]')?.value,document.querySelector('[data-action=send-chat]')?.disabled, document.querySelector('[data-chat-project]')?.open])"));
+      assert((await history("enable")).directory.status.enabled);
+      assert.equal(await page.evalJs("document.querySelector('[data-chat-input]')?.value==="+JSON.stringify(task)),true);
       if (await page.evalJs("document.querySelector('[data-chat-project]')?.open")) await clickConsole(page,"[data-chat-project] summary");
       assert.equal(await page.evalJs("document.querySelector('[data-chat-input]')?.value"),task);
+      await page.waitFor("!!document.querySelector('[data-local-binding]') && document.body.innerText.includes('可信本机 · 仅原页任务')");
       await clickConsole(page,"[data-action=send-chat]");
+      await eventually(async()=>names.every(can),15000);
       await page.waitFor("document.querySelector('[data-managed-files]')?.textContent.includes('测试报告通过 1')",60000);
-    } else await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey,content:task});
-    if (browser) await conv.waitForIdle(ctx);
-    else await withPulses(() => post("projects/context",{runtimeEpoch,conversationId,
-      selection:{mode:"directoryPulse",projectId,revision:3}}), () => conv.waitForIdle(ctx));
+      await conv.waitForIdle(ctx);
+    } else await withPresence(post,conversationId,runtimeEpoch,chatKey,task,async()=>{
+      assert(names.every(can));
+      await conv.waitForIdle(ctx);
+    });
     } finally { await reader.cancel(); await collect; }
     const events = Buffer.concat(frames);
     assert(events.includes("data:"));
@@ -132,7 +232,7 @@ try {
       for (const file of files) assert(!readFileSync(join(data,file)).includes(marker),file);
     }
     console.log("checked",events.length,records.length,files);
-    assert(names.every(can));
+    await eventually(async()=>names.every(n=>!can(n)),15000);
     for (const other of ["workspace_read_file","workspace_write_managed","managed_read","codemode","run_worker","bash"])
       assert(!can(other),other);
     const results = (await conv.context(ctx)).messages.filter(m=>m.role==="toolResult");
@@ -155,6 +255,60 @@ try {
       {cwd:root,encoding:"utf8",env:{}});
     assert.deepEqual(JSON.parse(values),[0,99,99,100]);
     assert.equal(readFileSync(join(root,"sum.cjs"),"utf8"),"module.exports = n => n >= 100 ? n - 1 : n;");
+    const originalKey=String(db.prepare("SELECT chat_key FROM chat_commands WHERE conversation_id=? AND status='ADMITTED'").get(conversationId)?.chat_key);
+    const facts=()=>post("conversations/"+conversationId+"/facts",{runtimeEpoch,chatKey:originalKey,files:true});
+    const summary=(await facts()).files;
+    const change=summary?.rows.find((r:{path:string})=>r.path==="sum.cjs");
+    assert(change?.start && change.end && change.start!==change.end && change.end===change.current);
+    assert.deepEqual(change.segments,[{from:change.start,to:change.end,count:1}]);
+    assert.equal(change.changedSince,false);
+    assert.deepEqual((await facts()).files,summary);
+    if (!browser) {
+      for (const mode of ["directoryUndo","directorySave"]) {
+        for(let attempt=0;attempt<2;attempt++) await post("projects/context",{conversationId,runtimeEpoch,
+          selection:{mode,projectId,revision:store.get(owner,projectId).revision,path:"sum.cjs",confirmed:true}},409);
+        assert.equal(readFileSync(join(root,"sum.cjs"),"utf8"),"module.exports = n => n >= 100 ? n - 1 : n;");
+        assert.deepEqual((await facts()).files,summary);
+        assert.equal((await fake.stats()).records.length,records.length);
+      }
+      const changes=(await history("list")).directory.items;
+      assert.equal(changes.length,1);
+      const detail=(await history("read",changes[0].version)).directory.detail;
+      assert.equal(detail.before,"module.exports = n => n > 100 ? n - 1 : n;");
+      assert.equal(detail.after,readFileSync(join(root,"sum.cjs"),"utf8"));
+      assert(!(await history("disable")).directory.status.enabled);
+      assert.equal((await history("clear")).directory.status.used,0);
+      assert.deepEqual((await facts()).files,summary);
+      console.log("PASS encrypted edit, disabled, cleared, task evidence intact");
+      const original=readFileSync(join(root,"sum.cjs"));
+      writeFileSync(join(root,"sum.cjs"),"// external");
+      const changed=(await facts()).files.rows.find((r:{path:string})=>r.path==="sum.cjs");
+      assert(changed.changedSince && changed.end===change.end && changed.current!==change.end);
+      writeFileSync(join(root,"sum.cjs"),original);
+      const restored=(await facts()).files.rows.find((r:{path:string})=>r.path==="sum.cjs");
+      assert(restored.changedSince && restored.current===change.end);
+    }
+    if (browser) {
+      const page=browser.cdp;
+      const {clickConsole}=await import("../../tests/support/browser-evidence.ts");
+      await clickConsole(page,"[data-task-facts] summary");
+      await page.waitFor("document.querySelector('[data-task-facts] [data-task-files]')?.innerText.includes('sum.cjs')");
+      const text=await page.evalJs("document.querySelector('[data-task-facts] [data-task-files]').textContent");
+      await clickConsole(page,"[data-task-facts] summary");
+      await clickConsole(page,"[data-chat-project] summary");
+      await page.evalJs("document.querySelector('[data-file-history]').open=true");
+      await page.waitFor("!!document.querySelector('[data-file-history] button.block')");
+      await page.evalJs("document.querySelector('[data-file-history] button.block').click()");
+      await page.waitFor("document.querySelector('[data-file-history] pre')?.textContent.includes('n >= 100')");
+      await page.evalJs("document.querySelector('[data-file-history]').open=false");
+      await page.waitFor("!document.querySelector('[data-file-history] pre')");
+      assert(!(await history("disable")).directory.status.enabled);
+      await page.evalJs("document.querySelector('[data-recent-task]').open=true");
+      await page.waitFor("document.querySelector('[data-recent-task] [data-task-files]')?.textContent.includes('sum.cjs')");
+      assert.equal(await page.evalJs("document.querySelector('[data-recent-task] [data-task-files]').textContent"),text);
+      await clickConsole(page,"[data-chat-project] summary");
+    }
+    console.log("PASS task baseline, verified edit, end, current and read-only refresh");
     await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey:"other",content:"again"},409);
     if (browser) {
       const {clickConsole} = await import("../../tests/support/browser-evidence.ts");
@@ -198,30 +352,45 @@ try {
       assert.equal(app.host.govDb.prepare("SELECT count(*) n FROM project_receipts WHERE action<>'local_file_verified' AND receipt GLOB 'local/*'").get()!.n,2);
     };
     if (browser) {
-      const { MinimalCdpClient } = await import("../../tests/support/cli-helpers.ts");
+      const { MinimalCdpClient,launchReliableHeadlessBrowser } = await import("../../tests/support/cli-helpers.ts");
       const { clickConsole } = await import("../../tests/support/browser-evidence.ts");
       const endpoint = "http://127.0.0.1:"+browser.debugPort+"/json";
-      const target = await (await fetch(endpoint+"/new?about:blank",{method:"PUT"})).json();
-      const tab = await MinimalCdpClient.connect(target.webSocketDebuggerUrl);
-      await holdTest("close-tab");
-      try {
+      async function startTab(cut:string,remote=endpoint) {
+        const target = await (await fetch(remote+"/new?about:blank",{method:"PUT"})).json();
+        const tab = await MinimalCdpClient.connect(target.webSocketDebuggerUrl);
+        await holdTest(cut);
         await tab.send("Emulation.setDeviceMetricsOverride",{width:1280,height:860,deviceScaleFactor:1,mobile:false});
         await tab.send("Page.navigate",{url:app.origin});
         await tab.waitFor("!!document.querySelector('[data-nav-view=chat]')");
         await tab.send("Page.bringToFront");
-        await clickConsole(tab,'[data-conversation-item="'+second+'"]');
+        const item = '[data-conversation-item="'+second+'"]';
+        const selected = `document.querySelector(${JSON.stringify(item)})?.getAttribute('aria-current')==='true'`;
+        // A new tab may already have restored this conversation. Keep navigation
+        // distinct from the single submission and the subsequent fault injection.
+        await tab.waitFor("document.visibilityState==='visible' && navigator.onLine && document.readyState==='complete'");
+        await tab.waitFor(`!!document.querySelector(${JSON.stringify(item)})`);
+        if (!await tab.evalJs(selected)) await clickConsole(tab,item);
+        await tab.waitFor(selected);
+        console.log("PASS selected fault target",cut);
         await tab.waitFor("document.querySelector('[data-managed-files] summary')?.textContent.includes('可信本机')");
+        assert.equal(await tab.evalJs(selected),true);
         assert.equal(await tab.evalJs("document.visibilityState"),"visible");
         await clickConsole(tab,"[data-chat-input]");
-        await tab.send("Input.insertText",{text:"check after close"});
+        await tab.send("Input.insertText",{text:cut==="close-tab"?"check after close":"check after "+cut});
         await clickConsole(tab,"[data-action=send-chat]");
-        assert((await fake.waitBarrier("close-tab",10000)).arrived);
+        assert((await fake.waitBarrier(cut,10000)).arrived);
+        return {tab,target};
+      }
+      const page = browser.cdp;
+      if(!sleepOnly) {
+      const {tab,target}=await startTab("close-tab");
+      try {
         const admitted = db.prepare("SELECT chat_key,submission_id FROM chat_commands WHERE conversation_id=? AND status='ADMITTED'").all(second);
         assert.equal(admitted.length,1);
         const count = (await fake.stats()).totalPhysicalRequests;
         const otherTab = await browser.cdp.evalJs(`(async()=>{
           const submit=async fields=>{
-            const r=await fetch("/api/conversations/${second}/chat",{method:"POST",headers:{"content-type":"application/json"},
+            const r=await fetch("/api/conversations/${second}/chat",{method:"POST",headers:{"content-type":"application/json","x-aegis-page":"b".repeat(64)},
               body:JSON.stringify({runtimeEpoch:${JSON.stringify(runtimeEpoch)},content:"check after close",...fields})});
             const result=await r.json();
             return [r.status,result.code,result.submissionId??null];
@@ -234,17 +403,200 @@ try {
         assert.equal((await fake.stats()).totalPhysicalRequests,count);
         console.log("PASS second tab, original submission, busy and invalid rejected");
         assert(host.canUseTool(second,"shell"));
+        if(switchApp) {
+          // Distinct installed applications with independent synthetic profiles.
+          const original=process.env.AEGISPI_BROWSER_EXE;
+          assert(original);
+          const {launchWindowBrowser}=await import("../../tests/support/cli-helpers.ts");
+          await tab.waitFor("document.hasFocus()");
+          delete process.env.AEGISPI_BROWSER_EXE;
+          const other=await launchWindowBrowser().finally(()=>{process.env.AEGISPI_BROWSER_EXE=original});
+          try {
+            assert.notEqual(realpathSync.native(other.exe).toLowerCase(),realpathSync.native(browser.exe).toLowerCase());
+            await other.cdp.send("Page.bringToFront");
+            await other.cdp.waitFor("document.hasFocus()");
+            await tab.waitFor("!document.hasFocus()");
+            const started=performance.now();
+            do {
+              await new Promise(resolve=>setTimeout(resolve,500));
+              assert.equal(await other.cdp.evalJs("document.hasFocus()"),true);
+              assert.equal(await tab.evalJs("document.hasFocus()"),false);
+              assert(host.canUseTool(second,"shell"));
+            } while(performance.now()-started<18000);
+            assert.equal((await fake.stats()).totalPhysicalRequests,count);
+            console.log("PASS application switch, original lease and unchanged requests",performance.now()-started);
+          } finally {await other.close()}
+          await tab.send("Page.bringToFront");
+          await tab.waitFor("document.hasFocus()");
+        }
+        if(minimize) {
+          const {windowId}=await tab.send<{windowId:number}>("Browser.getWindowForTarget",{targetId:target.id});
+          const state=async()=> (await tab.send<{bounds:{windowState:string}}>("Browser.getWindowBounds",{windowId})).bounds.windowState;
+          assert.equal(await tab.evalJs("document.visibilityState"),"visible");
+          await tab.send("Browser.setWindowBounds",{windowId,bounds:{windowState:"minimized"}});
+          await tab.waitFor("document.visibilityState==='hidden'");
+          assert.equal(await state(),"minimized");
+          const started=Date.now();
+          await new Promise(resolve=>setTimeout(resolve,18000));
+          assert.equal(await state(),"minimized");
+          assert.equal(await tab.evalJs("document.visibilityState"),"hidden");
+          assert(host.canUseTool(second,"shell"));
+          assert.equal((await fake.stats()).totalPhysicalRequests,count);
+          console.log("PASS minimized app, original lease and unchanged requests",Date.now()-started);
+          await tab.send("Browser.setWindowBounds",{windowId,bounds:{windowState:"normal"}});
+          await tab.waitFor("document.visibilityState==='visible'");
+        }
+        await browser.cdp.send("Page.bringToFront");
+        await tab.waitFor("document.visibilityState==='hidden'");
+        const hiddenAt=Date.now();
+        const probe=await browser.cdp.evalJs(`fetch("/api/conversations/${second}/presence",{
+          method:"POST",headers:{"content-type":"application/json"},
+          body:JSON.stringify({runtimeEpoch:${JSON.stringify(runtimeEpoch)},chatKey:${JSON.stringify(admitted[0]!.chat_key)},
+            proof:"f".repeat(64),close:true})}).then(r=>r.json()).then(v=>v.ok)`);
+        assert.equal(probe,false);
+        await new Promise(resolve=>setTimeout(resolve,18000));
+        assert.equal(await tab.evalJs("document.visibilityState"),"hidden");
+        assert(host.canUseTool(second,"shell"));
+        console.log("PASS original hidden page still active, unrelated close ignored",Date.now()-hiddenAt);
         const closed = await browser.cdp.send<{success:boolean}>("Target.closeTarget",{targetId:target.id});
         assert(closed.success);
+        const closedAt=Date.now();
+        await eventually(async()=>!host.canUseTool(second,"shell"),15000);
+        console.log("PASS foreground lease lost after tab close",Date.now()-closedAt);
         await new Promise(resolve=>setTimeout(resolve,16000));
         assert(!(await (await fetch(endpoint+"/list")).json()).some((t:{id:string})=>t.id===target.id));
         assert(!host.canUseTool(second,"shell"));
       } finally { tab.close(); await fake.releaseBarrier("close-tab"); }
       await next.waitForIdle(ctx);
       noLaunch();
-      const page = browser.cdp;
       assert.equal(await page.evalJs("document.querySelector('[data-chat-input]')?.value"),"analysis draft");
       console.log("PASS closed tab, other draft retained, no dispatch");
+      }
+
+      // Keep the original document alive but unable to answer. A new
+      // document or a late answer must never revive the expired operation.
+      for (const cut of handsOn ? ["sleep"] : ["reload","offline","frozen"]) {
+        const {tab,target}=await startTab(cut);
+        try {
+          const id={...owner,runtimeEpoch,conversationId:second};
+          const lease=await eventually(async()=>currentLocalSubmission(db,id)?.owner?.waiting && currentLocalSubmission(db,id));
+          assert(lease && host.canUseTool(second,"shell"));
+          // Cut during an open challenge. Record the last grant independently
+          // of the time it takes the browser to acknowledge the CDP command.
+          await new Promise(resolve=>setTimeout(resolve,250));
+          assert(lease.owner?.waiting && host.canUseTool(second,"shell"));
+          let until=lease.until;
+          if(cut==="sleep") {
+            await tab.evalJs(`(()=>{
+              const tip=document.createElement("aside");
+              tip.popover='manual';
+              tip.style='position:fixed;inset:8px auto auto 5%;margin:0;padding:16px;background:#10233b;color:white';
+              tip.textContent='现在请从开始菜单让电脑睡眠，至少 20 秒后唤醒。测试不会主动控制电源。';
+              document.body.append(tip);
+              tip.showPopover();
+            })()`);
+            console.log("MANUAL 现在请让电脑睡眠，20 到 30 秒后唤醒。");
+            const begin=Date.now();
+            let sleepAt=begin, lastAuthorized=begin, lost=false;
+            console.log("sleep armed",begin,lease.until);
+            do {
+              sleepAt=Date.now();
+              assert(sleepAt-begin<90000,"no system sleep observed");
+              // Windows may disconnect the page just before suspending.
+              // Track this separately and reject any regained authority.
+              if(host.canUseTool(second,"shell")) {
+                assert(!lost,"authority regained before sleep");
+                lastAuthorized=sleepAt;
+              } else lost=true;
+              until=lease.until;
+              await new Promise(resolve=>setTimeout(resolve,100));
+            } while (Date.now()-sleepAt<16000);
+            const wake=Date.now();
+            const allowed=host.canUseTool(second,"shell");
+            console.log("wake check",{sleepAt,lastAuthorized,wake,until,observed:lease.until,allowed});
+            assert(sleepAt-lastAuthorized<3000 && !allowed && lease.until===until && until<=sleepAt+15000);
+            noLaunch();
+            console.log("MANUAL 已唤醒，正在核对系统事件和原任务权限，请保留窗口。");
+            // A scheduler pause or a wall-clock jump alone is not sleep evidence.
+            await new Promise(resolve=>setTimeout(resolve,2000));
+            const events=execFileSync(join(process.env.SystemRoot!,"System32/WindowsPowerShell/v1.0/powershell.exe"),
+              ["-NoProfile","-NonInteractive","-Command",
+                "$from=[DateTimeOffset]::FromUnixTimeMilliseconds("+begin+").LocalDateTime; "+
+                "Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Microsoft-Windows-Kernel-Power';Id=42,107,506,507;StartTime=$from} -Oldest | ForEach-Object { $_.Id }"],
+              {windowsHide:true,timeout:10000,encoding:"utf8"});
+            assert.match(events.trim(),/^(42\s+107|506\s+507)$/);
+            console.log("PASS system sleep and resume, first check denied",wake-sleepAt,"ms",events.trim().split(/\s+/));
+          }
+          const network=(offline:boolean)=>tab.send("Network.emulateNetworkConditions",{
+            offline,latency:0,downloadThroughput:-1,uploadThroughput:-1});
+          if (cut==="reload") await tab.send("Page.reload");
+          if (cut==="offline") {await tab.send("Network.enable");await network(true)}
+          if (cut==="frozen") await tab.send("Page.setWebLifecycleState",{state:"frozen"});
+          const at=Date.now();
+          while (host.canUseTool(second,"shell")) {
+            assert(Date.now()-at<15000);
+            await new Promise(resolve=>setTimeout(resolve,until-Date.now()>250 ? 75 : 5));
+          }
+          const elapsed=Date.now()-at;
+          assert.equal(lease.until,until);
+          assert(until<=at+15000 && elapsed<=15000);
+          if (cut==="offline") await network(false);
+          if (cut==="frozen") await tab.send("Page.setWebLifecycleState",{state:"active"});
+          if(!sleepOnly) await tab.waitFor("!!document.querySelector('[data-nav-view=chat]')");
+          await new Promise(resolve=>setTimeout(resolve,3200));
+          assert(!currentLocalSubmission(db,id) && !host.canUseTool(second,"shell"));
+          if(cut!=="sleep") console.log("PASS page loss",cut,"last lease remaining ms",lease.until-at,"observed loss ms",elapsed);
+        } catch(error) {
+          console.error("foreground check failed",cut,error);
+          throw error;
+        } finally {
+          // The standalone sleep case owns the entire browser. Keep the original
+          // tab open through the no-dispatch check, then close via browser.close.
+          try {
+            if(!sleepOnly) await page.send("Target.closeTarget",{targetId:target.id});
+          } finally { tab.close(); await fake.releaseBarrier(cut); }
+          if(!sleepOnly) {
+          // closeTarget acknowledges the request before the old tab disappears.
+          await eventually(async()=>!(await (await fetch(endpoint+"/list")).json())
+            .some((entry:{id:string})=>entry.id===target.id));
+          await page.send("Page.bringToFront");
+          await page.waitFor("document.visibilityState==='visible' && navigator.onLine");
+          }
+        }
+        await next.waitForIdle(ctx);
+        noLaunch();
+        if(sleepOnly) {
+          assert(!host.canUseTool(second,"shell"));
+          console.log("PASS sleep task settled, no launch or revived authority");
+          break manualRun;
+        }
+      }
+
+      const isolated=await launchReliableHeadlessBrowser();
+      try {
+        const equals=cookie.indexOf("=");
+        await isolated.cdp.send("Network.setCookie",{url:app.origin,name:cookie.slice(0,equals),value:cookie.slice(equals+1),httpOnly:true});
+        const loss=await startTab("process-exit","http://127.0.0.1:"+isolated.debugPort+"/json");
+        try {
+          const id={...owner,runtimeEpoch,conversationId:second};
+          const lease=await eventually(async()=>currentLocalSubmission(db,id)?.owner?.waiting && currentLocalSubmission(db,id));
+          assert(lease && host.canUseTool(second,"shell"));
+          const until=lease.until;
+          const at=Date.now();
+          assert(isolated.child.kill("SIGKILL"));
+          await eventually(async()=>!host.canUseTool(second,"shell"),15000);
+          const elapsed=Date.now()-at;
+          assert(lease.until===until && elapsed<=15000);
+          await eventually(async()=>isolated.child.exitCode!==null || isolated.child.signalCode!==null,5000);
+          assert.equal(await page.evalJs("document.querySelector('[data-chat-input]')?.value"),"analysis draft");
+          console.log("PASS browser process exit, other browser alive, observed loss ms",elapsed);
+        } finally {loss.tab.close()}
+      } finally {
+        await isolated.close();
+        await fake.releaseBarrier("process-exit");
+      }
+      await next.waitForIdle(ctx);
+      noLaunch();
 
       // A fresh explicit task on the remembered binding. Stop only after the child has actually run.
       const marker = join(root,"started");
@@ -328,6 +680,20 @@ try {
       store.save(owner,{action:"continuity",receipt:"stop",projectId,expectedRevision:store.get(owner,projectId).revision,
         choice:{kind:"revoke",grantId:one.local!.delegate}});
       assert(!can("shell"));
+      const stopAll={mode:"directoryStopAll",projectId,revision:store.get(owner,projectId).revision};
+      await context(stopAll);
+      const revoked=(grant:string)=>db.prepare("SELECT revoked_at FROM continuity_grants WHERE grant_id=?").get(grant)?.revoked_at;
+      for (const grant of [two.read,two.write,two.disclose,two.local!.directory,two.local!.delegate])
+        assert(revoked(grant!));
+      assert.equal(revoked(one.read!),null);
+      const management=async(action:string,status=200)=>post("projects/context",{conversationId:second,runtimeEpoch,
+        selection:{mode:"directoryHistory",projectId,revision:store.get(owner,projectId).revision,action}},status);
+      for (const action of ["enable","list","read"]) await management(action,409);
+      const usage=(await management("status")).directory;
+      assert(usage.status.used>0 && !usage.status.enabled && !usage.items.length && !usage.detail);
+      assert.equal((await management("clear")).directory.status.used,0);
+      console.log("PASS owner cleanup after withdrawal without history access");
+      console.log("PASS withdraw this directory only, other binding grants unchanged");
     } else {
       await post("auth/logout",{});
       assert(!can("read"));
@@ -340,7 +706,7 @@ try {
       const history = (await previous!.context(ctx)).messages.filter(m=>m.role==="toolResult");
       assert.deepEqual(history.map(m=>[m.toolName,m.toolCallId]),results.map(m=>[m.toolName,m.toolCallId]));
       await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey:"reopened",content:"retry"},409);
-      const nextChat = (chatKey:string)=>post("conversations/"+second+"/chat",{runtimeEpoch,chatKey,content:"read source"});
+      const nextChat = (chatKey:string)=>post("conversations/"+second+"/chat",{runtimeEpoch,chatKey,content:"read source"},200,pageHeaders());
       const reopened = await app.host.harness.conversation(next.id,ctx);
       for (const key of ["remember-a","remember-b"]) {
         await fake.queue({scripts:[{kind:"tool_call",modelId:router,
@@ -354,7 +720,7 @@ try {
             const retry = await nextChat(key);
             assert(retry.idempotentReplay && retry.submissionId===original.submissionId);
             const endpoint = "conversations/"+second+"/chat";
-            const busy = await post(endpoint,{runtimeEpoch,chatKey:"busy",content:"other"},409);
+            const busy = await post(endpoint,{runtimeEpoch,chatKey:"busy",content:"other"},409,pageHeaders());
             assert.equal(busy.code,"conversation_busy");
             await post(endpoint,{runtimeEpoch,chatKey:"bad",content:"other",attachmentIds:[]},400);
             assert(app.host.canUseTool(second,"read"));
@@ -398,9 +764,7 @@ try {
                 {name,id:key+i,arguments:{path:"absent.cjs"}}) :
               {name,id:key+i,arguments:stalled ? {path:"sum.cjs"} : {...args}}
           }))});
-          await nextChat(key);
-          await withPulses(() => context({mode:"directoryPulse",projectId,revision:5}),
-            () => reopened!.waitForIdle(ctx));
+          await withPresence(post,second,runtimeEpoch,key,"read source",() => reopened!.waitForIdle(ctx));
           await app.host.readConversationLiveState(second);
           const arrivals = (await fake.stats()).records.slice(before);
           const reason = stalled ? "watchdog_loop" : "turn_limit";
@@ -507,12 +871,12 @@ try {
       app.host.config.onAfterChatGovRegister = ()=>{throw Error("synthetic lost admission");};
       try {
         const response = await fetch(app.origin+"/api/"+endpoint,{method:"POST",
-          headers:{origin:app.origin,cookie,"content-type":"application/json"},body:JSON.stringify(original)});
+          headers:{origin:app.origin,cookie,...pageHeaders(),"content-type":"application/json"},body:JSON.stringify(original)});
         await response.arrayBuffer();
         assert.equal(response.status,500);
       } finally { delete app.host.config.onAfterChatGovRegister; }
       for (const key of ["registered","pending"]) {
-        assert.equal((await post(endpoint,{...original,chatKey:key},409)).code,"local_admission_unconfirmed");
+        assert.equal((await post(endpoint,{...original,chatKey:key},409,pageHeaders())).code,"local_admission_unconfirmed");
         assert.equal((await post(endpoint,original,202)).status,"PENDING_RECONCILE");
       }
       assert.equal((await fake.stats()).totalPhysicalRequests,count);

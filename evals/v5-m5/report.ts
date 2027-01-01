@@ -145,9 +145,27 @@ try {
           await clickConsole(page,'[data-conversation-item="'+conversationId+'"]');
           await clickConsole(page,"[data-chat-project] summary");
           await clickConsole(page,"[data-managed-files] summary");
-          await clickConsole(page,"[data-managed-files] button");
+          const initialCount=(await fake.stats()).totalPhysicalRequests;
+          await clickConsole(page,"[data-list-files]");
           await page.waitFor("document.querySelector('[data-managed-files]')?.innerText.includes('Agent 产物 · result.csv')");
-          await clickConsole(page,"[data-managed-files] fieldset > div:last-of-type button");
+          await clickConsole(page,'[data-preview-file="result.csv"]');
+          await page.waitFor("document.querySelector('[data-file-review] table')?.innerText.includes('13005')");
+          assert.equal(await page.evalJs("document.querySelectorAll('[data-file-review] tr').length"),4);
+          await clickConsole(page,"[data-file-review] input");
+          await page.send("Input.insertText",{text:"13005"});
+          await page.waitFor("document.querySelector('[data-file-review] pre')?.textContent==='2  E,13005'");
+          await page.send("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",windowsVirtualKeyCode:27});
+          await page.send("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",windowsVirtualKeyCode:27});
+          await page.waitFor("!document.querySelector('[data-file-review]')");
+          await clickConsole(page,'[data-preview-file="result.csv"]');
+          await page.waitFor("!!document.querySelector('[data-file-review] select')");
+          await page.evalJs("(()=>{const s=document.querySelector('[data-file-review] select');s.selectedIndex=1;s.dispatchEvent(new Event('change',{bubbles:true}))})()");
+          await page.waitFor("document.querySelector('[data-file-review] pre')?.textContent.includes('- E,13005')");
+          await page.send("Emulation.setDeviceMetricsOverride",{width:390,height:780,deviceScaleFactor:1,mobile:false});
+          await clickConsole(page,"[data-close-review]");
+          await page.send("Emulation.setDeviceMetricsOverride",{width:1280,height:800,deviceScaleFactor:1,mobile:false});
+          assert.equal((await fake.stats()).totalPhysicalRequests,initialCount);
+          await clickConsole(page,'[data-reference-file="result.csv"]');
           await page.waitFor("document.body.innerText.includes('受管引用 · result.csv')");
           assert.ok(await page.evalJs("document.body.innerText.includes('另存回复到工作区')"));
           console.log("browser: verified report, reply and version chip");
@@ -155,6 +173,11 @@ try {
       }
       const page = (await select({mode:"directoryFiles",revision:3})).directory;
       assert.deepEqual(page.hits.filter((h:{artifact:boolean})=>h.artifact).map((h:{path:string})=>h.path),["result.csv"]);
+      const selected=[{path:saved.path,version:saved.version}];
+      const inspect={mode:"directoryInspect",revision:3,selected};
+      assert.equal((await select(inspect)).directory.items[0].content,expected);
+      await select({...inspect,selected:[{path:saved.path,version:found.hits[0].version}]},409);
+      await select({...inspect,selected:[...selected,...selected,...selected]},409);
       const snapshot = await fetch(origin+"/api/conversations/"+conversationId+"/snapshot",{headers:{cookie}});
       assert.equal(snapshot.status,200);
       const summary = await snapshot.text();
@@ -188,6 +211,11 @@ try {
       await select({mode:refund?"directoryStopDisclosure":"directoryStopRead",revision:4});
       assert.ok(!can("managed_read"));
       if (!refund) await post(endpoint,proposal,403);
+      const deniedRead=await fetch(origin+"/api/projects/context",{method:"POST",headers:{cookie,origin,"content-type":"application/json"},
+        body:JSON.stringify({...identity,selection:{projectId,...inspect,revision:5}})});
+      assert.ok([403,409].includes(deniedRead.status));
+      assert.ok(!(await deniedRead.text()).includes("13005"));
+      for (const [i,text] of inputs.entries()) assert.equal(readFileSync(path.join(dir,i+".csv"),"utf8"),text);
       const after = (await fake.stats()).totalPhysicalRequests;
       await post("conversations/"+conversationId+"/chat",{runtimeEpoch:host.runtimeEpoch,chatKey:"blocked",content:"核对",
         managedFile:{path:saved.path,version:saved.version}},409);

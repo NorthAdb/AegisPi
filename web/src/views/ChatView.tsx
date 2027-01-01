@@ -1,3 +1,7 @@
+import { useProjectRefresh } from "../client/projects";
+import { StudyNote,type StudyChoices,type StudyIntent } from "../components/StudyNote";
+import { keepForeground } from "../client/foreground";
+import { TaskFacts } from "../components/TaskFacts";
 import { ProjectHighlight } from "./ProjectLinks";
 import { FirstChat, RecentProjects } from "./FirstChat";
 import { ChatProject } from "./ChatProject";
@@ -7,6 +11,7 @@ import { billLabel, hasBill } from "../client/billing";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   api,
+  chatAdmission,
   extractPlainMessageText,
   formatPromptCache,
   type ConversationItem,
@@ -22,7 +27,8 @@ import { ChatAttachmentCards } from "../components/ChatAttachments";
 import { SaveAnswerToWorkspaceModal, WorkspaceReferenceModal } from "../components/ChatWorkspaceBridge";
 import { useChatAttachments } from "./useChatAttachments";
 import { useConversationStream } from "./useConversationStream";
-import { clearDraft, draftKey, readDraft, writeDraft } from "../client/tab-drafts";
+import { chatFingerprint, draftKey, forgetRetry, rememberRetry, retries } from "../client/tab-drafts";
+import { currentSession } from "../client/request";
 
 import { Button, Composer, CopyButton, Modal, TextArea } from "@earendil-works/elanor-react";
 import { ActivityPanel, ActivityTicker, chatTurns, toolActivityLabel, TOOL_LABELS, WorkerToolElapsed } from "../components/ChatActivity";
@@ -62,7 +68,9 @@ function deriveNoteTitle(markdown: string, fallback: string): string {
   return firstLine.slice(0, 60);
 }
 
+type StartMode = "resume" | "home" | "blank";
 interface ChatViewProps {
+  start: {mode:StartMode;blank:boolean;inboxCount:number;reminders:number;inbox:()=>void;choose:(value:StartMode)=>void};
   principalId: string;
   activeRuntimeEpoch: string;
   conversations: ConversationItem[];
@@ -93,6 +101,7 @@ interface ChatViewProps {
 }
 
 export const ChatView: React.FC<ChatViewProps> = ({
+  start,
   principalId,
   activeRuntimeEpoch,
   conversations,
@@ -124,17 +133,21 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const { clockOffset, snapshot, setSnapshot, sseStatus, selectionGenRef, reloadSnapshot } = useConversationStream(
     principalId, selectedConversationId, selected?.runtimeEpoch ?? activeRuntimeEpoch, setChatError, setChatFeedback,
   );
-  const [workspaceAccess, setWorkspaceAccess] = useState<{ id: string; paused: boolean; analysis:boolean; canRead:boolean }>();
+  const studyChoices:StudyChoices=useRef(null);
+  const [studyIntent,setStudyIntent]=useState<StudyIntent>();
+  const [workspaceAccess, setWorkspaceAccess] = useState<{ id: string; paused: boolean; analysis:boolean; trusted:boolean; canRead:boolean }>();
+  const [accessRevision,refreshAccess]=React.useReducer(n=>n+1,0);
+  useProjectRefresh(refreshAccess,()=>setWorkspaceAccess(undefined));
   const [switchingAccess, setSwitchingAccess] = useState(false);
   useEffect(() => {
     let active = true;
-    if (!selectedConversationId || !onOpenWorkspaceSettings || settingsOpen) return;
+    if (!selectedConversationId || !onOpenWorkspaceSettings || settingsOpen || switchingAccess || document.hidden || !navigator.onLine) return;
     void api.workspaceAccess(selectedConversationId, activeRuntimeEpoch)
       .then(access => {
         if (active && access.data.ok) setWorkspaceAccess({ id: selectedConversationId, ...access.data });
       }).catch(() => {});
     return () => { active = false; };
-  }, [selectedConversationId, activeRuntimeEpoch, settingsOpen]);
+  }, [selectedConversationId, activeRuntimeEpoch, settingsOpen, accessRevision, switchingAccess]);
   const [memoryContext, setMemoryContext] = useState<MemoryModelContext | null>(null);
   const [sending, setSending] = useState(false);
   const [steer, setSteer] = useState(false);
@@ -398,6 +411,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
       chatInput.trim(),
     ].filter(Boolean).join("\n");
     const attachmentIds = continuation ? [] : getAttachmentIds();
+    const learning=!continuation && !attachmentIds.length && !references.length && !managedFile &&
+      !foreground?.running && studyChoices.current;
     if (creatingConversation || switchingAccess || (!content && !attachmentIds.length) || (attachmentIds.length > 0 && (!attachmentEnabled || !authorizedAttachments)) ||
         !selectedConversationId || isUploading() || inFlight.current || messageActionInFlight.current) return;
     inFlight.current = true;
@@ -407,13 +422,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
     setChatError(null);
     const whenBusy = foreground?.running && steer ? "steer" : undefined;
     const storageKey = draftKey(principalId, epoch, selectedConversationId, "retry", whenBusy);
+    const session = currentSession();
     try {
-      const bytes = new TextEncoder().encode(JSON.stringify(managedFile && !continuation ? [content,attachmentIds,managedFile] : [content,attachmentIds]));
-      const digest = await crypto.subtle.digest("SHA-256", bytes);
-      const fingerprint = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
-      const saved = readDraft<{ key: string; fingerprint: string }>(storageKey);
-      const chatKey = saved?.fingerprint === fingerprint ? saved.key : "ui2-" + crypto.randomUUID();
-      writeDraft(storageKey, { key: chatKey, fingerprint });
+      const fingerprint = await chatFingerprint(managedFile && !continuation ? [content,attachmentIds,managedFile] : [content,attachmentIds]);
+      if (session !== currentSession()) return;
+      const saved = retries(storageKey).find(r=>r.fingerprint === fingerprint);
+      const chatKey = saved?.key ?? "ui2-" + crypto.randomUUID();
+      rememberRetry(storageKey, { key: chatKey, fingerprint });
+      const page=keepForeground(selectedConversationId,epoch,chatKey);
       const res = await api.sendChat(selectedConversationId, {
         content,
         managedFile: continuation ? undefined : managedFile,
@@ -423,13 +439,17 @@ export const ChatView: React.FC<ChatViewProps> = ({
         ...(attachmentIds.length ? {
           attachmentIds, authorizeAttachments: true, attachmentDestination: destinationFingerprint,
         } : {}),
-      });
-      if (res.status >= 500 || res.status === 202 || res.data.code === "local_admission_unconfirmed") {
-        if (saved && res.data.code === "local_admission_unconfirmed" &&
-            readDraft<{ key:string }>(storageKey)?.key === chatKey) writeDraft(storageKey,saved);
+      },page.proof).catch(error=>{page.release();throw error});
+      if (session !== currentSession()) { page.release(); return; }
+      const state = chatAdmission(res,chatKey,selectedConversationId,epoch);
+      if (res.presence && res.data?.ok) void page.watch();
+      else page.release();
+      if (state === "pending" && (res.status < 400 || res.status >= 500 || res.data.code === "local_admission_unconfirmed")) {
         setChatError("接纳结果待核对。请保留原消息和附件，核查回执，系统不会自动重发。");
-      } else if (res.data.ok) {
-        clearDraft(storageKey);
+      } else if (state === "admitted") {
+        forgetRetry(storageKey,chatKey);
+        if (saved) forgetRetry(draftKey(principalId,epoch,"new","retry"),chatKey);
+        setStudyIntent(learning && learning===studyChoices.current && saved?.key!==chatKey ? {choice:learning,chatKey} : undefined);
         if (!continuation) {
           setChatInput("", chatInput);
           setReferences([]);
@@ -439,7 +459,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         setChatFeedback(res.data.uiStatusLabel ?? "已提交");
         void onSubmitted(selectedConversationId, epoch).catch(() => {});
       } else {
-        if (res.data.code === "conversation_busy" && res.status === 409 && res.data.status === "FAILED") clearDraft(storageKey);
+        if (state === "failed") forgetRetry(storageKey,chatKey);
         setChatError(res.status === 401 ? "登录已失效，请重新登录后重试。" :
           res.data.code === "conversation_busy" ? (res.data.status === "FAILED" ? "对话忙，本条未接纳。请等当前任务结束后再发送。" : "对话忙，请稍后核对原消息回执。") :
           res.data.code === "local_unavailable" ? "可信本机授权不可用或本次任务已结束。请核对回执，另开受管对话继续。" :
@@ -448,7 +468,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
           `提交失败：${res.data.message ?? "本机暂时无法受理，请重试。"}`);
       }
     } catch {
-      setChatError("提交结果待确认。请检查本机连接，再用同一条消息重试。");
+      setChatError("提交结果待确认。请先核对原任务，保留消息和附件，避免重复提交。");
     } finally {
       inFlight.current = false;
       setSending(false);
@@ -500,7 +520,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   const renderRunDetails = (run: ConversationRunSummaryView) => (
     <div className="space-y-1">
-      <div>模型请求 {run.cost.attributed ? run.modelRequestsCount : "待核对"} · 工具调用 {run.toolCallsCount}</div>
+      <div>有回执的模型请求 {run.modelRequestsCount || "待核对"} · 工具记录 {run.toolCallsCount}</div>
       {run.cost.promptCache && <div data-receipt-prompt-cache>{formatPromptCache(run.cost.promptCache)}</div>}
       {run.waitMs > 0 && <div>等待答复 {(run.waitMs / 1000).toFixed(1)} 秒</div>}
       {run.steps.length > 0 && (
@@ -708,7 +728,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
           ? <p role="status" className="text-xs px-4 py-2">已撤销背景授权。请新建对话继续，先前发送的内容无法收回。</p>
           : (snapshot?.revokedSourceCount ?? 0) > 0
           ? <p role="status" data-chat-unavailable className="text-xs px-4 py-2">此对话的部分来源已不可用。请新建对话继续。</p>
-          : <ChatProject key={projectKey} reference={setManagedFile} onRevoked={() => setRevokedProjectKey(projectKey)}
+          : <ChatProject study={workspaceAccess?.id===selectedConversationId && !workspaceAccess.analysis && !workspaceAccess.paused ? studyChoices : undefined} key={projectKey} reference={setManagedFile} onRevoked={() => setRevokedProjectKey(projectKey)}
             conversationId={selectedConversationId} runtimeEpoch={activeRuntimeEpoch} open={onProject}
             summary={snapshot?.handoffAvailable && turns.length ? ()=>void handoff() : undefined}
             nextPage={(projectId,revision,fromLinkId,linkOnly,analysis)=>void onCreateConversation(analysis ? chatInput : undefined,undefined,undefined,
@@ -726,7 +746,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
           {!selectedConversationId && (
             <div className="chat-welcome max-w-lg mx-auto space-y-5">
               <div className="space-y-1.5">
-                <h2 className="text-lg font-bold text-ink">今天想一起处理什么？</h2>
+                <h2 className="text-lg font-bold text-ink">{start.blank?"空白普通对话":"今天想一起处理什么？"}</h2>
                 <p className="text-sm text-muted leading-relaxed">
                   直接提问，或把链接和摘录投递到知识收件箱。
                 </p>
@@ -769,8 +789,23 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   </Button>
                 )}
               </div>
-              <RecentProjects open={onProject} />
-              <ProjectHighlight open={onProject} />
+              {!start.blank && <>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted">
+                  <time>{new Intl.DateTimeFormat("zh-CN",{dateStyle:"full"}).format(new Date())} · {Intl.DateTimeFormat().resolvedOptions().timeZone}</time>
+                  <button type="button" className="min-h-10 text-accent" onClick={start.inbox}>
+                    等你处理 {start.inboxCount} · 含待办提醒 {start.reminders}
+                  </button>
+                </div>
+                <RecentProjects open={onProject} />
+                <ProjectHighlight open={onProject} />
+              </>}
+              <fieldset data-start-mode className="flex flex-wrap items-center gap-3 border-t border-line pt-2 text-xs text-muted">
+                <legend>下次打开控制台时（此浏览器）</legend>
+                {(["resume","home","blank"] as const).map((mode,i)=><label key={mode} className="flex min-h-10 items-center gap-1">
+                  <input type="radio" name="start-mode" value={mode} checked={start.mode===mode} onChange={()=>start.choose(mode)}/>
+                  {["上次获准位置","起始页","空白普通对话"][i]}
+                </label>)}
+              </fieldset>
             </div>
           )}
 
@@ -798,6 +833,15 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   {!!turn.user.attachments?.length && <ChatAttachmentCards items={turn.user.attachments} />}
                   {turn.user.attachmentRedacted && <p className="attachment-warning">附件已脱敏</p>}
                 </div>
+                {turn.user===lastBranchable && !userRedacted && !turn.user.attachments?.length && !turn.user.attachmentRedacted &&
+                  selectedConversationId && snapshot?.isActiveEpoch && !snapshot.revokedSourceCount && !modelTest &&
+                  snapshot.conversationId===selectedConversationId && snapshot.runtimeEpoch===activeRuntimeEpoch &&
+                  snapshot.chatCommands.at(-1)?.status==="ADMITTED" && snapshot.chatCommands.at(-1)?.contentPreview===userPlainText &&
+                  userPlainText.length<=100 && /学完|完成|下一步|下次|以后|今后/.test(userPlainText) &&
+                  <StudyNote choices={studyChoices} intent={studyIntent && studyIntent.chatKey===snapshot.chatCommands.at(-1)?.chatKey ? studyIntent : undefined}
+                    key={snapshot.chatCommands.at(-1)!.commandId} conversationId={selectedConversationId}
+                    runtimeEpoch={activeRuntimeEpoch} commandId={snapshot.chatCommands.at(-1)!.commandId}
+                    disabled={!!foreground?.running || sending}/>}
                 {turn.user === lastBranchable && turn.user.entryId !== undefined && (edit?.entryId === turn.user.entryId ? (
                   <form className="chat-message-edit" onSubmit={(event) => {
                     event.preventDefault();
@@ -833,16 +877,17 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 const stoppedByAuth = message.stopCode === "disclosure_denied" ||
                   (revocationStopped && turn === turns.at(-1) && (message.stopped || message.failed));
                 return <div className="chat-answer" data-message-role={message.role} data-chat-entry={message.entryId} key={index}>
+                  {message.continuation && !answerRedacted && <p className="text-xs text-muted">自动续写 · 独立请求</p>}
                   {stoppedByAuth && !answerRedacted ? <>{content && <ChatMarkdown text={content} />}<p role="status" data-revocation-stop-note>已因原授权撤销而停止，后续内容与工具未继续执行。</p></> :
                     message.stopped && !answerRedacted ? <>{content && <ChatMarkdown text={content} />}<p role="status">已停止，回复可能不完整。未保存的内容不会恢复。</p></> :
-                    message.failed ? <p role="alert">模型生成失败。请检查设置中的连接测试，或重新发送。</p> :
+                    message.failed ? <p role="alert">模型生成失败。请先核对原任务、文件和费用，避免重复操作。</p> :
                     answerRedacted ? <span className="chat-redacted-pill" data-redacted-placeholder>已按来源撤权脱敏（原受限内容已隐藏）</span> :
                     <ChatMarkdown text={content} />}
                   {message.truncated && !answerRedacted && <div className="mt-2 flex flex-wrap items-center gap-2 rounded-md border border-line bg-caution-surface p-2 text-xs text-caution" role="status">
-                    <span>回复达到最大输出长度上限，内容可能不完整</span>
+                    <span>回复达到最大输出长度上限，内容可能不完整。继续会另发请求，可能产生费用或调用工具。</span>
                     {turn === turns.at(-1) && message === turn.answers.at(-1) &&
                       <Button type="button" hierarchy="tertiary" className="btn-framed" disabled={!canChangeHistory}
-                        onClick={() => void handleSend("请从上一条回复中断的位置继续。")}>继续生成</Button>}
+                        onClick={() => void handleSend("请从上一条回复中断的位置继续。")}>另发消息继续</Button>}
                   </div>}
                   {index === turn.answers.length - 1 && <div className="chat-message-actions">
                     {!message.failed && !answerRedacted && (message.entryId !== undefined || !snapshot?.revokedSourceCount) && <>
@@ -1055,17 +1100,18 @@ export const ChatView: React.FC<ChatViewProps> = ({
             )}
             {workspaceAccess && workspaceAccess.id === selectedConversationId && !modelTest &&
               <div className="flex flex-wrap items-center gap-2 text-xs text-muted" title="关闭后本会话不能调用任何工具，包括读取文件和网页。已有对话内容保留。">
-                {workspaceAccess.paused ? "本会话已暂停所有工具" : workspaceAccess.analysis ? "仅分析 · 限已授权读取" : "工具按授权使用"}
-                {!workspaceAccess.paused && !workspaceAccess.canRead && <span> · 工作区未配置或缺少读权</span>}
-                {!workspaceAccess.analysis && !workspaceAccess.paused && !snapshot?.messages.length &&
+                {workspaceAccess.paused ? "本会话已暂停所有工具" : workspaceAccess.analysis ? "仅分析 · 限已授权读取" : workspaceAccess.trusted ? "可信本机 · 仅原页任务" : "受管 · 工具按授权使用"}
+                {!workspaceAccess.paused && !workspaceAccess.trusted && !workspaceAccess.canRead && <span> · 工作区未配置或缺少读权</span>}
+                {!workspaceAccess.trusted && !workspaceAccess.analysis && !workspaceAccess.paused && !snapshot?.messages.length &&
                   <button type="button" className="text-accent" disabled={sending || switchingAccess}
                     title="本对话只保留授权读取，恢复写入需新开对话"
                     onClick={async () => {
                       setSwitchingAccess(true);
                       try {
                         const {data} = await api.workspaceAccess(workspaceAccess.id,activeRuntimeEpoch,undefined,true);
-                        if (data.ok) setWorkspaceAccess(old => old?.id === workspaceAccess.id ? {...old,...data} : old);
-                      } finally { setSwitchingAccess(false); }
+                        if (!data.ok) throw Error();
+                        setWorkspaceAccess(old => old?.id === workspaceAccess.id ? {...old,...data} : old);
+                      } catch { setChatError('未能切换到仅分析，请核对授权或新开对话。'); } finally { setSwitchingAccess(false); }
                     }}>仅分析</button>}
                 {onOpenWorkspaceSettings && <button type="button" className="text-accent" onClick={() => onOpenWorkspaceSettings()}>查看授权</button>}
                 <button type="button" className="text-accent" data-action="toggle-workspace" disabled={switchingAccess || sending}
@@ -1089,6 +1135,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 <button type="button" className="mt-1 font-semibold underline" onClick={onOpenMemory}>管理记忆授权</button>
               </details>
             )}
+            {selectedConversationId && snapshot?.isActiveEpoch && snapshot.runtimeEpoch===activeRuntimeEpoch &&
+              snapshot.conversationId===selectedConversationId && !snapshot.revokedSourceCount && !modelTest &&
+              <TaskFacts key={projectKey} principal={principalId} epoch={activeRuntimeEpoch}
+                conversation={selectedConversationId} commands={snapshot.chatCommands}
+                refresh={JSON.stringify([runs[0]?.updatedAt,sending,chatError])}/>}
             {chatError && <p role="alert" className="mb-2 text-xs text-critical">{chatError}</p>}
             {foreground?.reviewLocal && <p role="status" data-local-review className="mb-2 text-xs text-muted">
               本机任务已中断。先核查项目回执和实际文件，结果不明时请勿重跑。已记住且仍有效的委托可发送新消息，一次性委托请另开对话重新授权。

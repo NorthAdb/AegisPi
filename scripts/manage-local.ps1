@@ -1,7 +1,7 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [Parameter(Mandatory)]
-    [ValidateSet('start', 'status', 'stop', 'open', 'copy-token', 'backup', 'install-autostart', 'autostart-status', 'uninstall-autostart')]
+    [ValidateSet('start', 'status', 'stop', 'open', 'desktop', 'copy-token', 'backup', 'install-autostart', 'autostart-status', 'uninstall-autostart')]
     [string] $Action,
     [string] $NodeExe = $env:AEGISPI_NODE_EXE,
     [string] $DataDir = (Join-Path $env:LOCALAPPDATA 'AegisPi'),
@@ -15,10 +15,25 @@ param(
     [switch] $Force
 )
 $ErrorActionPreference = 'Stop'
+$script:portUnavailable = $false
+# Existing hidden .lnk launchers have no stderr surface. Never display exception text.
+trap {
+    if ($Action -eq 'desktop') {
+        $message = "无法打开 AegisPi（本机端口 $Port）。请检查实例目录、安装版本和浏览器，再双击重试。"
+        if ($script:portUnavailable -or $_.Exception.Message.StartsWith("Port $Port is already listening (PID ")) {
+            $message = "本机端口 $Port 被占用或无法绑定。请稍后再双击，或为同一实例在空目录中用可用端口重新创建快捷方式。不要在陌生页面输入口令。"
+        }
+        try {
+            [void](New-Object -ComObject WScript.Shell).Popup($message, 30, "AegisPi - $Port", 0x10010)
+        } catch { }
+        exit 1
+    }
+    break
+}
 $directory = [IO.Path]::GetFullPath($DataDir)
 $repo = Split-Path -Parent $PSScriptRoot
 $recordFile = Join-Path $directory 'managed-host.json'
-if ($Action -in @('start', 'open', 'backup', 'install-autostart')) {
+if ($Action -in @('start', 'open', 'desktop', 'backup', 'install-autostart')) {
     $NodeExe = & (Join-Path $PSScriptRoot 'resolve-node.ps1') $NodeExe
 }
 
@@ -91,7 +106,11 @@ if ($Action -in @('install-autostart', 'autostart-status', 'uninstall-autostart'
     return
 }
 
-if ($Action -in @('start', 'open')) {
+if ($Action -eq 'desktop') {
+    if (-not $PSBoundParameters.ContainsKey('DataDir') -or -not [IO.Directory]::Exists($directory)) { throw 'Explicit initialized directory required.' }
+    $installation = & $NodeExe (Join-Path $repo 'src/index.ts') --data-dir $directory --check-installation
+    if ($LASTEXITCODE -ne 0 -or $installation -ne 'current') { throw 'Desktop requires a matching installation.' }
+} elseif ($Action -in @('start', 'open')) {
     & $NodeExe (Join-Path $PSScriptRoot '../src/index.ts') --data-dir $directory --initialize-only | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Cannot initialize or verify the installation.' }
 } elseif ([IO.Directory]::Exists($directory)) {
@@ -130,6 +149,12 @@ function Get-ManagedHealth($Record) {
         # Avoid a one-second refused connection wait on each cold-start poll.
         $listeners = [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners()
         if ($listeners.Port -notcontains $Record.Port) { return $null }
+        $owner = Get-NetTCPConnection -State Listen -LocalAddress 127.0.0.1 -LocalPort $Record.Port -ErrorAction SilentlyContinue |
+            Where-Object OwningProcess -eq $Record.Pid
+        if (-not $owner) {
+            $script:HealthFailure = 'listener PID did not match the managed process'
+            return $null
+        }
         $request = [Net.WebRequest]::Create("http://127.0.0.1:$($Record.Port)/api/health")
         $request.Proxy = $null
         $request.AllowAutoRedirect = $false
@@ -139,19 +164,13 @@ function Get-ManagedHealth($Record) {
             $reader = [IO.StreamReader]::new($response.GetResponseStream())
             try { $result = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
         } finally { $response.Dispose() }
-        $owner = Get-NetTCPConnection -State Listen -LocalAddress 127.0.0.1 -LocalPort $Record.Port -ErrorAction SilentlyContinue |
-            Where-Object OwningProcess -eq $Record.Pid
-        if ($owner) {
-            $command = (Get-CimInstance Win32_Process -Filter "ProcessId=$($Record.Pid)").CommandLine
-            $quotedDir = $directory -replace '(\\+)$', '$1$1'
-            $expected = '"--data-dir" "' + $quotedDir + '" "--port" "' + $Record.Port + '"'
-            if ($command.Contains($expected) -and $command.TrimEnd().EndsWith('"--windows-management-id" "' + $Record.Id + '"')) {
-                return $result.health
-            }
-            $script:HealthFailure = 'managed directory or instance did not match'
-            return $null
+        $command = (Get-CimInstance Win32_Process -Filter "ProcessId=$($Record.Pid)").CommandLine
+        $quotedDir = $directory -replace '(\\+)$', '$1$1'
+        $expected = '"--data-dir" "' + $quotedDir + '" "--port" "' + $Record.Port + '"'
+        if ($command.Contains($expected) -and $command.TrimEnd().EndsWith('"--windows-management-id" "' + $Record.Id + '"')) {
+            return $result.health
         }
-        $script:HealthFailure = 'listener PID did not match the managed process'
+        $script:HealthFailure = 'managed directory or instance did not match'
     } catch {
         $script:HealthFailure = $_.Exception.GetBaseException().GetType().Name
         return $null
@@ -208,6 +227,7 @@ function Start-ManagedInstance([int] $LaunchPort) {
                 if ([IO.File]::Exists($startupErrorFile)) {
                     $text = [IO.File]::ReadAllText($startupErrorFile).Trim()
                     [IO.File]::Delete($startupErrorFile)
+                    if ($text -match '^listen (EADDRINUSE|EACCES)\b') { $script:portUnavailable = $true }
                     if ($text) { $detail = " Reason: $text" }
                 }
             } catch { }
@@ -258,7 +278,7 @@ try {
         }
     }
 
-    if ($Action -in @('start', 'open')) {
+    if ($Action -in @('start', 'open', 'desktop')) {
         if ($process) {
             if ($Action -eq 'start') { throw "AegisPi is already managed (PID $($process.Id))." }
             if ($PSBoundParameters.ContainsKey('Port') -and $Port -ne $record.Port) { throw 'Managed port differs from requested port.' }
@@ -268,7 +288,17 @@ try {
             $record = $started.Record
             $health = $started.Health
         }
-        if ($Action -eq 'open' -or $OpenBrowser) {
+        if ($Action -eq 'desktop') {
+            if ($health -ne 'READY') { throw 'Console not ready.' }
+            if ($PSVersionTable.PSEdition -eq 'Desktop') { Add-Type -AssemblyName System.Security }
+            $encrypted = [IO.File]::ReadAllBytes((Join-Path $directory 'console-token.dpapi'))
+            $secret = [Security.Cryptography.ProtectedData]::Unprotect($encrypted, $null, 'CurrentUser')
+            try {
+                if ($secret.Length -ne 32) { throw 'Invalid protected console token.' }
+                [BitConverter]::ToString($secret).Replace('-', '').ToLowerInvariant() | & $NodeExe (Join-Path $PSScriptRoot 'open-desktop.ts') $directory $record.Port
+                if ($LASTEXITCODE -ne 0) { throw 'Desktop launch failed. Use manual login.' }
+            } finally { [Array]::Clear($secret, 0, $secret.Length) }
+        } elseif ($Action -eq 'open' -or $OpenBrowser) {
             if ($health -ne 'READY') { throw 'Console not ready. Check managed status before opening.' }
             $url = "http://127.0.0.1:$($record.Port)/"
             if ([Environment]::UserInteractive) {

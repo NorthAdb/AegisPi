@@ -44,6 +44,12 @@ const manage = (key: string, action: string, expected = 0) => run(key, powershel
   "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", path.resolve("scripts/manage-local.ps1"),
   "-Action", action, "-NodeExe", process.execPath, "-DataDir", dataDir, "-Port", String(port), "-TimeoutSec", "30",
 ], expected);
+const shortcut=["scripts/create-desktop.ts",dataDir,root,String(port)];
+run("shortcut",process.execPath,shortcut);
+assert(existsSync(path.join(root,"AegisPi.lnk")));
+run("no-overwrite",process.execPath,shortcut,1);
+run("no-initialize",process.execPath,[shortcut[0]!,invalidRoot,root],1);
+assert(!existsSync(invalidRoot));
 const pidRecord = () => JSON.parse(readFileSync(path.join(dataDir, "managed-host.json"), "utf8")) as { Pid: number; Id: string };
 const wals = () => ["aegis-gov", "pi-durable"].map((file) =>
   statSync(path.join(dataDir, file + ".sqlite-wal"), { throwIfNoEntry: false })?.size ?? 0);
@@ -89,10 +95,21 @@ try {
     while (!(Test-Path -LiteralPath $env:TEST_RELEASE)) { Start-Sleep -Milliseconds 50 }
   `), { env: { ...env, TEST_NAV: nav, TEST_RELEASE: release }, windowsHide: true, timeout: 60_000 });
   const closed = once(first, "close");
+  const waitingSince=performance.now();
+  let notReady=false;
+  first.stdout.resume();
+  first.stderr.on("data",(chunk:Buffer)=>{if (chunk.includes("Console not ready")) notReady=true});
   try {
-    await until(() => existsSync(nav));
+    await until(() => {
+      if (existsSync(nav)) return true;
+      assert(first.exitCode===null && first.signalCode===null,
+        `Hot open exited before navigation: code=${first.exitCode} signal=${first.signalCode} notReady=${notReady}`);
+      return false;
+    });
     rejectOpen("concurrentOpen", port);
   } finally {
+    console.log("Hot open probe", {navigation:existsSync(nav),elapsedMs:Math.round(performance.now()-waitingSince),
+      code:first.exitCode,signal:first.signalCode,notReady});
     writeFileSync(release, "");
     [commands.hotOpen] = await closed;
   }
@@ -115,6 +132,28 @@ try {
   assert.ok(alive(pid));
   const protectedFile = path.join(dataDir, "console-token.dpapi");
   const encrypted = readFileSync(protectedFile);
+  if (process.env.AEGIS_CI_WINDOWS_ACCOUNT === "1") {
+    assert.equal(process.env.GITHUB_ACTIONS, "true");
+    assert.equal(process.env.RUNNER_ENVIRONMENT, "github-hosted");
+    const peer = spawnSync(powershell, ["-NoProfile", "-NonInteractive", "-File",
+      path.resolve("tests/runtime/windows-account.ps1"), "-Port", String(port)],
+      { input: encrypted, env, timeout: 90_000, windowsHide: true });
+    commands.otherAccount = peer.status;
+    const diagnostic = peer.stderr.toString();
+    const stage = diagnostic.match(/account-check (?:input|modules|create|standard|launch|pipe|cleanup) -?\d+\b/)?.[0]
+      ?? (/PSSecurityException|UnauthorizedAccess|running scripts is disabled/i.test(diagnostic)
+        ? "script policy" : "interpreter or child");
+    assert.equal(peer.status, 0, `Windows other-account test failed: ${peer.status ?? peer.error?.name} ${stage}`);
+    assert(peer.stdout.toString().trim() === "peer-verified", "Missing account check acknowledgement");
+    const state = new DatabaseSync(path.join(dataDir, "aegis-gov.sqlite"), { readOnly: true });
+    try {
+      for (const table of ["sessions", "chat_commands", "budget_reservations"])
+        assert.equal(state.prepare("SELECT count(*) n FROM " + table).get()?.n, 0);
+    } finally { state.close(); }
+    assert.deepEqual(readFileSync(protectedFile), encrypted);
+    assert.equal(pidRecord().Pid, pid);
+    console.log("PASS Windows second account, DPAPI denied, HTTP 401, zero sessions, submissions and reservations");
+  }
   const plain = runWindowsPowerShell(`
     Add-Type -AssemblyName System.Security
     $bytes = New-Object IO.MemoryStream

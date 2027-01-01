@@ -1,3 +1,4 @@
+import { ReadinessPanel } from "../components/ReadinessPanel";
 import { probeConnector } from "../client/connector-probe";
 import { SelectField } from "../components/SelectField";
 import { ChatMarkdown } from "../components/ChatMarkdown";
@@ -185,10 +186,16 @@ export function SettingsPanel({ onWorkspaceSaved, onBudgetRefresh, onClose, dayL
   }
 
   function modelWarning(reason: string) {
+    if (reason === "settings_busy") return "配置正在保存或应用，请先核对当前生效项。";
+    if (reason === "connection_authorization_required") return "请先核对接收方和授权范围，再勾选授权。";
+    if (reason === "invalid_credential") return "请重新填写凭据，检查空格、换行及长度。";
+    if (reason === "credential_protection_unavailable") return "本机凭据保护不可用，无法保管密钥。";
+    if (reason === "connection_save_failed") return "本机未能保存或应用配置。请重新打开设置核实生效项，尚未测试连接。";
+    if (reason === "invalid_connection") return "接入字段无效，请核对地址、模型和限额。";
     if (reason === "model_endpoint_changed") return "模型地址已变更，请重新选择目录中的地址。";
     if (reason === "model_price_missing") return "当前目录缺少完整费率，请重新选择模型。";
     if (reason === "model_window_too_small") return "模型窗口已缩小，请降低输出上限或重新选择模型。";
-    if (reason === "unverified_model_profile") return "请选择当前信任档允许的模型和 API 地址。";
+    if (reason === "unverified_model_profile") return "该组合无法通过当前模型目录校验。请重新选择供应商、模型和地址。";
     return "";
   }
 
@@ -206,7 +213,8 @@ export function SettingsPanel({ onWorkspaceSaved, onBudgetRefresh, onClose, dayL
         return false;
       }
       setState(data);
-      setNotice(data.connections?.pendingRestart ? "已保存。点击「应用配置」后测试连接。" : "模型接入配置已生效。");
+      if (fields.kind==="model") setModelTest(null);
+      setNotice(data.connections?.pendingRestart ? "已保存。点击「应用配置」后测试连接。" : "模型接入配置已生效。已保存至本机，尚未测试连接。");
       if (fields.kind === "model" && !data.connections?.pendingRestart) {
         void api.getConnectorsStatus().then((result) => { if (result.data.ok) setConnections(result.data.status); }).catch(() => {});
       }
@@ -264,6 +272,7 @@ export function SettingsPanel({ onWorkspaceSaved, onBudgetRefresh, onClose, dayL
   }
 
   async function verifyModel() {
+    if (modelTestAbort.current && !modelTestAbort.current.signal.aborted) return;
     const controller = new AbortController();
     modelTestAbort.current = controller;
     setTesting(true);
@@ -271,6 +280,7 @@ export function SettingsPanel({ onWorkspaceSaved, onBudgetRefresh, onClose, dayL
     setModelTest({ message: "正在用合成内容测试普通对话（Router）…" });
     try {
       const { data } = await api.testOperatorModel();
+      if (controller.signal.aborted) return;
       if (!data.ok || !data.conversationId) {
         setModelTest({ message: "无法启动模型测试，请检查当前配置。" });
         return;
@@ -287,9 +297,14 @@ export function SettingsPanel({ onWorkspaceSaved, onBudgetRefresh, onClose, dayL
         }
         const settled = snapshot.budgetReservations?.filter((item) => item.state === "SETTLED") ?? [];
         const reply = snapshot.messages?.some((message) => message.role === "assistant" && !message.failed && extractPlainMessageText(message.content).trim());
-        if (reply && settled.length) {
+        const pending=snapshot.budgetReservations?.some(item=>item.state==="HELD" || item.state==="CHARGED_BOUND");
+        if (snapshot.budgetReservations?.some(item=>item.state==="CHARGED_BOUND")) {
+          setModelTest({id,message:"测试费用暂按上界计入。请先核对原记录，避免重复请求。"});
+          return;
+        }
+        if (reply && settled.length && !pending) {
           const actual = settled.reduce((total, item) => total + (item.actual_mu ?? 0), 0);
-          setModelTest({ id, message: `普通对话连接成功 · 本次结算 $${(actual / 1_000_000).toFixed(6)}` });
+          setModelTest({ id, message: `普通对话连接成功 · ${new Date().toLocaleString()} · 本次结算 $${(actual / 1_000_000).toFixed(6)}` });
           return;
         }
         if (snapshot.messages?.some((message) => message.failed) &&
@@ -301,8 +316,9 @@ export function SettingsPanel({ onWorkspaceSaved, onBudgetRefresh, onClose, dayL
       }
       if (!controller.signal.aborted) setModelTest({ id, message: "测试暂未完成，可打开详情查看最终状态。" });
     } catch {
-      if (!controller.signal.aborted) setModelTest({ message: "无法连接本机控制台，请稍后重试。" });
+      if (!controller.signal.aborted) setModelTest({ message: "无法确认原测试结果，请先核对测试会话及预算。不会自动重发。" });
     } finally {
+      if (modelTestAbort.current===controller) modelTestAbort.current=null;
       if (!controller.signal.aborted) setTesting(false);
     }
   }
@@ -412,6 +428,7 @@ export function SettingsPanel({ onWorkspaceSaved, onBudgetRefresh, onClose, dayL
       {(!phone || sectionIndex) && sectionPicker}
       {(!phone || !sectionIndex) && (
         <div className="settings-content custom-scroll">
+          <ReadinessPanel />
             <div className="settings-feedback">
             {dirty && <p role="status" className="text-xs text-caution">尚未保存 · {dirty}。请在对应分区保存。</p>}
             {pending && <div data-settings-restart className="mb-4 flex items-center justify-between gap-3 rounded-lg bg-caution-surface px-3 py-2 text-xs text-caution">
@@ -498,6 +515,7 @@ export function SettingsPanel({ onWorkspaceSaved, onBudgetRefresh, onClose, dayL
                         setNotice("");
                         try {
                           const res = await api.savePersona({
+                            expectedVersion:personaVersion,
                             contentText: personaText,
                             authorizeDestination: personaDestAuthorized,
                           });
@@ -649,13 +667,29 @@ export function SettingsPanel({ onWorkspaceSaved, onBudgetRefresh, onClose, dayL
                 <Button hierarchy="tertiary" type="button" className={action} onClick={() => setSection("workspace")}>工作区与预算</Button>
               </div>}
               {accounts?.modelWarning && <p role="alert" className="text-xs text-critical">已暂停此模型。{modelWarning(accounts.modelWarning)}</p>}
-              {accounts?.available && <AccountConnectionForm kind="model" saved={accounts.saved} busy={busy} onSave={saveConnection} />}
+              {accounts?.available && <AccountConnectionForm kind="model" saved={accounts.saved} busy={busy||testing} onSave={saveConnection} />}
+              {accounts?.active.model && <div className="rounded-lg border border-line p-3 text-xs break-all" data-active-model>
+                <p>当前接收方 · {accounts.active.model.provider} / {accounts.active.model.modelId}</p>
+                <p>{accounts.active.model.baseUrl}</p>
+                <p>对话思考档 {settings.active.routerThinkingLevel ?? "off"} · Worker 思考档 {settings.active.workerThinkingLevel ?? "off"}</p>
+                {!modelTest && <p>本次打开设置后尚无连接测试结果。保存配置不会发送测试消息。</p>}
+              </div>}
               {accounts?.active.model && <Button hierarchy="tertiary" type="button" className={action} disabled={busy || testing} onClick={() => void verifyModel()}>测试模型连接（计入预算）</Button>}
               {modelTest && <div role="status" className="space-y-2 rounded-lg bg-surface p-3 text-xs">
                 <p>{modelTest.message}</p>
                 {modelTest.id && <Button hierarchy="tertiary" type="button" className="font-semibold underline"
                   onClick={() => onOpenConversation(modelTest.id!)}>查看测试详情</Button>}
               </div>}
+              <label className="block text-sm">
+                <input type="checkbox" data-retry-unsent checked={settings.active.retryUnsent===true} disabled={busy}
+                  onChange={event=>void save({retryUnsent:event.currentTarget.checked})}/> 自动恢复临时故障
+                <span className="block text-xs text-muted">仅在确认未发送且预留已释放时重试，每步最多两次。开启后仅适用于新任务。实际发送按模型价格计费。</span>
+              </label>
+              <label className="block text-sm">
+                <input type="checkbox" data-continue-text checked={settings.active.continueText===true} disabled={busy}
+                  onChange={event=>void save({continueText:event.currentTarget.checked})}/> 自动续写一次纯文本回答
+                <span className="block text-xs text-muted">仅限新任务。正文达到长度上限且已结算时，可能另发一次付费请求。续写不调用工具。</span>
+              </label>
               {settings.modelChoices.length > 0 && <form className="space-y-4" onSubmit={(event) => {
                 event.preventDefault();
                 void save({

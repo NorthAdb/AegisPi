@@ -254,7 +254,11 @@ try {
     const proposal = await eventually(async () => (await proposals()).find(row => row.originId === itemId));
     assert.equal(proposal.status, "PENDING");
     await click("[data-nav-view=approvals]");
+    // The tab mounts before the pending list arrives and its badge changes
+    // the hit target. Verify this fixture's count before the one real click.
+    await cdp.waitFor(`document.querySelector('[data-inbox-tab=proposals] .inbox-tab-count')?.textContent === '1'`);
     await click("[data-inbox-tab=proposals]");
+    await see('[data-inbox-tab=proposals][aria-selected=true]');
     await click('[data-wiki-proposal="' + proposal.id + '"]');
     assert.equal(await cdp.evalJs("!!document.querySelector('[data-action=watch-proposal]')"), false);
     await act("review-wiki-proposal");

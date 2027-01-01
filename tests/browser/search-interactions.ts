@@ -366,6 +366,9 @@ try {
   await cdp.waitFor("!!document.querySelector('[data-command-panel]')");
   await cdp.send("Input.insertText", { text: "检索知识库正文" });
   await cdp.waitFor("!!document.querySelector('[data-command=wiki-search]')");
+  await cdp.evalJs(`document.activeElement.dispatchEvent(new KeyboardEvent("keydown",
+    {key:"ArrowDown",code:"ArrowDown",isComposing:true,keyCode:229,bubbles:true,cancelable:true}))`);
+  assert.equal(await cdp.evalJs("!!document.querySelector('[data-command=wiki-search][data-keyboard-highlighted]')"),false);
   await pressKey("Enter", "Enter", 13);
   await cdp.waitFor("document.activeElement.matches('[data-wiki-search-input]')");
   const store = createCognitiveStore(govDb);

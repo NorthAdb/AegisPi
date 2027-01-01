@@ -1,3 +1,4 @@
+import {attachHistory} from "./foreground/history.ts";
 import { localNames, localGrant, localDirectory, LocalAdmissionDenied, prepareLocalSubmission } from "./foreground/lease.ts";
 import { referenceFile } from "./directory-console.ts";
 import { analysisOnly, workspacePaused } from "../governance/conversation-workspace.ts";
@@ -135,7 +136,8 @@ import { createCustomMcpExtension } from "./extensions/custom-mcp-tools.ts";
 import type { ManagedWorkspaceWriteHandler } from "./extensions/policy-options.ts";
 import { drainOutbox, replayApprovalSignal, type OutboxDeliveryResult } from "./pi-sdk/signal-delivery.ts";
 import { createToolImageProcessor, installToolImageBoundary } from "./extensions/tool-images.ts";
-import { createAegisContextExtension, MODEL_PROBE_SCOPE_PREFIX } from "./extensions/aegis-context.ts";
+import { MODEL_PROBE_SCOPE_PREFIX } from "../governance/conversation-authority.ts";
+import { createAegisContextExtension } from "./extensions/aegis-context.ts";
 import type { ImapEndpointConfig } from "../capabilities/mail/imap-client.ts";
 import type { ManagedWorkspaceImporter } from "../capabilities/workspace/importer.ts";
 import {
@@ -258,6 +260,8 @@ export interface AegisHostConfig {
     payload: EmailSubmissionPayload,
   ) => { payload: EmailSubmissionPayload; target?: string } | null;
   /** Test seam for B06 */
+  continueAfter?:()=>number|undefined;
+  retryAfter?:()=>number|undefined;
   shouldFailBeforeTransport?: (requestId: string, owner: ResolvedBudgetOwner) => string | null;
   /** Test seam for B07 */
   injectFaultAfterFirstAccount?: () => void;
@@ -1001,6 +1005,7 @@ export class AegisHostRuntime {
       }), () => customMcp, id => background?.sandboxAvailable(id) === true);
       const requestGuard = createRequestAuthorityGuard({
         foregroundMaxTurns: 30,
+        continueAfter:config.continueAfter,
         toolAllowed,
         govDb,
         getRuntimeEpoch: () => epochBox.current,
@@ -1051,6 +1056,7 @@ export class AegisHostRuntime {
         get defaultTaskLimitMu() { return config.defaultTaskLimitMu; },
         get defaultDayLimitMu() { return config.defaultDayLimitMu; },
         settleTimeoutMs: config.settleTimeoutMs,
+        retryAfter:config.retryAfter,
         shouldFailBeforeTransport: config.shouldFailBeforeTransport,
         injectFaultAfterFirstAccount: config.injectFaultAfterFirstAccount,
         onTransportDispatch: config.onTransportDispatch,
@@ -1399,7 +1405,9 @@ export class AegisHostRuntime {
           workspacePolicyEnabled: (() => Boolean(config.workspaceReadRoot || config.vaultWorkspace?.configured() || config.managedWorkspaceImporter)),
           workspaceVaultEnabled: config.vaultWorkspace?.configured,
           resolveSkillLockKey,
+          reviewSecrets:()=>[...config.vault.registeredSecretMarkersForAudit(),...(config.consoleCredentials?.values() ?? [])],
           onRunFinished: (conversationId) => {
+            requestGuard.finishContinuation(conversationId);
             void host.#queueConversationIndex(conversationId);
             emitChange({
               conversationId,
@@ -1924,6 +1932,7 @@ export class AegisHostRuntime {
 
       // Enable Pi scheduler ONLY AFTER Steps 1-5 and beforeResume connector readiness passed
       if (generation === "empty") recordGeneration(lock.dataDir);
+      attachHistory(govDb,lock.dataDir,defaultPrincipalId);
       if (config.initializeOnly) return host;
       host.#releaseScheduling();
       host.#dreaming?.start();
@@ -2553,6 +2562,7 @@ export class AegisHostRuntime {
     whenBusy?: "followUp" | "steer";
     managedFile?: unknown;
     directSession?: string;
+    pageProof?: string;
     attachmentIds?: unknown;
     authorizeAttachments?: unknown;
     attachmentDestination?: unknown;
@@ -2657,7 +2667,7 @@ export class AegisHostRuntime {
     }
 
     if (local && whenBusy) return {ok:false,httpStatus:403,code:"local_unavailable"};
-    const lease = local && prepareLocalSubmission(this.govDb,identity,params.directSession!,chatKey,local.record_id);
+    const lease = local && prepareLocalSubmission(this.govDb,identity,params.directSession!,chatKey,local.record_id,params.pageProof);
     if (local && !lease) return {ok:false,httpStatus:409,code:"local_unavailable"};
     // Check historical diagnostic sources before a new admission. A replay of
     // the same key above only queries the original receipt.

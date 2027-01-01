@@ -110,5 +110,9 @@ export function managedFiles(root:string, binding:string, secrets:readonly strin
     if (!version) fail("managed_version_changed");
     return load(path,version).digest;
   }
-  return {read,search,create,snapshot,verify};
+  function inspect(path:string,version:string) {
+    if (typeof path!=="string" || typeof version!=="string" || !/^[a-f0-9]{64}$/.test(version)) fail("managed_version_changed");
+    return {path,...load(path,version)};
+  }
+  return {read,search,create,snapshot,verify,inspect};
 }

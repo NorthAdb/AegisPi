@@ -5,8 +5,8 @@ import { mkdirSync, existsSync, mkdtempSync, readFileSync, writeFileSync, realpa
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import type { ToolExecutionApi } from "@earendil-works/pi-durable";
-import { diagnosticReferences, entryLinks, rememberLinks, verificationStamp, observeRepair, references, type Discovery, type Repair } from "../../src/runtime/foreground/verification.ts";
-import { fileVersion, nativeFiles } from "../../src/runtime/foreground/files.ts";
+import { diagnosticReferences, entryLinks, invocationReferences, missingDependency, rememberLinks, verificationStamp, observeRepair, references, type Discovery, type Repair } from "../../src/runtime/foreground/verification.ts";
+import { fileVersion, nativeFiles, repairBodies } from "../../src/runtime/foreground/files.ts";
 
 function gate() {
   let resolve!:()=>void;
@@ -32,6 +32,19 @@ async function call(name:string, args:object, fail=false, context=BACKGROUND_CON
   return JSON.stringify(result.output);
 }
 try {
+  const meaningful=(before:string,after:string,path="job.py")=>{
+    const bodies=repairBodies(path,before,after);
+    return bodies.originalBody!==bodies.currentBody;
+  };
+  const off="if valid:\n    setup()\nrun()\n",inside=off.replace("run()","    run()");
+  assert(meaningful(off,inside));
+  assert(!meaningful(off,inside,"notes.md"));
+  assert(!meaningful(inside,inside.replaceAll("    ","  ")));
+  assert(!meaningful(inside,inside.replace("setup()","setup()   ")));
+  assert(!meaningful("if a:\n  # noop\n  run()","if a:\n# noop\n  run()"));
+  assert(!meaningful('s="""\n'+off+'"""','s="""\n'+inside+'"""'));
+  assert(!meaningful("x = (\n  1\n)","x = (\n    1\n)"));
+  console.log("PASS Python statement nesting vs formatting, comments, strings and continuations");
   const cache=join(root,".cache");
   mkdirSync(cache);
   writeFileSync(join(cache,"output"),"1");
@@ -53,10 +66,27 @@ try {
     return paths.has("lib.js");
   }
   assert(await inspect("node --test test.cjs"));
+  const pending:Repair={operation:"pending",stamp:"test",references:new Set(["lib.js"]),afterRead:0,edits:new Map()};
+  rememberLinks(discovery,{path:"lib.js",version:"1"},"require('./middle.js')");
+  rememberLinks(discovery,{path:"middle.js",version:"1"},"require('./lib.js'); require('./leaf.js')");
+  assert.equal(missingDependency(discovery,pending,"leaf.js"),"lib.js");
+  assert.deepEqual([...pending.references],["lib.js"]);
+  assert.equal(missingDependency(discovery,pending,"unused.js"),undefined);
+  rememberLinks(discovery,{path:"lib.js",version:"2"},"// require('./middle.js')");
+  assert.equal(missingDependency(discovery,pending,"leaf.js"),undefined);
   assert(!await inspect("node other.cjs"));
   assert(!await inspect("node test.cjs | echo"));
   writeFileSync(entry,"require('./other.js')");
   assert(!await inspect("node --test test.cjs"));
+  for (const ext of ["py","js","ts"]) {
+    const name="共享 入口."+ext;
+    assert.deepEqual([...invocationReferences("A","unused",["../"+name,"other.js"])],[name]);
+    assert.deepEqual([...invocationReferences("A/B","unused",["../../"+name])],[name]);
+    for (const invalid of ["../../","link/../","/","../.git/","../raw/","C:/"])
+      assert.equal(invocationReferences("A","unused",[invalid+name]).size,0);
+    for (const option of ["-c","--eval","--require","-classpath","--unknown"])
+      assert.equal(invocationReferences("A","unused",[option,name]).size,0);
+  }
   for (const dir of ["/tmp/root","D:\\project"]) {
     const paths=new Set<string>();
     diagnosticReferences(dir,"sub",[
@@ -80,14 +110,17 @@ try {
   const modules=new Set<string>();
   assert(await verificationStamp(root,()=>true,undefined,undefined,modules));
   assert(!modules.has("module.js") && modules.has("free.js"));
-  const linked:Repair={operation:"probe",stamp:"test",references:new Set(["entry.js"]),modules,reads:new Map(),edits:new Map()};
-  observeRepair([linked],"read",{path:"entry.js",version:"first"},"read",
+  const reads={sequence:0,files:new Map()};
+  const linked:Repair={operation:"probe",stamp:"test",references:new Set(["entry.js"]),modules,afterRead:0,edits:new Map()};
+  const targets=Array.from({length:8},()=>({...linked,references:new Set(linked.references)}));
+  observeRepair(reads,targets,"read",{path:"entry.js",version:"first"},"read",
     "require('./module'); require('./free'); // require('./unused')");
-  assert(linked.references.has("free.js") && !linked.references.has("module.js") && !linked.references.has("unused.js"));
-  const repair:Repair={operation:"test",stamp:"initial",reads:new Map(),edits:new Map(),references:references(".","node entry.js")};
+  assert.equal(reads.files.size,1);
+  assert(targets.every(r=>r.references.has("free.js") && !r.references.has("module.js") && !r.references.has("unused.js")));
+  const repair:Repair={operation:"test",stamp:"initial",afterRead:reads.sequence,edits:new Map(),references:references(".","node entry.js")};
   const subject="entry.js";
   let turn=0;
-  trace=seen=>observeRepair([repair],seen.after?"edit":"read",seen,String(++turn),"// other.js");
+  trace=seen=>observeRepair(reads,[repair],seen.after?"edit":"read",seen,String(++turn),"// other.js",repair);
   let old="const x=1; // a";
   writeFileSync(join(root,subject),old);
   for (const [text,changed] of [["const x=1; // b",false],["const x=1; /* c */",false],

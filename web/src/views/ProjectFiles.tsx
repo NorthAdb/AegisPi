@@ -1,4 +1,8 @@
+import {FileHistory} from "../components/FileHistory";
+import {RecentTaskFiles} from "../components/TaskFileChanges";
 import { useEffect, useRef, useState } from "react";
+import { FileReview } from "../components/FileReview";
+import { LocalReview } from "../components/LocalReview";
 import { projectPost } from "../client/projects";
 
 export type FileRef = {path:string;version:string};
@@ -10,7 +14,7 @@ export function OperationLabel({row}:{row:Operation}) {
     {row.changes && " · 项目有变动或检查不完整"}
     {row.recheckOf && " · 复验 "+row.recheckOf}</>;
 }
-export type Directory = {bound:true;local?:boolean;files?:boolean;remember?:boolean;results?:boolean;delegateUntil?:number;resultUntil?:number;review?:Operation & {operation:string;confirmation:string;status:string;code?:number;at:number};active:boolean;write:boolean;future:boolean} |
+export type Directory = {bound:true;canReview?:boolean;local?:boolean;details?:{root:string;user:string;machine:string;provider:string;modelId:string};files?:boolean;remember?:boolean;results?:boolean;delegateUntil?:number;resultUntil?:number;review?:Operation & {operation:string;confirmation:string;status:string;code?:number;at:number};active:boolean;write:boolean;future:boolean} |
   {bound:false;localAvailable?:boolean;target:{provider:string;modelId:string;baseUrl:string}};
 type Page = {hits:(FileRef & {artifact:boolean})[];nextOffset:number|null;skipped:number};
 type Preview = {machine?:string;user?:string;interpreter?:string;root:string;fingerprint:string;target:{provider:string;modelId:string;baseUrl:string}};
@@ -42,9 +46,9 @@ export function ProjectFiles({directory,identity,disabled,refresh,reference}:{
     if (!local) return;
     let stopped = false;
     let sent = 0, applied = 0;
-    async function heartbeat() {
+    async function readReceipt() {
       if (document.visibilityState!=="visible") return;
-      // Renewal must not wait behind a slow receipt. Ignore out-of-order replies.
+      // Ignore out-of-order replies.
       const index = ++sent;
       let next: typeof receipt;
       try {
@@ -57,19 +61,20 @@ export function ProjectFiles({directory,identity,disabled,refresh,reference}:{
         setReceipt(next);
       }
     }
-    void heartbeat();
-    const timer = window.setInterval(heartbeat,4000);
-    document.addEventListener("visibilitychange",heartbeat);
+    void readReceipt();
+    const timer = window.setInterval(readReceipt,4000);
+    document.addEventListener("visibilitychange",readReceipt);
     return ()=>{
       stopped=true;
       window.clearInterval(timer);
-      document.removeEventListener("visibilitychange",heartbeat);
+      document.removeEventListener("visibilitychange",readReceipt);
     };
   },[conversationId,runtimeEpoch,revision,projectId,local]);
   const [root,setRoot] = useState("");
   const [write,setWrite] = useState(false);
   const [future,setFuture] = useState(false);
   const [preview,setPreview] = useState<Preview>();
+  const [review,setReview] = useState<FileRef>();
   const [page,setPage] = useState<Page>();
   const [error,setError] = useState(false);
   const [busy,setBusy] = useState(false);
@@ -92,12 +97,23 @@ export function ProjectFiles({directory,identity,disabled,refresh,reference}:{
   }
   return <details className="my-2" data-managed-files>
     <summary className="cursor-pointer">{local ? "可信本机 · 项目任务" : <>受管目录 · {directory.bound ? (directory.active ? directory.write ? "可读和另存" : "只读" : "不可用") : "未授权"}</>}</summary>
+    {(directory.bound ? directory.local && !directory.canReview : directory.localAvailable) &&
+      <FileHistory manageOnly identity={identity} key={"manage"+JSON.stringify(identity)}/>}
     <fieldset disabled={(!local && disabled)||busy} className="min-w-0 space-y-2 py-2 [overflow-wrap:anywhere]">
+      {directory.bound && directory.canReview && <LocalReview key={JSON.stringify(identity)} identity={identity}/>}
+      {directory.bound && <button data-withdraw-directory type="button" className="underline text-critical" onClick={()=>{
+        if (window.confirm("撤销本次目录绑定的全部许可？已执行的操作仍须核对，项目背景另行管理。")) void choose("directoryStopAll");
+      }}>撤销本次目录的全部许可</button>}
       {directory.bound && directory.local ? <>
-        <p>{directory.remember?"记住本项目，最多 7 天":"仅一次任务"}。关闭或隐藏页面超过 15 秒会失去前台许可。已发生的修改无法追回。仅分析请另开受管对话。</p>
-        <p>账户委托{directory.delegateUntil ? (directory.remember?"凭证有效至 ":"只供下一次接纳，消费或重启即不可复用，凭证最迟到 ")+new Date(directory.delegateUntil).toLocaleString() : "已失效"}。
+        <p>{directory.remember?"记住本项目，最多 7 天":"仅一次任务"}。可以切窗，保留发起页并保持连接。刷新、关闭或失联会停止任务，无法证明存活时最迟 15 秒失去前台许可。已发生的修改无法追回。仅分析请另开受管对话。</p>
+        {directory.details ? <p data-local-binding className="break-all">
+          {directory.details.machine} / {directory.details.user} · {directory.details.root} · 接收方 {directory.details.provider} / {directory.details.modelId}
+        </p> : <p>当前无法核实本机账户、目录或接收方，请检查授权。</p>}
+        <p>普通项目文件读写与披露{directory.files ? "已授权" : "未授权或不可用"}。账户委托{directory.delegateUntil ? (directory.remember?"凭证有效至 ":"只供下一次接纳，消费或重启即不可复用，凭证最迟到 ")+new Date(directory.delegateUntil).toLocaleString() : "已失效"}。
           命令诊断{directory.results && directory.resultUntil ? "限本次选择的任务范围，凭证最迟到 "+new Date(directory.resultUntil).toLocaleString() : "未授权或已失效"}。
           {directory.active ? "当前任务可访问项目文件" : "当前没有可用的前台文件访问"}。</p>
+        {directory.canReview && <FileHistory identity={identity} key={"history"+JSON.stringify(identity)}/>}
+        {directory.canReview && <RecentTaskFiles identity={identity} key={JSON.stringify(identity)}/>}
         {directory.files && <p>直接描述目标和限制。Agent 会自行查找验证入口。若发现部分写入或无法确认效果，请先核对相关文件和操作回执。</p>}
         {directory.review && <div role="alert" className="rounded border p-2">
           <p>待核实 · <OperationLabel row={directory.review}/> · {directory.review.operation} · {new Date(directory.review.at).toLocaleString()} · {commandStatus[directory.review.status]}
@@ -123,15 +139,17 @@ export function ProjectFiles({directory,identity,disabled,refresh,reference}:{
       </> : directory.bound ? <>
         <p>{directory.future?"包括新增和修改的普通文件":"仅当前版本"}。撤销读取或模型使用后，请在新对话继续。</p>
         <div className="flex flex-wrap gap-3 text-accent">
-          {directory.active && <button type="button" onClick={()=>void choose("directoryFiles")}>查看文件和产物</button>}
+          {directory.active && <button type="button" data-list-files onClick={()=>void choose("directoryFiles")}>查看文件和产物</button>}
           {directory.write && <button type="button" onClick={()=>void choose("directoryStopWrite")}>撤销写入</button>}
           <button type="button" onClick={()=>void choose("directoryStopRead")}>撤销读取</button>
           <button type="button" onClick={()=>void choose("directoryStopDisclosure")}>撤销模型使用</button>
         </div>
         {directory.active && page && <>
+          {review && <FileReview key={review.version} identity={identity} file={review} others={page.hits} close={()=>setReview(undefined)}/>}
           {page.hits.map(({path,version,artifact})=><div key={version}>
             {artifact?"Agent 产物 · ":""}{path} · {version.slice(0,8)}
-            <button type="button" className="ml-2 text-accent" onClick={()=>reference({path,version})}>引用此版本</button>
+            <button type="button" className="ml-2 text-accent" data-preview-file={path} onClick={()=>setReview({path,version})}>预览</button>
+            <button type="button" className="ml-2 text-accent" data-reference-file={path} onClick={()=>reference({path,version})}>引用此版本</button>
           </div>)}
           {!page.hits.length && <p>本页没有可用文件。</p>}
           {!!page.skipped && <p>本页另有 {page.skipped} 项无法读取或内容受限。</p>}

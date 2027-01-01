@@ -8,6 +8,7 @@ import { MoreHorizIcon } from "@earendil-works/elanor-icons-react/more-horiz";
 import { api, type ConversationItem } from "../client/api";
 import { setTheme, themes, useTheme, type Theme } from "../theme";
 import { SearchIcon } from "@earendil-works/elanor-icons-react/search";
+import { RecentProjects } from "../views/FirstChat";
 import { BrandMark } from "./BrandMark";
 
 export const views = [
@@ -39,6 +40,8 @@ export function ThemeSelect({ compact = false }: { compact?: boolean }) {
 }
 
 interface Props {
+  onStart: () => void;
+  onProject: (id:string) => void;
   activeView: ViewId;
   onView: (view: ViewId) => void;
   inboxCount: number;
@@ -175,6 +178,12 @@ export function ConsoleShell(props: Props) {
                   </div>
                 </div>
                 <div className="console-thread-scroll custom-scroll" data-thread-list>
+                {!showArchived && <>
+                  <button type="button" className="thread-link" data-open-start onClick={()=>{dismiss();props.onStart()}}>
+                    <span>起始页与打开偏好</span>
+                  </button>
+                  <RecentProjects compact open={id=>{dismiss();props.onProject(id)}} />
+                </>}
                 {!visible.length && <p>{showArchived ? "暂无归档" : "暂无会话"}</p>}
                 {[...visible].reverse().map((item) => {
                   const probe = item.scopeId.startsWith("scope:model-test:");

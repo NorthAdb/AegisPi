@@ -22,11 +22,15 @@ const storage = ["tests/governance/project-schema.ts", "tests/governance/install
 
 const m6 = ["evals/v5-m6/files.ts","evals/v5-m6/repair.ts","evals/v5-m6/host.ts","evals/v5-m6/projects.ts"];
 const m7 = ["evals/v5-m6/host.ts --long","evals/v5-m7/compact.ts","evals/v5-m7/compact-recovery.ts","evals/v5-m7/background.ts",
-  "evals/v5-m7/host-recovery.ts","evals/v5-m7/continuation.ts"];
+  "evals/v5-m7/host-recovery.ts","evals/v5-m7/joint-recovery.ts","evals/v5-m7/continuation.ts"];
 const groups = {
   "v5-m7": ["项目长循环、停滞、轮次、压缩、后台隔离与失败恢复",...m7],
   "v5-m6": ["可信项目原生读改、命令回执与隔离前台",...m6],
   "v5-ci": ["v5 自足增量",
+    "tests/runtime/work-baseline.ts", "tests/browser/launch-boundary.ts",
+    "tests/browser/todo-draft.ts",
+    "tests/browser/local-review.ts","tests/runtime/git-scale.ts","tests/runtime/writeback-races.ts",
+    "tests/governance/file-history.ts","tests/governance/task-facts.ts","tests/runtime/unsent-recovery.ts","tests/runtime/text-continuation.ts","tests/governance/learning-note.ts","tests/browser/learning-note.ts","tests/governance/desktop-device.ts","tests/governance/desktop-shortcut.ts","tests/browser/desktop.ts",
     "evals/v5-m1/catalog.ts", "evals/v5-m1/open.ts", "evals/v5-m1/missing-price.ts","evals/v5-m1/wire.ts",
     "evals/v5-m2/admission.ts","evals/v5-m2/check.ts","evals/v5-m3/choices.ts",
     "evals/v5-m5/files.ts","evals/v5-m5/report.ts",...m6,...m7,

@@ -44,11 +44,17 @@ export function createProjectAwareEgress(config: HostModelsConfig & { requestGua
     slots.find(s => s.slotName==="router" && (s.pool ?? "prod")==="prod" && s.outboundAuthorized),
     config.now?.() ?? Date.now());
   const record = (id:string) => projectRecord(db,config.getRuntimeEpoch(),id);
-  let lastBound: BoundRequestHandle | null = null;
+  type Tracked = Parameters<NonNullable<HostModelsConfig["onRequestAuthorityBound"]>>[0];
+  let lastBound: Tracked | null = null;
   const { requestGuard, onRequestAuthorityBound: userOnBound, ...baseConfig } = config;
   // The original delta observer already rechecks authorization before SSE.
   const inner = createHostModelsEgress({
     ...baseConfig,
+    resolveTaskConversation(id) {
+      const conversation=baseConfig.resolveTaskConversation?.(id);
+      if (conversation && requestGuard && !requestGuard.continuationPermitted(conversation,id)) return;
+      return conversation;
+    },
     onRequestAuthorityBound: (info) => {
       lastBound = info;
       userOnBound?.(info);
@@ -91,12 +97,17 @@ export function createProjectAwareEgress(config: HostModelsConfig & { requestGua
   function filterTools(model:Model<Api>, ctx:Context, options?:ModelsSimpleStreamOptions) {
     const attr = config.telemetry.resolve(options?.telemetry);
     const owner = attr && config.resolveBudgetOwner(attr,model);
+    if (attr && owner && requestGuard?.isContinuation(owner.conversationId,attr.taskId)) return {...ctx,tools:[]};
     return requestGuard?.toolAllowed && owner && ["router","worker","compaction"].includes(owner.purpose)
       ? projectTools(ctx,owner.conversationId,requestGuard.toolAllowed) : ctx;
   }
   const models:Models = {
     ...inner.models,
     streamSimple(model,ctx,options) {
+      const attr=config.telemetry.resolve(options?.telemetry);
+      const conversation=attr && config.resolveTaskConversation?.(attr.taskId);
+      if (attr && conversation && requestGuard && !requestGuard.claimContinuation(conversation,attr.taskId,model.provider,model.id,model.baseUrl ?? ""))
+        throw Error("continuation_unavailable");
       ctx = filterTools(model,ctx,options);
       const p = prepare(model,ctx,options);
       lastBound = null;
@@ -104,13 +115,20 @@ export function createProjectAwareEgress(config: HostModelsConfig & { requestGua
       let bound: BoundRequestHandle | null = null;
       try {
         stream = inner.models.streamSimple(model,p?.input ?? ctx,options);
-        bound = lastBound as BoundRequestHandle | null;
+        bound = lastBound as Tracked | null;
       } finally {
         lastBound = null;
       }
-      const cleanup = bound ? requestGuard?.onRequestBound(bound) : undefined;
-      if (cleanup) {
-        void stream.result().then(cleanup, cleanup);
+      if (bound && requestGuard) {
+        const active=bound as Tracked;
+        let cleanup=requestGuard.onRequestBound(active);
+        active.registerRenewal?.(next=>{
+          cleanup();
+          active.requestId=next.requestId;
+          active.binding=next;
+          cleanup=requestGuard.onRequestBound(active);
+        });
+        void stream.result().then(()=>cleanup(),()=>cleanup());
       }
       if (!p && !bound) return stream;
       const stillAllowed = () => (p ? p.allowed() : true) && (bound ? bound.isStillAuthorized() : true);
@@ -119,6 +137,10 @@ export function createProjectAwareEgress(config: HostModelsConfig & { requestGua
         const readResult = guarded.result.bind(guarded);
         guarded.result = async () => {
           const msg = await readResult();
+          if (requestGuard.isContinuation(bound.binding.conversationId,Number(bound.binding.piTaskId)) &&
+              (msg.stopReason==="toolUse" || msg.content.some(p=>p.type!=="text"))) {
+            return {...msg,content:[],stopReason:"aborted",errorMessage:"continuation_text_only"};
+          }
           if (msg.stopReason !== "aborted" && stillAllowed()) {
             requestGuard.recordResponseMessage(msg, bound);
           }
@@ -167,6 +189,7 @@ export function createProjectAwareEgress(config: HostModelsConfig & { requestGua
     swapModelSlots: (...args: Parameters<typeof inner.swapModelSlots>) => {
       inner.swapModelSlots(args[0], () => {
         // Invalidate before persisted settings can point at another endpoint.
+        requestGuard?.invalidateContinuations();
         if (requestGuard) reconcile(args[0]);
         args[1]?.();
       });

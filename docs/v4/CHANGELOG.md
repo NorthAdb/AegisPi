@@ -1,6 +1,6 @@
 # AegisPi 更新日志
 
-> v5 分支请先看[候选说明与验证范围](../planning/V5-M8-RESULTS.md)和[全新安装与配对恢复](../planning/V5-INSTALLATION.md)。以下保留 v4 记录。
+> 以下为 v4 记录。v5.1 查[交付审查](../v5.1/RESULTS.md#delivery)，v5.0 使用查[该版指南](https://github.com/NorthAdb/AegisPi/blob/v5.0.0/docs/planning/V5-INSTALLATION.md)。
 
 [首次试用](GUIDE.md#trial) · [功能全景](FEATURES.md) · [使用指南](GUIDE.md) · [工程验收](releases/V4.1.0-IMPLEMENTATION.md#rc-gates) · [双端 CI 首败与复验](releases/V4.1.0-GEMINI-REVIEW.md#rc-ci)
 

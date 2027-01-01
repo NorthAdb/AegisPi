@@ -1,6 +1,6 @@
 # ADR-0033 · v5 全新安装、同构建恢复与旧升级链退出
 
-**已采纳，[批 4 已实施](../planning/V5-IMPLEMENTATION.md#m754)，最终候选待验。** 与 [0032](0032-v5-product-retirement.md) 配套。仅规定 v5.0 发布前这次支持范围变化。决策时的 `79aeefe` 使用治理库 v26 与旧导入桥。当前 [5000 新装及离线还原](../planning/V5-INSTALLATION.md) 同样适用于 M7.6。见[实施及退役](../planning/V5-IMPLEMENTATION.md#m75)和[恢复验收](../planning/V5-IMPLEMENTATION.md#rollback)。
+**已采纳，[批 4 已实施](../v5/archive/V5-IMPLEMENTATION.md#m754)，最终候选待验。** 与 [0032](0032-v5-product-retirement.md) 配套。仅规定 v5.0 发布前这次支持范围变化。决策时的 `79aeefe` 使用治理库 v26 与旧导入桥。当前 [5000 新装及离线还原](../v5/INSTALLATION.md) 同样适用于 M7.6。见[实施及退役](../v5/archive/V5-IMPLEMENTATION.md#m75)和[恢复验收](../v5/archive/V5-IMPLEMENTATION.md#rollback)。
 
 ## 选择及代价
 
@@ -36,4 +36,4 @@
 
 ## 回退与放行
 
-新旧目录独立。遇半安装、恢复错配、数据丢失或增权，停止写入和外发，保全现场，按[恢复矩阵](../planning/V5-IMPLEMENTATION.md#rollback)复核。仅在与构建匹配的独立目标还原。禁止原地降库、单库覆盖、清空未知目录、以旧备份覆盖新撤销或自动重发。配置、凭据和 Markdown 不因恢复双库而自动恢复。新增外部效果、账户授权或真实用户数据处置另行决定。未通过同版恢复和旧输入拒绝不得签署 V30。
+新旧目录独立。遇半安装、恢复错配、数据丢失或增权，停止写入和外发，保全现场，按[恢复矩阵](../v5/archive/V5-IMPLEMENTATION.md#rollback)复核。仅在与构建匹配的独立目标还原。禁止原地降库、单库覆盖、清空未知目录、以旧备份覆盖新撤销或自动重发。配置、凭据和 Markdown 不因恢复双库而自动恢复。新增外部效果、账户授权或真实用户数据处置另行决定。未通过同版恢复和旧输入拒绝不得签署 V30。

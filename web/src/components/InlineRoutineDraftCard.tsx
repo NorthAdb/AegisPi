@@ -25,6 +25,22 @@ export const InlineRoutineDraftCard: React.FC<InlineRoutineDraftCardProps> = ({
   const [error, setError] = useState<string | null>(null);
 
   const isConfirmed = draft.state === "CONFIRMED";
+  if (draft.state === "CANCELLED") return <p role="status" data-cancelled-draft={draft.draftId}
+    className="text-xs text-muted">已取消例程草稿，原待办保留。</p>;
+
+  async function cancelTodoDraft() {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await api.cancelTodoDraft(draft);
+      if (!res.data.ok) setError("草稿或权限已变化，未取消。请核对当前状态。");
+      await onUpdated();
+    } catch {
+      setError("无法确认取消结果，请核对草稿和已启用的例程。");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const handleSaveEdit = async () => {
     setBusy(true);
@@ -172,10 +188,15 @@ export const InlineRoutineDraftCard: React.FC<InlineRoutineDraftCardProps> = ({
             />
             <span>记住此类例程启用规则</span>
           </label>
-          <div className="flex items-center gap-2">
+          <p className="w-full text-xs text-muted">确认后才会安排执行。届时可能调用模型并产生费用，需服务运行且授权与预算有效。</p>
+          <div className="flex flex-wrap items-center gap-2">
+            {draft.conversationId==="workspace" && draft.sourceKind==="todo" && draft.sourceTodoId &&
+              <Button type="button" data-action="cancel-todo-draft" disabled={busy}
+                onClick={()=>void cancelTodoDraft()}>取消草稿，保留待办</Button>}
             <Button
               type="button"
               data-action="edit-routine-draft"
+              disabled={busy}
               onClick={() => setEditing(true)}
               className="px-2.5 py-1 rounded-lg border border-line bg-canvas text-ink"
             >

@@ -12,6 +12,10 @@ function prefix(epoch:string,conversation:string) {
   return "local/"+sha256Hex(canonicalJson([epoch,conversation]))+"/";
 }
 
+export function operationKey(epoch:string,conversation:string,taskId:string,callId:string) {
+  return prefix(epoch,conversation)+sha256Hex(canonicalJson([taskId,callId]));
+}
+
 // The status view reads the same receipt as dispatch. Never reconstruct
 // launch state from the latest message, PID or a completed model turn.
 export function latestLocalCommand(db:DatabaseSync,id:ProjectOwner & {runtimeEpoch:string;conversationId:string},projectId:string) {
@@ -56,6 +60,19 @@ function unresolved(db:DatabaseSync,owner:ProjectOwner,projectId:string) {
   return row && {binding:row.local_binding,receipt:String(row.receipt),...describe(row),confirmation:sha256Hex(canonicalJson([row.receipt,row.action,row.intent_hash]))};
 }
 
+// A known nonzero verification can still need human review while the original
+// live task repairs it. Check every outstanding receipt, including other tasks.
+export function blocksUnsentRetry(db:DatabaseSync,owner:ProjectOwner,projectId:string,
+  binding:{id:string;generation:number},checks:ReadonlySet<string>) {
+  const rows=db.prepare(`SELECT receipt,action,local_kind,local_changes,projection,local_binding,local_generation
+    FROM project_receipts WHERE principal_id=? AND scope_id=? AND project_id=? AND receipt GLOB 'local/*'
+      AND (action='local_pending' OR (${needsReview})) LIMIT ?`)
+    .all(owner.principalId,owner.scopeId,projectId,checks.size+1);
+  return rows.some(r=>!checks.has(String(r.receipt)) || r.local_kind!=="shell" ||
+    r.local_binding!==binding.id || r.local_generation!==binding.generation || r.local_changes===1 ||
+    r.projection!=="prepared" || !/^local_exited_verified\/[1-9]\d*$/.test(String(r.action)));
+}
+
 export function pendingReview(db:DatabaseSync,owner:ProjectOwner,projectId:string) {
   const row=unresolved(db,owner,projectId);
   if (!row) return;
@@ -83,7 +100,7 @@ export function localOperation(db:DatabaseSync, call:LocalCall, intent:object, r
   const {principalId,scopeId,projectId,runtimeEpoch,conversationId,taskId,callId} = call;
   if (![runtimeEpoch,conversationId,taskId,callId].every(Boolean) || db.isTransaction)
     throw Error("local_identity_missing");
-  const key = prefix(runtimeEpoch,conversationId)+sha256Hex(canonicalJson([taskId,callId]));
+  const key = operationKey(runtimeEpoch,conversationId,taskId,callId);
   const digest = sha256Hex(canonicalJson(intent));
   const fingerprint=repeat ? sha256Hex(canonicalJson(repeat)) : null;
   const {binding,name,evidence}=intent as {evidence?:{path:string;before?:string;after:string};binding?:{generation:number;id:string};name?:string};

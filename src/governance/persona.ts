@@ -64,6 +64,8 @@ export function saveAgentPersona(
   params: {
     principalId: string;
     contentText: string;
+    expectedVersion?: number;
+    learning?: {commandId:string;undo:boolean};
     now: number;
   },
 ): AgentPersonaView {
@@ -74,6 +76,8 @@ export function saveAgentPersona(
       .prepare("SELECT * FROM agent_personas WHERE persona_id = ?")
       .get(DEFAULT_PERSONA_ID) as unknown as AgentPersonaRow | undefined;
 
+    if (params.expectedVersion!==undefined && params.expectedVersion!==(existing?.version ?? 0))
+      throw new Error("persona_version_changed");
     if (!existing) {
       db.prepare(
         `INSERT INTO agent_personas(
@@ -86,7 +90,7 @@ export function saveAgentPersona(
         eventKey: `persona:v1:${params.now}`,
         eventType: "persona_updated",
         occurredAt: params.now,
-        details: { principalId: params.principalId, version: 1, contentSha256: digest },
+        details: { principalId: params.principalId, version: 1, contentSha256: digest, learning:params.learning },
       });
     } else {
       const nextVersion = existing.version + 1;
@@ -101,7 +105,7 @@ export function saveAgentPersona(
         eventKey: `persona:v${nextVersion}:${params.now}`,
         eventType: "persona_updated",
         occurredAt: params.now,
-        details: { principalId: params.principalId, version: nextVersion, contentSha256: digest },
+        details: { principalId: params.principalId, version: nextVersion, contentSha256: digest, learning:params.learning },
       });
     }
 

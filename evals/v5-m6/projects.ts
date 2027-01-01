@@ -9,9 +9,9 @@ import { join,resolve } from "node:path";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import { startFakeModelServer } from "../../tests/fakes/client.ts";
 import { checkSchema } from "../../src/governance/db.ts";
-import { localOperation } from "../../src/governance/local-operation.ts";
+import { blocksUnsentRetry, localOperation, pendingReview } from "../../src/governance/local-operation.ts";
 import { owner, openCognitiveFixture, router, tokens } from "../../tests/fakes/cognitive-fixture.ts";
-import { prepareProject, withPulses } from "./prepare.ts";
+import { pageHeaders, prepareProject, withPresence } from "./prepare.ts";
 
 // Separate independent projects also keep request lineage realistic: an
 // unrelated language fixture must not contribute history or grants.
@@ -24,15 +24,30 @@ const goals:Record<string,string>={
   python:"汇总所有数据，修复处理异常，核对输出。",
   iterative:"找出项目验证失败的原因，逐步修复，保留原测试并核对最终结果。"
 };
-for (const group of ["iterative","association","environment","java","ts","docs","git","python","effects","only","blind","withdraw"]) {
+const subset=process.argv.slice(2);
+const checks=["single","singleRef","dualA","dualB","reverseA","reverseB"];
+const groups=[...checks,"iterative","association","bridge","environment","java","ts","docs","git","python","effects","only","blind","withdraw"];
+const subsets=new Map([["--checks-only",checks],["--account-only",["only","blind"]]]);
+for(const group of groups) subsets.set("--"+group+"-only",[group]);
+const selectedGroups=subset.length ? subsets.get(subset[0]!) : groups;
+assert(subset.length<=1 && selectedGroups);
+if (subset.length) console.log("SUBSET",subset[0]);
+for (const group of selectedGroups) {
   const dir=mkdtempSync(join(tmpdir(),"m76-"));
+  delete process.env.AEGISPI_MASTER_KEY;
+  process.env.XDG_CONFIG_HOME=join(dir,"config");
   const root=realpathSync.native(mkdtempSync(resolve(group==="docs" ? ".." : ".","aegis-projects-")));
   const win=process.platform==="win32";
   const vault=join(dir,"vault");
   mkdirSync(vault);
   const fake=await startFakeModelServer(join(dir,"fake"));
   try {
-    const app=await openCognitiveFixture(join(dir,"data"),vault,fake.baseUrl);
+    // Before selecting B and after the single effective edit. Keep the actual
+    // page pulse and clock running through backoff, with no tool replay.
+    const faults=group==="singleRef"?[4]:group==="dualB"?[6,8]:[];
+    let attempt=0;
+    const app=await openCognitiveFixture(join(dir,"data"),vault,fake.baseUrl,undefined,
+      faults.length ? {now:Date.now(),realClock:true,temporaryDns:()=>faults.includes(++attempt)} : undefined);
     try {
       const {origin,host}=app;
       let cookie="";
@@ -62,10 +77,12 @@ for (const group of ["iterative","association","environment","java","ts","docs",
       async function series(key:string, rounds:{name:string;arguments:Record<string,unknown>}[][]) {
         const scripts=rounds.map((round,i)=>({kind:"tool_call" as const,modelId:router,
           toolCalls:round.map((call,j)=>({...call,id:key+i+"x"+j}))}));
-        await fake.queue({watchMarkers:["CHECK_1_2","CHECK_4_3","CHECK_4_5","SYNTHETIC_","COGNITIVE_","CONSOLE","TS2322","ValueError","cannot find symbol","SYNTHETIC_DIAGNOSTIC_76"],scripts:[...scripts,{kind:"text",modelId:router,text:"checked"}]});
-        await withPulses(()=>post("projects/context",{conversationId,runtimeEpoch,
-          selection:{mode:"directoryPulse",projectId,revision:3}}),async () => {
-          await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey:key,content:goals[group] ?? "检查项目状态并核实结果。"});
+        await fake.queue({watchMarkers:["CHECK_1_2","CHECK_4_3","CHECK_4_5","SYNTHETIC_","COGNITIVE_","CONSOLE","TS2322","SyntaxError","ValueError","cannot find symbol","SYNTHETIC_DIAGNOSTIC_76"],scripts:[...scripts,{kind:"text",modelId:router,text:"checked"}]});
+        await withPresence(post,conversationId,runtimeEpoch,key,goals[group] ?? "检查项目状态并核实结果。",async()=>{
+          if (only) {
+            assert.equal(host.canUseTool(conversationId,"read"),false);
+            assert.equal(host.canUseTool(conversationId,"shell"),true);
+          }
           await conv.waitForIdle(ctx);
         });
         const results=(await conv.context(ctx)).messages.filter(m=>m.role==="toolResult").filter(m=>m.toolCallId.startsWith(key));
@@ -84,8 +101,8 @@ for (const group of ["iterative","association","environment","java","ts","docs",
         assert.equal(result!.failed,data.code!==0);
         return data;
       }
-      async function repair(key:string,command:string,cwd:string,path:string,oldText:string,newText:string,marker:string,verify:string[]=[]) {
-        const call={name:"shell",arguments:{command,cwd,verification:true}};
+      async function repair(key:string,command:string,cwd:string,path:string,oldText:string,newText:string,marker:string,verify:string[]=[],args?:string[]) {
+        const call={name:"shell",arguments:{command,cwd,verification:true,...(args ? {args} : {})}};
         const results=await series(key,[[call,shell("node unwanted.cjs"),change("unwanted.cjs","unwanted","changed")],
           [read(path)],[change(path,oldText,newText)],[call],...verify.map(cmd=>[shell(cmd,cwd)])]);
         assert.deepEqual(results.map(r=>r.failed),[true,true,true,false,false,false,...verify.map(()=>false)],JSON.stringify(results));
@@ -96,7 +113,82 @@ for (const group of ["iterative","association","environment","java","ts","docs",
         assert((await fake.stats()).records.at(-1)?.markerHits?.[marker]);
         assert(results[3]!.text.includes(oldText) && get(path).includes(newText));
         assert.equal(JSON.parse(results[5]!.text).code,0);
-        return {fail,checks:results.slice(6).map(r=>JSON.parse(r.text))};
+        return {fail,success:JSON.parse(results[5]!.text),checks:results.slice(6).map(r=>JSON.parse(r.text))};
+      }
+      if (checks.includes(group)) {
+        const single=group.startsWith("single");
+        const selected=group.endsWith("B")?"B":"A";
+        const dirs=single?["A"]:group.startsWith("reverse")?["B","A"]:["A","B"];
+        const counter=join(dir,"launches");
+        const path="共享 入口.py";
+        const original="from pathlib import Path\nwith open("+JSON.stringify(counter)+",'ab') as log: log.write(Path.cwd().name.encode())\n"+
+          "n=int(Path('input').read_text())\nPath('output').write_text(str(n//0))\n";
+        put(path,original);
+        for(const cwd of dirs) {
+          mkdirSync(join(root,cwd));
+          put(cwd+"/input",cwd==="A"?"14":"22");
+        }
+        const call=(cwd:string)=>({name:"shell",arguments:{command:win?"python":"python3",args:["../"+path],cwd,verification:true}});
+        const edit=change(path,"n//0","n//2");
+        const ref="$check:checks"+dirs.indexOf(selected)+"x0";
+        const choose=(forCheck:string)=>({...edit,arguments:{...edit.arguments,forCheck}});
+        const recheck={name:"shell",arguments:{verification:true,recheck:ref}};
+        const results=await series("checks",[...dirs.map(cwd=>[call(cwd)]),[read(path)],
+          ...(single ? [[edit]] : [[edit],[choose("not-issued")],[choose(ref)]]),
+          [group==="single" || group==="dualA" ? call(selected) : recheck]]);
+        const launches=readFileSync(counter,"utf8");
+        console.log(group,launches,results.map(r=>r.failed),get(path)===original?"unchanged":"edited");
+        for(const [i,cwd] of dirs.entries()){
+          assert.notEqual(JSON.parse(results[i]!.text).code,0);
+          assert.match(results[i]!.text,/ZeroDivisionError/);
+          assert.equal(get(cwd+"/input"),cwd==="A"?"14":"22");
+        }
+        if(!single) {
+          assert.deepEqual(results.slice(3,6).map(r=>r.failed),[true,true,false],JSON.stringify(results.slice(3,6)));
+          assert.deepEqual(JSON.parse(results[3]!.text).candidates,results.slice(0,2).map(r=>JSON.parse(r.text).checkRef));
+        }
+        assert.equal(launches,single?"AA":dirs.join("")+selected);
+        assert.equal(get(path),original.replace("n//0","n//2"));
+        assert.equal(get(selected+"/output"),selected==="A"?"7":"11");
+        assert(!existsSync(join(root,selected==="A"?"B":"A","output")));
+        assert.equal(JSON.parse(results.at(-1)!.text).code,0);
+        const receipts=host.govDb.prepare("SELECT receipt,action,recheck_of,reviewed_at FROM project_receipts WHERE project_id=? AND local_kind='shell' ORDER BY rowid").all(projectId);
+        assert.equal(receipts.length,dirs.length+1);
+        assert.equal(receipts.at(-1)!.recheck_of,receipts[dirs.indexOf(selected)]!.receipt);
+        assert.equal(receipts.filter(r=>r.recheck_of).length,1);
+        assert.equal(host.govDb.prepare("SELECT COUNT(*) n FROM project_receipts WHERE project_id=? AND local_kind='edit'").get(projectId)?.n,1);
+        assert(receipts.every(r=>r.reviewed_at===null));
+        if (faults.length) {
+          const states=host.govDb.prepare("SELECT state,actual_mu,send_evidence FROM budget_reservations ORDER BY rowid").all();
+          const count=(await fake.stats()).totalPhysicalRequests;
+          console.log("recovery",group,count,states.map(r=>r.state));
+          assert.equal(count,single?5:8);
+          assert.equal(states.length,count+faults.length);
+          for (const [i,r] of states.entries()) {
+            const released=faults.includes(i+1);
+            assert.equal(r.state,released?"RELEASED":"SETTLED");
+            if (released) assert(r.actual_mu===0 && r.send_evidence===null);
+          }
+          assert.equal((await host.readConversationMessages(conversationId)).at(-1)?.role,"assistant");
+          if (!single) {
+            // A still needs review after B succeeds. No other task may inherit it.
+            const db=host.govDb;
+            const a=String(receipts[0]!.receipt);
+            const row=db.prepare("SELECT local_binding,local_generation FROM project_receipts WHERE receipt=?").get(a)!;
+            const binding={id:String(row.local_binding),generation:Number(row.local_generation)};
+            const blocked=(...ids:string[])=>blocksUnsentRetry(db,owner,projectId,binding,new Set(ids));
+            assert(pendingReview(db,owner,projectId));
+            assert(!blocked(a) && blocked() && blocked(a.slice(-12)) && blocked(String(receipts[1]!.receipt)));
+            assert(blocksUnsentRetry(db,owner,projectId,{...binding,generation:binding.generation+1},new Set([a])));
+            const op=localOperation(db,{...owner,projectId,runtimeEpoch,conversationId,taskId:"other",callId:"extra"},{binding});
+            assert(op.admit() && blocked(a));
+            assert(op.release() && blocked(a,op.key));
+            op.finish(true,"local_exited_verified/1",true);
+            op.projected("prepared");
+            assert(blocked(a,op.key));
+          }
+        }
+        continue;
       }
       if (only) {
         const call=shell("node once.cjs");
@@ -105,7 +197,7 @@ for (const group of ["iterative","association","environment","java","ts","docs",
         assert.equal(get("observed.txt"),"x");
         assert.equal(results[1]!.failed,group==="only");
         assert.equal(host.canUseTool(conversationId,"read"),false);
-        assert.equal(host.canUseTool(conversationId,"shell"),true);
+        assert.equal(host.canUseTool(conversationId,"shell"),false);
         const grants=host.govDb.prepare("SELECT operation FROM continuity_grants WHERE project_id=? ORDER BY operation").all(projectId);
         assert.deepEqual(grants.map(g=>g.operation),["delegate","directory",...(group==="only"?["result"]:[])]);
         console.log("PASS account without native files",group);
@@ -118,12 +210,35 @@ for (const group of ["iterative","association","environment","java","ts","docs",
         await post("projects/context",{conversationId,runtimeEpoch,selection:{mode:"directoryStopDisclosure",projectId,revision:3}});
         const state=await info();
         assert(state.results && state.delegateUntil && !state.active);
-        await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey:"after-file-stop",content:"continue"},403);
+        await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey:"after-file-stop",content:"continue"},403,pageHeaders());
         assert.equal((await fake.stats()).totalPhysicalRequests,before);
         console.log("PASS native history revoked, account and diagnostic choices retained");
         continue;
       }
       const identity=(file:string)=>statSync(join(root,file),{bigint:true}).ino;
+      if (group==="bridge") {
+        put("probe.cjs","require('node:assert/strict').equal(require('./adapter.cjs'),42)");
+        put("adapter.cjs","module.exports=require('./constant.cjs')+1");
+        put("constant.cjs","module.exports=40");
+        const editLeaf=change("constant.cjs","=40","=41");
+        const result=await series("bridge",[
+          [read("adapter.cjs"),read("probe.cjs"),read("constant.cjs")],
+          [{name:"shell",arguments:{command:"node --test probe.cjs",verification:true}}],
+          [read("constant.cjs"),read("probe.cjs")],[editLeaf],
+          [read("adapter.cjs"),editLeaf],[editLeaf],
+          [{name:"shell",arguments:{verification:true,recheck:"$check:bridge1x0"}}]
+        ]);
+        assert.equal(JSON.parse(result[3]!.text).code,1);
+        const gap=JSON.parse(result[6]!.text);
+        assert.deepEqual([gap.started,gap.reason,gap.path],[false,"read_dependency","adapter.cjs"]);
+        assert.equal(JSON.parse(result[8]!.text).reason,"observe_first");
+        assert(!result[9]!.failed && get("constant.cjs")==="module.exports=41");
+        assert.equal(JSON.parse(result[10]!.text).code,0);
+        const rows=host.govDb.prepare("SELECT receipt,recheck_of,action FROM project_receipts WHERE project_id=? AND local_kind IS NOT NULL ORDER BY rowid").all(projectId);
+        assert.deepEqual(rows.map(r=>r.action),["local_exited_verified/1","local_file_verified","local_exited_verified/0"]);
+        assert.equal(rows[2]!.recheck_of,rows[0]!.receipt);
+        console.log("PASS missing dependency stopped before write, observed in a separate turn, one linked successor");
+      }
       if (group==="association") {
         const missing=await series("missingpurpose",[[{name:"shell",arguments:{command:"node unwanted.cjs"}}]]);
         assert(missing[0]!.failed);
@@ -149,7 +264,10 @@ for (const group of ["iterative","association","environment","java","ts","docs",
         const early=await series("early",[[read("fresh.cjs"),read(source)],[fresh],[edit("x=2","x=3")],
           [fresh],[read("fresh.cjs"),read(source),edit("x=2","x=3")],[fresh]]);
         assert.equal(JSON.parse(early[2]!.text).code,7);
-        assert.match(JSON.parse(early[2]!.text).hint,/Read again after this failure/);
+        const {hint,checkRef}=JSON.parse(early[2]!.text);
+        assert.match(hint,/after failure.*read.*dependencies.*again/i);
+        assert.match(hint,/later turn.*edit/i);
+        assert.match(checkRef,/^[a-f0-9]{24}$/);
         for (const i of [3,7]) {
           assert(early[i]!.failed);
           assert.match(early[i]!.text,/Not started.*read.*separate turn/);
@@ -189,6 +307,29 @@ for (const group of ["iterative","association","environment","java","ts","docs",
         assert.deepEqual(chain.slice(pair.length).map(r=>r.action),["local_exited_verified/1","local_exited_verified/0"]);
         assert.equal(chain.at(-1)!.recheck_of,chain.at(-2)!.receipt);
         console.log("PASS project-local location, read module chain and one verified successor");
+        put("main.cjs","process.exitCode=7");
+        put("other.cjs","process.exitCode=8");
+        const fix=change("main.cjs","=7","=0");
+        const ref="$check:isolated0x0";
+        const replay={name:"shell",arguments:{verification:true,recheck:ref}};
+        const isolated=await series("isolated",[[check("node main.cjs")],[read("main.cjs")],
+          [check("node other.cjs")],[{...fix,arguments:{...fix.arguments,forCheck:"$check:isolated2x0"}}],
+          [fix],[{...replay,arguments:{...replay.arguments,cwd:"."}}],[replay],[replay],
+          [{name:"shell",arguments:{command:"node",args:["other.cjs"],verification:true}}],[read("main.cjs")]]);
+        assert.deepEqual(isolated.map(r=>r.failed),[true,false,true,true,false,true,false,true,true,false],JSON.stringify(isolated));
+        assert.equal(JSON.parse(isolated[8]!.text).reason,"check_variant");
+        assert.match(isolated[9]!.text,/exitCode=0/);
+        assert.equal(JSON.parse(isolated[6]!.text).code,0);
+        for (const i of [3,5,7]) {
+          const refusal=JSON.parse(isolated[i]!.text);
+          assert.equal(refusal.started,false);
+          assert.equal(refusal.reason,i===3 ? "invalid_edit_target" : "invalid_check");
+        }
+        assert.equal(get("other.cjs"),"process.exitCode=8");
+        const tail=host.govDb.prepare("SELECT receipt,recheck_of,action FROM project_receipts WHERE project_id=? AND local_kind='shell' ORDER BY rowid").all(projectId).slice(chain.length);
+        assert.deepEqual(tail.map(r=>r.action),[7,8,0].map(n=>"local_exited_verified/"+n));
+        assert.equal(tail[2]!.recheck_of,tail[0]!.receipt);
+        console.log("PASS independent failure preserves fresh read, wrong choice, override and spent reference denied");
       }
       if (group==="effects") {
         for (const invalid of [{name:"edit",arguments:{path:source}},{name:"missing_tool",arguments:{}}]) {
@@ -275,7 +416,7 @@ for (const group of ["iterative","association","environment","java","ts","docs",
         const before=(await fake.stats()).totalPhysicalRequests;
         await post("projects/context",{conversationId,runtimeEpoch,selection:{mode:"directoryStopResult",projectId,revision:3}});
         assert.equal((await info()).results,false);
-        await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey:"after-stop",content:"continue"},403);
+        await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey:"after-stop",content:"continue"},403,pageHeaders());
         assert.equal((await fake.stats()).totalPhysicalRequests,before);
         // Keep the live pair intact for the independent schema check on shutdown.
         const clean=join(dir,"clean.sqlite");
@@ -304,6 +445,10 @@ for (const group of ["iterative","association","environment","java","ts","docs",
         console.log("PASS missing native, command and unprojected receipts block admission and cold open");
       }
       if (group==="iterative") {
+        const history=async(action:string,selected?:string,status=200)=>(await post("projects/context",{
+          conversationId,runtimeEpoch,selection:{mode:"directoryHistory",projectId,revision:allow.revision+1,action,selected}
+        },status)).directory;
+        assert((await history("enable")).status.enabled);
         put("left.cjs","module.exports=1");
         put("right.cjs","module.exports=2");
         const launches=join(dir,"iterative-launches");
@@ -336,7 +481,64 @@ for (const group of ["iterative","association","environment","java","ts","docs",
         assert.deepEqual(chain.map(r=>r.recheck_of),[null,chain[0]!.receipt,chain[1]!.receipt]);
         assert(chain.every(r=>r.reviewed_at===null && r.projection==="prepared"));
         assert(!(await info()).review);
+        const query="conversations/"+conversationId+"/facts";
+        const input={runtimeEpoch,chatKey:"iterate"};
+        const counts=()=>host.govDb.prepare("SELECT (SELECT count(*) FROM budget_reservations) bills, (SELECT count(*) FROM project_receipts) operations, (SELECT count(*) FROM chat_commands) chats").get();
+        const prior=counts();
+        const facts=await post(query,input);
+        assert.equal(facts.admission,"ADMITTED");
+        assert.equal(facts.run?.inputs,1);
+        assert.equal(facts.run.delivery,"unknown");
+        assert.equal(facts.run.cost.requestCount,records.length);
+        assert.equal(facts.run.local.filter((op:{file:unknown})=>op.file).length,3);
+        assert.deepEqual(facts.run.local.filter((op:{kind:string})=>op.kind==="shell")
+          .map((op:{exit:number;recheckOf:string|null})=>[op.exit,op.recheckOf]),
+          rows.map(r=>[Number(String(r.action).split("/")[1]),r.recheck_of ? String(r.recheck_of).slice(-12) : null]));
+        assert(!JSON.stringify(facts).includes("check.cjs"));
+        assert.deepEqual(await post(query,input),facts);
+        const list=await history("list");
+        const right=list.items.filter((row:{path:string})=>row.path==="right.cjs");
+        assert.equal(right.length,2);
+        assert(!JSON.stringify(list).includes("module.exports"));
+        const compare=()=>history("read",right[0].version);
+        const detail=(await compare()).detail;
+        assert.equal(detail.before,"module.exports=3");
+        assert.equal(detail.after,"module.exports=5");
+        assert.deepEqual(detail.net,{before:"module.exports=2",count:2,task:true});
+        assert.equal((await history("read",right[1].version)).detail.net,undefined);
+        put("right.cjs","// user later");
+        assert.deepEqual((await compare()).detail,detail);
+        assert.equal(get("right.cjs"),"// user later");
+        await history("clear");
+        await history("read",right[0].version,409);
+        console.log("PASS verified task endpoints, direct edit and later user bytes stay separate");
+        assert.equal((await post(query,{...input,chatKey:"not-here"})).admission,"UNKNOWN");
+        await post(query,{...input,runtimeEpoch:"old"},403);
+        await post(query,{...input,content:"different"},400);
+        assert.deepEqual(counts(),prior);
+        assert.equal((await fake.stats()).records.length,12);
+        assert.equal(readFileSync(launches,"utf8"),"xxx");
+        console.log("PASS repeated receipt query: no new launches, reservations, requests or writes");
         console.log("PASS separate observations, two-file repair, independent command, 7/7/0 linked, no human review");
+        put("old.txt","initial");
+        put("move.cjs","require('fs').renameSync('old.txt','new.txt')");
+        const [move]=await series("moved",[[shell("node move.cjs")]]);
+        assert(move && !move.failed);
+        const movedInput={...input,chatKey:"moved",files:true};
+        assert.equal((await post(query,{...input,chatKey:"moved"})).files,undefined);
+        assert.equal((await post(query,movedInput,200,{"x-forwarded-for":"127.0.0.1"})).files,undefined);
+        const moved=async()=> (await post(query,movedInput)).files.rows;
+        const changes=await moved();
+        const old=changes.find((r:{path:string})=>r.path==="old.txt");
+        const added=changes.find((r:{path:string})=>r.path==="new.txt");
+        assert(old.start && old.absentAtEnd && old.absentNow && !old.changedSince);
+        assert(added.end===old.start && added.current===old.start && added.size===7);
+        assert([old,added].every(r=>r.command && !r.segments.length));
+        put("old.txt","later");
+        const later=(await moved()).find((r:{path:string})=>r.path==="old.txt");
+        assert(later.absentAtEnd && !later.absentNow && later.changedSince && later.size===5);
+        assert.equal(get("new.txt"),"initial");
+        console.log("PASS observed disappearance, addition and subsequent recreation without authorship inference");
       }
       if (group==="git") {
         const git=(...args:string[])=>execFileSync("git",args,{cwd:root,encoding:"utf8",
@@ -420,15 +622,40 @@ for (const group of ["iterative","association","environment","java","ts","docs",
         const python=win?"python":"python3";
         const py=await run(python+" --version");
         if (py.code===0) {
+          // An appended status printer can make a failed program look successful.
+          // Both forms must be stopped before the interpreter can write a marker.
+          put("probe.py","from pathlib import Path\nPath('mask-started').touch()\nraise SystemExit(4)");
+          const suffix=win ? '; Write-Output "exit=$LASTEXITCODE"' : '; echo "EXIT_STATUS=$?"';
+          for (const verification of [false,true]) {
+            const [masked]=await series("status"+verification,[[{name:"shell",arguments:{
+              command:python+" probe.py"+suffix,verification
+            }}]]);
+            assert(!existsSync(join(root,"mask-started")));
+            assert(masked?.failed && masked.text.includes("exit code"));
+          }
+          const literal=await step("shell",{command:python,args:["-c","import sys; print(sys.argv[1])",win?"; echo $LASTEXITCODE":"; echo $?"],verification:false});
+          assert.equal(JSON.parse(literal).code,0);
+          console.log("PASS status suffix stopped before launch, literal argv unaffected");
+          // A variable name can trip the conservative protected-path check.
+          // Do not disclose the matching rule or suggest a way around it.
+          const [refusal]=await series("optionalcheck",[[shell(python+' -c "raw = 1; import probe"')]]);
+          assert(refusal?.failed && !existsSync(join(root,"mask-started")));
+          assert.match(refusal.text,/report.*unverified/i);
+          assert(!refusal.text.includes("raw"));
+          console.log("PASS refused optional check, no launch, report limitations");
           mkdirSync(join(root,"资料 甲"));
           put("资料 甲/a.csv","3\n4\n"); put("资料 甲/b.csv","5\n\n");
-          put("资料 甲/inputs.py","from pathlib import Path\ndef inputs(): return [Path('a.csv'),Path('b.csv')]");
+          const counter=join(dir,"python-launches");
+          put("资料 甲/inputs.py","from pathlib import Path\nwith open("+JSON.stringify(counter)+",'ab') as f: f.write(b'x')\ndef inputs(): return [Path('a.csv'),Path('b.csv')]");
           put("资料 甲/total.py", "from inputs import inputs\nfrom pathlib import Path\nvalues=[int(x) for f in inputs() for x in f.read_text().splitlines()]\nPath('out.txt').write_text(str(sum(values)))");
           const inputs=()=>["a.csv","b.csv","inputs.py"].map(name=>get("资料 甲/"+name));
           const saved=inputs();
-          const {fail:broken}=await repair("pyrepair",python+" -B total.py","资料 甲","资料 甲/total.py","splitlines()]","splitlines() if x.strip()]","ValueError");
+          const evidence=()=>host.govDb.prepare("SELECT receipt,local_hash,action,recheck_of,projection FROM project_receipts WHERE project_id=? AND local_kind='shell' ORDER BY rowid").all(projectId);
+          const prior=evidence().length;
+          const {fail:broken,success:fixed}=await repair("pyrepair",python+" total.py","资料 甲","资料 甲/total.py","splitlines()]","splitlines() if x.strip()]","ValueError");
           assert(broken.diagnostics.stderr.includes("ValueError"));
           assert.deepEqual(inputs(),saved);
+          assert(!existsSync(join(root,"资料 甲/__pycache__")));
           const rows=["a","b"].flatMap(f=>get("资料 甲/"+f+".csv").trim().split("\n").map(Number));
           assert.equal(rows.length,3);
           assert.equal(get("资料 甲/out.txt"),String(rows.reduce((a,b)=>a+b)));
@@ -436,6 +663,33 @@ for (const group of ["iterative","association","environment","java","ts","docs",
           const actual=get("资料 甲/out.txt");
           assert(complete(rows,actual));
           assert(!complete(rows.slice(0,2),actual) && !complete(rows,actual.slice(0,1)) && !complete(rows,"7"));
+          const last=(await conv.context(ctx)).messages.at(-1);
+          const good={
+            originals:inputs(),artifact:readFileSync(join(root,"资料 甲/out.txt")),
+            launches:readFileSync(counter,"utf8"),receipts:evidence().slice(prior),
+            before:broken.code,after:fixed.code,
+            delivered:last?.role==="assistant" && last.content.some(p=>p.type==="text" && p.text==="checked")
+          };
+          function accepts(sample:typeof good) {
+            const [a,b]=sample.receipts;
+            return sample.delivered && sample.launches==="xx" && sample.before===1 && sample.after===0 &&
+              sample.originals.length===saved.length && saved.every((value,i)=>value===sample.originals[i]) &&
+              sample.artifact.equals(Buffer.from(String(rows.reduce((sum,n)=>sum+n)))) &&
+              sample.receipts.length===2 && !!a && !!b && !!a.local_hash && a.local_hash===b.local_hash &&
+              a.action==="local_exited_verified/1" && b.action==="local_exited_verified/0" &&
+              a.projection==="prepared" && b.projection==="prepared" && !!a.receipt && !!b.receipt &&
+              a.receipt!==b.receipt && a.recheck_of===null && b.recheck_of===a.receipt;
+          }
+          assert(accepts(good));
+          const [first,second]=good.receipts;
+          const mutations:Partial<typeof good>[]=[
+            {artifact:Buffer.alloc(0)},{artifact:Buffer.from("7")},{after:1},
+            {originals:["4\n3\n",...saved.slice(1)]},{launches:"xxx"},{delivered:false},
+            {receipts:[first!,{...second,recheck_of:null}]},
+            {receipts:[first!,{...second,local_hash:"different"}]}
+          ];
+          for (const bad of mutations) assert.equal(accepts({...good,...bad}),false);
+          console.log("PASS F08 Python fixture, one accepted and",mutations.length,"rejected, delivery to Pi context");
           // The shell splits a quoted path differently from the reference
           // scanner. The absolute Python frame must identify the edited file.
           const script="资料 甲/check data.py";
@@ -450,7 +704,17 @@ for (const group of ["iterative","association","environment","java","ts","docs",
           assert.equal((await run(python+" -m venv --without-pip --copies venv")).code,0);
           put("checkenv.py","import sys; print(sys.prefix != sys.base_prefix)");
           assert.equal((await run(win?".\\venv\\Scripts\\python.exe checkenv.py":"./venv/bin/python checkenv.py")).diagnostics.stdout.trim(),"True");
-          put("资料 甲/cache.py","import inputs\nraise ValueError('synthetic')");
+          const indent="资料 甲/计算 结果.py";
+          put(indent,"def main():\n    value = 42\nreturn value\nprint(main())\n");
+          const direct=await repair("pynest",python,".",indent,"return value","    return value","SyntaxError",[],[indent]);
+          assert.equal(direct.fail.code,1);
+          assert.equal(direct.success.diagnostics.stdout.trim(),"42");
+          put("literal.py","import sys\nassert sys.argv[1:]==['space here', '$x', 'a;b']\nprint('literal ok')");
+          const check=await series("literal",[[{name:"shell",arguments:{command:python,args:["literal.py","space here","$x","a;b"],verification:true}}]]);
+          assert.equal(JSON.parse(check[0]!.text).diagnostics.stdout.trim(),"literal ok");
+          assert(!existsSync(join(root,"资料 甲/__pycache__")));
+          console.log("PASS direct Python, literal args, indentation repair, cache-free package imports");
+          put("资料 甲/cache.py","import sys\nsys.dont_write_bytecode=False\nimport inputs\nraise ValueError('synthetic')");
           const cache=await series("cache",[[{name:"shell",arguments:{command:python+" cache.py",cwd:"资料 甲",verification:true}}],
             [read("资料 甲/cache.py")],[shell("node --version")]]);
           assert.deepEqual(cache.map(r=>r.failed),[true,false,true]);
@@ -528,6 +792,13 @@ for (const group of ["iterative","association","environment","java","ts","docs",
         console.log("PASS T2-F");
       }
       if (group==="environment") {
+        const listCommand=win ? "Get-ChildItem -Name" : "ls";
+        const discovery=await series("syntax",[[{name:"shell",arguments:{command:listCommand,args:[listCommand],verification:false}}],
+          [shell(listCommand)],[read(source)]]);
+        const rejected=JSON.parse(discovery[0]!.text);
+        assert.deepEqual([rejected.started,rejected.reason,rejected.omit],[false,"invalid_arguments","args"]);
+        assert.match(JSON.parse(discovery[1]!.text).diagnostics.stdout,/source\.js/);
+        assert.match(discovery[2]!.text,/const x/);
         put("node.cmd","@echo shadow"); put("node","shadow");
         assert.equal((await run("node --version")).diagnostics.stdout.trim(),process.version);
         const exploration=await series("discover",[[shell("missing_aegis_executable_76")],

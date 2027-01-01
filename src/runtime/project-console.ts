@@ -1,3 +1,4 @@
+import { learningHistory,reviewLearning,type LearningCommit } from "../governance/learning-note.ts";
 import { hasInteractiveConversation } from "../governance/conversation-authority.ts";
 import { projectCommands } from "../governance/local-operation.ts";
 import { directoryConsole } from "./directory-console.ts";
@@ -30,9 +31,10 @@ export function startProjectUpdates(host:AegisHostRuntime) {
   return () => clearInterval(timer);
 }
 
-const actions: Record<"list" | "detail" | "save" | "search" | "highlight" | "handoff" | "context" | "withdraw" | "quote", ProjectAction[]> = {
+const actions: Record<"list" | "detail" | "save" | "search" | "highlight" | "handoff" | "context" | "study" | "withdraw" | "quote", ProjectAction[]> = {
   quote: ["read"],
   context: ["read","continuity"],
+  study: ["read","entries"],
   withdraw: ["read","continuity"],
   handoff: ["read"],
   list: ["list", "read"],
@@ -52,6 +54,16 @@ export function projectConsole(host: AegisHostRuntime, principalId: string, curr
   const invalid = () => new ProjectError(400, "invalid_project_input");
   if (!input || typeof input !== "object" || Array.isArray(input)) throw invalid();
   const config = host.config;
+  if (operation==="study") {
+    const {conversationId,runtimeEpoch,commandId,commit}=input as Record<string,unknown>;
+    if (!direct || !current() || !host.isAcceptingCommands || runtimeEpoch!==host.runtimeEpoch ||
+        typeof conversationId!=="string" || typeof commandId!=="string" ||
+        Object.keys(input).some(k=>!["conversationId","runtimeEpoch","commandId","commit"].includes(k)) ||
+        !access.resolve("conversation",conversationId)) throw invalid();
+    if (commit!==undefined && (!commit || typeof commit!=="object" || Array.isArray(commit))) throw invalid();
+    return {study:reviewLearning(host.govDb,{...owner,runtimeEpoch,conversationId},store,commandId,guard,
+      commit as LearningCommit|undefined,principalId===(config.defaultPrincipalId ?? "owner"),config.now?.() ?? Date.now())};
+  }
   if (operation === "quote") {
     if (!quoteCheck) throw new ProjectError(403,"project_forbidden");
     return quoteCheck({host, owner, session, current, guard, signal}, input as Record<string,unknown>);
@@ -98,11 +110,21 @@ export function projectConsole(host: AegisHostRuntime, principalId: string, curr
     }
     if (directoryAction && request?.root) guard(request.root);
     const directory = directoryConsole(host,store,{...owner,conversationId,runtimeEpoch},project.projectId,
-      project.revision,source.linkId,session,directoryAction ? request : undefined,direct);
-    if (directoryAction) return {directory};
+      project.revision,source.linkId,session,directoryAction ? request : undefined,direct,consoleSecrets,()=>current() && !signal?.aborted);
+    if (directoryAction) {
+      if (!current() || signal?.aborted) throw new ProjectError(403,"project_forbidden");
+      if (directory instanceof Promise) return directory.then(result=>{
+        if (!current() || signal?.aborted || store.get(owner,project.projectId).revision!==project.revision ||
+            !access.resolve("conversation",conversationId)) throw new ProjectError(403,"project_forbidden");
+        return {directory:result};
+      });
+      return {directory};
+    }
     const continuation = projectContinuation(host,store,project,owner,conversationId,source.linkId,session,guard,selection);
     if (selection !== undefined) return {context:null};
-    return {context:{projectId:project.projectId,revision:project.revision,linkId:source.linkId,continuation,directory,
+    const history=direct && current() ? learningHistory(host.govDb,{...owner,conversationId,runtimeEpoch},
+      project.projectId,source.linkId,guard,principalId===(config.defaultPrincipalId ?? "owner")) : [];
+    return {context:{projectId:project.projectId,revision:project.revision,linkId:source.linkId,continuation,directory,history,
       ...projectContext(project,!!continuation?.active),disclosure:projectDisclosure(host,project,owner,conversationId,
         source.linkId,current,guard,session,confirm)}};
   }

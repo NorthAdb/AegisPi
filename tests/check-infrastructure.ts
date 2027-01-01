@@ -27,7 +27,12 @@ const expected = readdirSync("evals").filter(name => /^v5-m[1-7]$/.test(name))
   .flatMap(dir => readdirSync("evals/" + dir).filter(file => file.endsWith(".ts"))
     .map(file => "evals/" + dir + "/" + file))
   .filter(file => !helpers.has(file));
-expected.push("evals/v5-m6/host.ts --long");
+expected.push("evals/v5-m6/host.ts --long","tests/runtime/work-baseline.ts","tests/browser/launch-boundary.ts");
+expected.push("tests/browser/todo-draft.ts");
+expected.push("tests/browser/local-review.ts");
+expected.push("tests/runtime/git-scale.ts","tests/runtime/writeback-races.ts","tests/governance/file-history.ts",
+  "tests/governance/desktop-shortcut.ts","tests/runtime/text-continuation.ts");
+expected.push("tests/governance/task-facts.ts","tests/runtime/unsent-recovery.ts","tests/governance/learning-note.ts","tests/browser/learning-note.ts","tests/governance/desktop-device.ts","tests/browser/desktop.ts");
 expected.push("tests/runtime/pinned-cancellation.ts", "tests/runtime/stream-recovery.ts", "tests/runtime/mcp.ts",
   "tests/runtime/code-mode.ts", "tests/security/tool-image-validation.ts", "tests/governance/late-usage.ts",
   "tests/runtime/routines-worker.ts", "tests/runtime/operator-workspace.ts");
@@ -40,8 +45,20 @@ for (const [job,entry] of [["linux-governance","governance/storage-and-budget"],
   assert(regression.includes(`script: "${file}"`));
   const steps = workflow.split("\n  "+job+":")[1]!.split(/\n  [a-z][\w-]*:/)[0]!;
   assert.equal(steps.split("run: node "+file+"\n").length,2);
-  if (entry==="runtime/operations") assert(steps.includes("if: runner.os == 'Windows'\n        run: node "+file));
+  if (entry==="runtime/operations") {
+    assert(steps.includes("AEGIS_CI_WINDOWS_ACCOUNT: '1'\n        if: runner.os == 'Windows'\n        run: node "+file));
+    assert(existsSync("tests/runtime/windows-account.ps1"));
+  }
 }
+for (const os of ["Windows","Linux"]) {
+  const step = workflow.split("      - name: "+os+" 实际浏览器")[1]?.split("\n      - name:")[0];
+  assert(step?.includes("if: runner.os == '"+os+"'"));
+  const scripts = step!.trimEnd().split("\n").map(line=>line.trim()).filter(line=>line.endsWith("--browser"));
+  assert.deepEqual(scripts,["v5-m5/report","v5-m6/host","v5-m7/host-recovery","v5-m7/continuation"]
+    .map(name=>"node evals/"+name+".ts --browser"));
+  if (os==="Windows") assert(step!.includes("$PSNativeCommandUseErrorActionPreference = $true"));
+}
+
 function verifyDelta(commands: string[]) {
   assert.deepEqual([...commands].sort(), [...expected].sort());
 }

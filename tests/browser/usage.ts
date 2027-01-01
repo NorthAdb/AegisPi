@@ -136,11 +136,106 @@ try {
   await page.waitFor("!!document.querySelector('[data-action=empty-chat-input], .chat-composer')");
   assert.equal(await page.evalJs(draft), marker);
   assert.equal((await fake.stats()).totalPhysicalRequests,0);
-  await clickConsole(page,"[data-action=empty-send-chat]:enabled");
+  const pendingResponse = async (first:boolean) => {
+    const input = first?draft:"document.querySelector('[data-chat-input]').value";
+    const expected = await page.evalJs(input);
+    await page.evalJs(`(() => {
+      const original = window.fetch;
+      window.pendingKey = null;
+      window.fetch = async (url, init) => {
+        if (init?.method === 'POST' && String(url).endsWith('/chat')) {
+          window.fetch = original;
+          window.pendingKey = JSON.parse(init.body).chatKey;
+          return Response.json({ok:true,code:'pending_reconcile',status:'PENDING_RECONCILE',
+            chatKey:window.pendingKey}, {status:202});
+        }
+        return original(url,init);
+      };
+    })()`);
+    await clickConsole(page,first?"[data-action=empty-send-chat]:enabled":"[data-action=send-chat]:enabled");
+    await page.waitFor("window.pendingKey && !!document.querySelector('[data-action=empty-send-chat]:enabled,[data-chat-input]:not([readonly])')");
+    const retained = await page.evalJs(`Object.entries(sessionStorage).filter(([k,v])=>k.includes(':retry:') && v.includes(window.pendingKey)).length`);
+    console.log("202",first?"first":"existing","retry slots",retained);
+    assert.equal(retained,first?2:1);
+    assert.equal(await page.evalJs(input),expected);
+    await page.waitFor("document.querySelector('[data-task-facts]')?.innerText.includes('接纳未知')");
+  };
+  await pendingResponse(true);
+  await page.send("Page.reload");
+  await page.waitFor("document.querySelector('[data-task-facts]')?.innerText.includes('接纳未知')");
+  assert.equal(await page.evalJs(draft),marker);
+  assert.equal((await fake.stats()).totalPhysicalRequests,0);
+  const lostThenLate = async (first:boolean, total:number) => {
+    const send = first ? "[data-action=empty-send-chat]:enabled" : "[data-action=send-chat]:enabled";
+    const field = first ? "[data-action=empty-chat-input]" : "[data-chat-input]";
+    await page.evalJs(`(() => {
+      const original = window.fetch;
+      window.receipts = [];
+      window.releaseChat = null;
+      window.fetch = async (url,init) => {
+        const response = await original(url,init);
+        if (init?.method === 'POST' && String(url).endsWith('/chat')) {
+          const {chatKey,status,submissionId} = await response.clone().json();
+          window.receipts.push({chatKey,status,submissionId});
+          if (window.receipts.length === 1) throw new TypeError('lost chat acknowledgement');
+          window.fetch = original;
+          await new Promise(resolve => {window.releaseChat = resolve});
+        }
+        return response;
+      };
+    })()`);
+    await clickConsole(page,send);
+    await page.waitFor("document.body.innerText.includes('提交结果待确认')");
+    await page.waitFor("document.querySelector('[data-task-facts]')?.innerText.includes('已受理')");
+    await clickConsole(page,"[data-task-facts] summary");
+    await page.waitFor("!!document.querySelector('[data-task-facts][open] button')");
+    await page.waitFor(`(() => {
+      const facts = document.querySelector('[data-task-facts][open]');
+      if (facts?.innerText.includes('已记录回答')) return true;
+      if (facts && !facts.innerText.includes('正在核对')) facts.querySelector('button').click();
+      return false;
+    })()`,15000);
+    assert.equal((await fake.stats()).totalPhysicalRequests,total);
+    assert.equal(await page.evalJs("document.querySelector('[data-task-facts]').innerText.includes('模型请求有回执 1 笔 · 发送待核实 0 笔')"),true);
+    await clickConsole(page,send);
+    await page.waitFor("!!window.releaseChat");
+    const receipts = await page.evalJs<{chatKey:string;status:string;submissionId:number}[]>("window.receipts");
+    assert.equal(receipts.length,2);
+    assert.equal(receipts[0]?.status,"ADMITTED");
+    assert.deepEqual(receipts[0],receipts[1]);
+    await clickConsole(page,"[data-nav-view=workspace]");
+    await clickConsole(page,"[data-nav-view=chat]");
+    await clickConsole(page,field+":not([readonly])");
+    await page.send("Input.insertText",{text:"EDIT_AFTER_SEND"});
+    const value = `document.querySelector('${field}')?.value`;
+    const edited = await page.evalJs<string>(value);
+    assert.ok(edited.includes("EDIT_AFTER_SEND"));
+    await page.evalJs("window.releaseChat()");
+    await page.waitFor(`!JSON.stringify(sessionStorage).includes(${JSON.stringify(receipts[0]!.chatKey)})`);
+    assert.equal(await page.evalJs(value),edited);
+    assert.equal((await fake.stats()).totalPhysicalRequests,total);
+    console.log("PASS lost acknowledgement, matching replay and delayed 200", first?"first":"existing");
+  };
+  await lostThenLate(true,1);
+  const firstTask=await page.evalJs<string>("window.receipts[0].chatKey");
+  await clickConsole(page,"[data-conversation-item]");
   await page.waitFor("document.querySelector('[data-chat-stream]')?.innerText.includes('收到合成测试')",15000);
   assert.equal((await fake.stats()).totalPhysicalRequests,1);
   assert.equal(await page.evalJs("document.querySelectorAll('[data-conversation-item]').length"),1);
   console.log("PASS repeated first send");
+  await clickConsole(page,"[data-chat-input]");
+  await page.send("Input.insertText",{text:marker});
+  await pendingResponse(false);
+  const previousKey = await page.evalJs<string>("window.pendingKey");
+  await clickConsole(page,"[data-chat-input]");
+  await page.send("Input.insertText",{text:"another draft"});
+  await pendingResponse(false);
+  assert.equal(await page.evalJs(`JSON.stringify(sessionStorage).includes(${JSON.stringify(previousKey)})`),true);
+  const edited = await page.evalJs("document.querySelector('[data-chat-input]').value");
+  await page.send("Page.reload");
+  await page.waitFor("document.querySelector('[data-task-facts]')?.innerText.includes('接纳未知')");
+  assert.equal(await page.evalJs("document.querySelector('[data-chat-input]').value"),edited);
+  assert.equal((await fake.stats()).totalPhysicalRequests,1);
   for (const view of ["chat","workspace","approvals","memory"]) {
     await clickConsole(page, "[data-nav-view=" + view + "]");
     await reviewConsoleThemes(page, evidenceDir, "usage-" + view);
@@ -169,6 +264,25 @@ try {
   await page.waitFor("document.body.innerText.includes('累计 Token 超出可精确显示的范围')");
   assert.equal(await page.evalJs("!!document.querySelector('[data-testid=usage-summary]')"),false);
   console.log("PASS cumulative overflow reported without rounded totals");
+  await clickConsole(page,"[data-nav-view=chat]");
+  await fake.queue({scripts:[{kind:"text",modelId:router,chunks:["第二次合成回复"],usage:{prompt_tokens:30,completion_tokens:5}}]});
+  await lostThenLate(false,2);
+  await page.send("Page.reload");
+  await page.waitFor("!!document.querySelector('[data-task-facts]')");
+  await page.evalJs("document.querySelector('[data-task-facts]').open=true");
+  await page.waitFor("!!document.querySelector('[data-task-facts][open] button')");
+  assert(await page.evalJs(`Array.from(document.querySelectorAll('[data-task-facts] option')).some(o=>o.value===${JSON.stringify(firstTask)})`));
+  const old=await page.evalJs<string>(`(() => {
+    const select=document.querySelector('[data-task-facts] select');
+    const option=Array.from(select.options).find(o=>o.value===${JSON.stringify(firstTask)});
+    select.value=option.value;
+    select.dispatchEvent(new Event('change',{bubbles:true}));
+    return option.value;
+  })()`);
+  await page.waitFor("document.querySelector('[data-task-facts]')?.innerText.includes('已记录回答')");
+  assert.equal(await page.evalJs("document.querySelector('[data-task-facts] select').value"),old);
+  assert.equal((await fake.stats()).totalPhysicalRequests,2);
+  console.log("PASS earlier accepted task selected without replay");
   await clickConsole(page, "[data-action=logout]");
   await page.waitFor("!!document.querySelector('[data-login-token]')");
   assert.equal(await page.evalJs("!!document.querySelector('[data-testid=usage-summary]')"),false);

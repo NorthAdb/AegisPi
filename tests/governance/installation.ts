@@ -1,6 +1,8 @@
+import {fileHistory} from "../../src/governance/file-history.ts";
+import {sha256Hex} from "../../src/governance/canonical.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash,randomBytes } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -95,7 +97,16 @@ try {
       source.prepare("INSERT INTO signal_outbox(approval_id,signal_key,state) VALUES (?,?,'PENDING')").run(state, state);
     }
   } finally { source.close(); }
+  process.env.AEGISPI_MASTER_KEY=randomBytes(32).toString("hex");
+  const history=fileHistory(fresh);
+  history.configure(true);
+  const prior="isolated optional version",next="updated optional version";
+  const evidence={principalId:"owner",scopeId:"scope:default",projectId:"demo",source:"fixture",directory:"demo",
+    generation:1,path:"demo.md",receipt:"edit",before:sha256Hex(prior),after:sha256Hex(next)};
+  assert.equal(history.save(evidence,prior,next),"saved");
   const manifest = JSON.parse(cli(fresh, ["--paired-backup", backup]));
+  assert.deepEqual(readdirSync(backup).sort(),[gov,pi,receipt].sort());
+  assert.deepEqual(history.read(evidence),{before:prior,after:next});
   assert.equal(manifest.version, 3);
   assert.equal(manifest.sdk_lock, identity.lock);
   assert.equal(manifest.build_identity, identity.build);
@@ -130,6 +141,11 @@ try {
     assert.equal(recovered.prepare("SELECT count(*) n FROM audit_events WHERE event_type='snapshot_restricted'").get()?.n, 1);
   } finally { recovered.close(); }
   const restored = snapshot(target);
+  const missing=fileHistory(target);
+  assert(!missing.status().enabled);
+  assert.throws(()=>missing.read(evidence));
+  assert(!existsSync(join(target,"file-history-v1")));
+  console.log("PASS paired backup excludes optional history, restored access disabled");
   const blocked = spawnSync(process.execPath, ["src/index.ts", "--data-dir", target, "--initialize-only"],
     { encoding: "utf8", timeout: 30_000 });
   assert.equal(blocked.status, 1);

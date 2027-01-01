@@ -52,7 +52,7 @@ export function CommandPalette({ vaultEnabled, commands, open, onOpenChange, con
   }, [open, conversationSearch, trimmed]);
   useEffect(() => {
     const toggle = (event: KeyboardEvent) => {
-      if ((!event.ctrlKey && !event.metaKey) || event.altKey || event.key.toLowerCase() !== "k" || event.isComposing) return;
+      if ((!event.ctrlKey && !event.metaKey) || event.altKey || event.key.toLowerCase() !== "k" || event.isComposing || event.keyCode===229) return;
       event.preventDefault();
       if (!event.repeat) {
         setQuery("");
@@ -76,14 +76,14 @@ export function CommandPalette({ vaultEnabled, commands, open, onOpenChange, con
     .replace(/[`*#]/gu, "")
     .replace(/\s+/gu, " ")
     .trim();
-  const currentHistory = trimmed && history?.query === trimmed ? history : undefined;
+  const currentHistory = conversationSearch && trimmed && history?.query === trimmed ? history : undefined;
   const searches = currentHistory?.rows.map((item): Command => ({
     id: `history-${item.runtimeEpoch}-${item.conversationId}`,
     title: item.title || `会话 #${item.conversationId}`, group: item.archived ? "已归档" : "历史会话",
     snippet: cleanPreview(item.snippet), run: () => onConversation(item.conversationId),
   })) ?? [];
   const matchesQuery = (text: string) => terms.every((term) => text.toLocaleLowerCase().includes(term));
-  const knowledge: Command[] = trimmed ? [
+  const knowledge: Command[] = vaultEnabled && trimmed ? [
     ...vaultFiles.filter(({ relPath, title }) => matchesQuery(relPath + " " + (title ?? ""))).slice(0, 10).map(({ relPath, title }) => ({
       id: "vault-" + relPath, title: title || relPath.split("/").at(-1)!, snippet: relPath, group: "Vault",
       run: () => onVaultFile(relPath),
@@ -118,6 +118,10 @@ export function CommandPalette({ vaultEnabled, commands, open, onOpenChange, con
         }}>
           <SearchDialog.Input aria-label="搜索命令、会话和 Vault" placeholder="搜索命令、会话和 Vault…"
             onKeyDownCapture={(event) => {
+              if (event.nativeEvent.isComposing || event.nativeEvent.keyCode===229) {
+                event.stopPropagation();
+                return;
+              }
               if (results.length !== 1 || !["ArrowDown", "ArrowUp"].includes(event.key)) return;
               event.preventDefault();
               event.stopPropagation();

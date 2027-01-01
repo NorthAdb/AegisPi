@@ -30,6 +30,28 @@ export async function clickConsole(cdp: MinimalCdpClient, selector: string, last
   await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...position, button: "left", clickCount: 1 });
 }
 
+// The sidebar can be interactive before React has mounted the lazy chat view.
+export async function openChatThread(page: MinimalCdpClient, selector: string, ready: string, timeoutMs=20_000) {
+  try {
+    await page.waitFor("!document.hidden && navigator.onLine && !!document.querySelector('[data-view-panel=chat]')");
+    await clickConsole(page,selector);
+    await page.waitFor(`document.querySelector(${JSON.stringify(selector)})?.getAttribute('aria-current')==='true'`);
+    await page.waitFor(`!!document.querySelector(${JSON.stringify(ready)})`,timeoutMs);
+  } catch (error) {
+    // No page content, URLs, session identifiers or request bodies in CI.
+    console.log("Chat readiness",await page.evalJs(`(() => {
+      const statuses = suffix => performance.getEntriesByType("resource")
+        .filter(r=>new URL(r.name).pathname.endsWith(suffix)).map(r=>r.responseStatus);
+      return {chat:!!document.querySelector('[data-view-panel=chat]'),
+        selected:!!document.querySelector('[data-conversation-item][aria-current=true]'),
+        connectionIssue:!!document.querySelector('[data-connection-issue]'),
+        failedAssets:performance.getEntriesByType("resource").filter(r=>new URL(r.name).pathname.startsWith('/assets/') && r.responseStatus!==200).map(r=>r.responseStatus),
+        snapshot:statuses('/snapshot'),context:statuses('/projects/context')};
+    })()`).catch(()=>null));
+    throw error;
+  }
+}
+
 export async function watchConsole(cdp: MinimalCdpClient) {
   await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
     const issues = window.aegisUiIssues = { consoleErrors: [], resizeObserver: [], csp: [], external: [] };

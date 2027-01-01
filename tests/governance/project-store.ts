@@ -104,6 +104,15 @@ try {
     const goal = base.goal+"🧭"+"a".repeat(5998-projectPayload(base).length);
     assert.equal(boundedProject({...base,goal},()=>true)?.length,6000);
     assert.equal(boundedProject({...base,goal:goal+"a"},()=>true),undefined);
+    const item=(kind:"pending"|"progress"|"next"|"decision"|"constraint",body:string)=>({
+      kind,body,entryId:body.slice(0,4),version:1,reason:null,conditions:null,match:null
+    });
+    const crowded={...base,entries:[item("progress","最新进度"),item("pending","候选".repeat(3000)),
+      item("next","下一步"),item("constraint","必须保留"),item("decision","已决定")]};
+    const sent=boundedProject(crowded,()=>true);
+    assert(sent && sent.length<=6000 && ["最新进度","下一步","必须保留","已决定"].every(t=>sent.includes(t)) && !sent.includes("候选"));
+    assert.equal(boundedProject({...crowded,entries:[...crowded.entries,item("constraint","主".repeat(6001))]},()=>true),undefined);
+    assert.equal(boundedProject(crowded,()=>false),undefined);
   }
   db.exec("UPDATE scopes SET cancelled=1");
   fails(403, () => store.list(owner));

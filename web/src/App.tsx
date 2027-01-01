@@ -3,7 +3,7 @@ import { projectPost, projectsChanged, searchSources, sourceRef } from "./client
 import { forwardAppEvents, subscribeAppEvents } from "./client/events";
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, cognitiveApi, type ConversationItem, type ConversationThinking, type PersonalTodoView } from "./client/api";
-import { AUTH_CHANNEL, AUTH_ENDED, broadcastAuthEnded, clearAllDrafts, clearConversationDrafts,
+import { AUTH_CHANNEL, AUTH_ENDED, clearAllDrafts, clearConversationDrafts,
   clearDraft, clearLegacyChatRetries, draftKey, readDraft, writeDraft } from "./client/tab-drafts";
 import { Button, Card, Input } from "@earendil-works/elanor-react";
 import { ConsoleShell, ThemeSelect, views, type ViewId } from "./components/ConsoleShell";
@@ -40,7 +40,16 @@ const SettingsPanel = React.lazy(() => import("./views/SettingsPanel")
 const MemoryView = React.lazy(() => import("./views/MemoryView")
   .then(module => ({ default: module.MemoryView })).catch(() => ({ default: () => <LoadFailed /> })));
 
-function readNavigation(principalId: string, epoch: string): { view?: ViewId; conversationId?: string } {
+const startKey = "aegispi:open-mode";
+function readStart(): "resume" | "home" | "blank" {
+  try {
+    const mode = localStorage.getItem(startKey);
+    if (mode === "home" || mode === "blank") return mode;
+  } catch {}
+  return "resume";
+}
+
+function readNavigation(principalId: string, epoch: string): { view?: ViewId; conversationId?: string | null } {
   try {
     const saved = JSON.parse(sessionStorage.getItem(`aegispi:v2:navigation:${principalId}`) ?? "{}");
     return epoch && saved?.epoch === epoch ? saved : {};
@@ -51,28 +60,29 @@ function readNavigation(principalId: string, epoch: string): { view?: ViewId; co
 
 export const App: React.FC = () => {
   const [version, setVersion] = useState(currentSession);
-  const endSession = useCallback(() => {
-    clearAllDrafts();
-    history.replaceState(null, "", location.pathname + location.search);
-    setVersion(retireSession());
-  }, []);
-
   useEffect(() => {
-    const expire = () => { endSession(); broadcastAuthEnded(); };
-    window.addEventListener(AUTH_ENDED, expire);
+    // Only the sending BroadcastChannel is excluded from delivery, not its whole page.
     const channel = typeof BroadcastChannel === "undefined" ? undefined : new BroadcastChannel(AUTH_CHANNEL);
-    if (channel) channel.onmessage = (event) => { if (event.data === AUTH_ENDED) endSession(); };
+    const fromPeer = new Event(AUTH_ENDED);
+    const expire = (event: Event) => {
+      clearAllDrafts();
+      history.replaceState(null, "", location.pathname + location.search);
+      setVersion(retireSession());
+      if (event !== fromPeer) channel?.postMessage(AUTH_ENDED);
+    };
+    window.addEventListener(AUTH_ENDED, expire);
+    if (channel) channel.onmessage = (event) => { if (event.data === AUTH_ENDED) window.dispatchEvent(fromPeer); };
     return () => {
       window.removeEventListener(AUTH_ENDED, expire);
       channel?.close();
     };
-  }, [endSession]);
+  }, []);
 
   // Retire the entire console, including drafts in component state and pending dialogs.
-  return <ConsoleSession key={version} version={version} endSession={endSession} />;
+  return <ConsoleSession key={version} version={version} />;
 };
 
-function ConsoleSession({ version, endSession }: { version: number; endSession: () => void }) {
+function ConsoleSession({ version }: { version: number }) {
   const retired = () => version !== currentSession();
   const [principalId, setPrincipalId] = useState<string | null>(null);
   const [activeRuntimeEpoch, setActiveRuntimeEpoch] = useState<string>("");
@@ -129,6 +139,9 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
   const [runTarget, setRunTarget] = useState<{ runId?: string; triggerId?: string; entryId?: number }>();
 
   const [activeView, setActiveView] = useState<ViewId>("chat");
+  const [startMode,setStartMode] = useState(readStart);
+  const [blank,setBlank] = useState(() => !location.hash && startMode==="blank");
+  const atStart = useRef(!location.hash && startMode!=="resume");
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
   const [conversationManagement, setConversationManagement] = useState(false);
   const [conversationDialog, setConversationDialog] = useState<{ item: ConversationItem; action: "rename" | "delete" }>();
@@ -292,15 +305,20 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
       const owner = restoreFor ?? principalId;
       const firstDraft = owner && readDraft<string>(draftKey(owner, cRes.data.activeRuntimeEpoch, "new", "chat"));
       setSelectedConversationId((prev) => {
-        if (!prev && firstDraft) return null;
+        if (!prev && (firstDraft || atStart.current)) {
+          atStart.current=true;
+          selectedIdRef.current=null;
+          return null;
+        }
         if (selectionChangedInFlight && prev) {
           selectedIdRef.current = prev;
           return prev;
         }
         const wanted = restoreFor && !prev ? readNavigation(restoreFor, cRes.data.activeRuntimeEpoch).conversationId : prev;
-        const next = wanted && incoming.some((x) => x.conversationId === wanted)
-          ? wanted
-          : incoming.filter((item) => !item.archived && !item.scopeId.startsWith("scope:model-test:")).at(-1)?.conversationId ?? null;
+        const eligible = (item:ConversationItem) => item.isActiveEpoch && !item.archived && !item.scopeId.startsWith("scope:model-test:");
+        const next = wanted && incoming.some(x=>x.conversationId===wanted && (!restoreFor || eligible(x)))
+          ? wanted : wanted === undefined && restoreFor ? incoming.filter(eligible).at(-1)?.conversationId ?? null : null;
+        atStart.current = !next;
         selectedIdRef.current = next;
         return next;
       });
@@ -334,7 +352,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
     if (allowPrivacy && (location.hash === "#workspace/privacy-worker" || location.hash === "#workspace/privacy-router")) {
       setSettingsSection(location.hash.endsWith("-worker") ? "privacy-worker" : "privacy-router");
     }
-    const { view } = readNavigation(owner, epoch);
+    const { view } = atStart.current && !location.hash ? {} : readNavigation(owner, epoch);
     setActiveView(views.find(item => item.id === location.hash.slice(1).split("/")[0])?.id ??
       views.find(item => item.id === view)?.id ?? "chat");
     const saved = epoch && history.state?.epoch === epoch && history.state.owner === owner ? history.state : undefined;
@@ -346,7 +364,14 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
     const tab = section && ["proposals", "todos", "briefing", "rules", "approvals"].includes(section)
       ? section as InboxTab : "items";
     navigateInbox(tab, tab === "proposals" ? saved?.proposal : saved?.item);
-    if (saved?.chat) setSelectedConversationId(saved.chat);
+    if (location.hash==="#chat" && saved && conversations.length) {
+      const id = conversations.find(c=>c.conversationId===saved.chat && c.isActiveEpoch && !c.archived &&
+        !c.scopeId.startsWith("scope:model-test:"))?.conversationId ?? null;
+      selectionSeqRef.current++;
+      selectedIdRef.current=id;
+      atStart.current=!id;
+      setSelectedConversationId(id);
+    }
   };
 
   // Only view names enter URLs. Identifiers stay in this tab's history.
@@ -357,7 +382,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
     };
     window.addEventListener("popstate", navigate);
     return () => window.removeEventListener("popstate", navigate);
-  }, [principalId, activeRuntimeEpoch]);
+  }, [principalId, activeRuntimeEpoch, conversations]);
 
   useEffect(() => {
     if (!principalId || !activeRuntimeEpoch) return;
@@ -397,6 +422,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
 
   const openConversation = (id: string, target?: { runId?: string; triggerId?: string; entryId?: number }) => {
     selectionSeqRef.current += 1;
+    atStart.current = false;
     selectedIdRef.current = id;
     setRunTarget(target);
     setSelectedConversationId(id);
@@ -522,8 +548,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
       showToast("未能注销，请在连接恢复后重试。");
       return;
     }
-    endSession();
-    broadcastAuthEnded();
+    window.dispatchEvent(new Event(AUTH_ENDED));
   };
 
   const [retry, setRetry] = useState<{ key: string; paths: string[] }>();
@@ -613,6 +638,11 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
   };
 
   if (!authChecked) return <div className="login-screen" role="status">正在校验本机会话…</div>;
+  if (!principalId && location.protocol==="https:" && /^ap-[a-f0-9]{24}\.localhost$/.test(location.hostname))
+    return <main className="login-screen"><Card className="login-card">
+      <h1>AegisPi · 桌面会话已结束</h1>
+      <p>请关闭此窗口，从本机快捷方式重新打开。主动注销或移除登记后，需要本机口令重新确认。</p>
+    </Card></main>;
   if (!principalId) return (
     <div className="login-screen">
       <Card className="login-card">
@@ -697,7 +727,16 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
         </div>
       )}
 
-      <ConsoleShell activeView={activeView} onView={changeView} inboxCount={inboxCount}
+      <ConsoleShell onStart={()=>{
+          selectionSeqRef.current++;
+          atStart.current=true;
+          setBlank(false);
+          selectedIdRef.current=null;
+          setSelectedConversationId(null);
+          changeView("chat");
+          rememberNavigation("chat",null);
+        }} onProject={id=>{changeView("workspace");setProjectId(id)}}
+        activeView={activeView} onView={changeView} inboxCount={inboxCount}
         conversations={conversations} selectedId={selectedConversationId} onConversation={openConversation}
         conversationManagement={conversationManagement} onManageConversation={(item, action) => {
           if (action !== "archive") setConversationDialog({ item, action });
@@ -712,7 +751,14 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
         onAudit={() => openAuditLog()} onCommands={() => setCommandsOpen(true)} onLogout={() => void handleLogout()}>
         {activeView === "chat" && (
           <React.Suspense fallback={<span role="status">正在加载对话…</span>}>
-            <ChatView settingsOpen={!!settingsSection}
+            <ChatView start={{mode:startMode,blank,inboxCount,reminders:todoReminders.length,
+                inbox:()=>{navigateInbox("items");changeView("approvals")},
+                choose:mode=>{
+                  setStartMode(mode);
+                  try {localStorage.setItem(startKey,mode)}
+                  catch {showToast("浏览器无法保存打开偏好。")}
+                }}}
+              settingsOpen={!!settingsSection}
               onProject={id => { changeView("workspace"); setProjectId(id); }}
               key={chatDraftKey} initialPaths={retry?.key === chatDraftKey ? retry.paths : undefined} onConsumePaths={() => setRetry(undefined)}
               principalId={principalId}

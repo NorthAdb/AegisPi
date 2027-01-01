@@ -31,7 +31,7 @@ export async function eventually<T>(read: () => Promise<T | undefined | false>, 
   throw new Error("fixture condition timed out");
 }
 
-type RadarFixture = { handoff?:boolean; onReservationRecorded?: (info: { purpose: string }) => void; now: number; unbound?: boolean; imap?: ImapEndpointConfig };
+type RadarFixture = { realClock?:boolean; continueText?:boolean; temporaryDns?:()=>boolean; handoff?:boolean; onReservationRecorded?: (info: { purpose: string }) => void; now: number; unbound?: boolean; imap?: ImapEndpointConfig };
 export const fixtureImapSecret = "SYNTHETIC_RADAR_IMAP";
 
 export async function openCognitiveFixture(dataDir: string, vaultRoot: string, baseUrl: string, webOrigin?: string,
@@ -58,7 +58,7 @@ export async function openCognitiveFixture(dataDir: string, vaultRoot: string, b
   const cognitive = createCognitivePipeline({ host: () => host, vault: workspace, ...owner });
   ensureVaultStructure(vaultRoot, dataDir);
   const operatorSettings = openOperatorSettings(dataDir, {
-    defaults: { routerModelId: roles[0][1], workerModelId: roles[1][1], routerMaxTokens: 4096, workerMaxTokens: 4096,
+    defaults: {continueText:!live && !!radar?.continueText, retryUnsent:!!radar?.temporaryDns, routerModelId: roles[0][1], workerModelId: roles[1][1], routerMaxTokens: 4096, workerMaxTokens: 4096,
       gmailMailbox: null, githubWritesEnabled: false, vaultRoot },
     modelChoices: roles.map(([, id]) => id), outputLimits: { router: 4096, worker: 4096 },
     gmailMailboxes: [], githubWritesAvailable: false,
@@ -69,7 +69,10 @@ export async function openCognitiveFixture(dataDir: string, vaultRoot: string, b
     },
   });
   host = await AegisHostRuntime.start({
-    ...(radar ? { now: () => time!, zone: "UTC", imapEndpoint: imap } : {}),
+    ...(radar ? { now: radar.realClock ? Date.now : () => time!, zone: "UTC", imapEndpoint: imap } : {}),
+    continueAfter:operatorSettings.continueAfter,
+    retryAfter:operatorSettings.retryAfter,
+    shouldFailBeforeTransport: !live && radar?.temporaryDns ? ()=>radar.temporaryDns!()?"fixture_temporary_dns":null : undefined,
     dataDir, vault, egressPolicy, onReservationRecorded: radar?.onReservationRecorded,
     durableExtensions: [cognitive.extension], vaultWorkspace: workspace,
     webFetchFixture: webOrigin ? { loopbackOrigins: [webOrigin] } : undefined,
@@ -89,7 +92,7 @@ export async function openCognitiveFixture(dataDir: string, vaultRoot: string, b
   cognitive.kick();
   const web = await startWebServer({ host, cognitive, operatorSettings, port: 0, consoleToken: tokens.owner,
     consoleTokens: { observer: tokens.observer } });
-  return { host, cognitive, closeWeb: web.close, origin: web.baseUrl, server: web.server,
+  return { host, cognitive, operatorSettings, closeWeb: web.close, origin: web.baseUrl, server: web.server,
     async tick(now: number) { time = now; await cognitive.pollRadar(); },
     async close(disconnectBrowser = false) {
       await cognitive.stop();

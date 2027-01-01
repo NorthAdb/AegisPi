@@ -1,16 +1,16 @@
 # ADR-0030 · 持续许可、项目背景与跨重启接续
 
-> **v5.0 适用说明。** M7.5 起产品档位按 [0032](0032-v5-product-retirement.md) 退出，v25 → v26 仅为 M3 记录。[0033](0033-v5-fresh-install.md) 接替跨版迁移与回退。当前许可、原依据、单次确认、持续选择和撤权继续分别验证。 [M7.5 已本地签收](../planning/V5-M75-CLOSURE.md)。[M7.6 实施与限制](../planning/V5-IMPLEMENTATION.md#m76)。[0035](0035-trusted-local-execution.md#authority) 仅补充下表本机结果用途。一般诊断须单独明示同意，绑定原接收方和用途，原摘要许可不能升格。
+> **v5.0 适用说明。** M7.5 起产品档位按 [0032](0032-v5-product-retirement.md) 退出，v25 → v26 仅为 M3 记录。[0033](0033-v5-fresh-install.md) 接替跨版迁移与回退。当前许可、原依据、单次确认、持续选择和撤权继续分别验证。 [M7.5 已本地签收](../v5/archive/V5-M75-CLOSURE.md)。[M7.6 实施与限制](../v5/archive/V5-IMPLEMENTATION.md#m76)。[0035](0035-trusted-local-execution.md#authority) 仅补充下表本机结果用途。一般诊断须单独明示同意，绑定原接收方和用途，原摘要许可不能升格。
 
-**2026-12-26 采纳，目标 v5.0，M3a 已验存储和配对恢复，M3b 已验内部许可和原依据，[M4](../planning/V5-IMPLEMENTATION.md#m4-evidence) 在标准档接入普通项目背景，[M5](../planning/V5-IMPLEMENTATION.md#m5-evidence)接入普通目录，本机委托仍未开放。** 对应 D3、D4。标准档新增显式持续选项，局部替代 [0024](0024-project-context-and-usage.md) 对普通项目背景的字段和单会话期限限制。原临时确认、严格档、[0011](0011-v4-vault-disclosure.md)、[0025](0025-project-quote-check.md) 与 [0026](0026-in-flight-revocation.md) 的其余约束继续有效。[共同门槛](../README.md#v5-adrs)
+**2026-12-26 采纳，目标 v5.0，M3a 已验存储和配对恢复，M3b 已验内部许可和原依据，[M4](../v5/archive/V5-IMPLEMENTATION.md#m4-evidence) 在标准档接入普通项目背景，[M5](../v5/archive/V5-IMPLEMENTATION.md#m5-evidence)接入普通目录，本机委托仍未开放。** 对应 D3、D4。标准档新增显式持续选项，局部替代 [0024](0024-project-context-and-usage.md) 对普通项目背景的字段和单会话期限限制。原临时确认、严格档、[0011](0011-v4-vault-disclosure.md)、[0025](0025-project-quote-check.md) 与 [0026](0026-in-flight-revocation.md) 的其余约束继续有效。[共同门槛](../README.md#v5-adrs)
 
-**实施与精简验收。** [M3a 隔离验证](../planning/V5-IMPLEMENTATION.md#m3a-evidence)与 [M3b 原依据复核](../planning/V5-IMPLEMENTATION.md#m3b-evidence)。[V25](../planning/V5-IMPLEMENTATION.md#trim3)区分新执行的持久选择、临时确认和原请求证据。见[撤权时序](../planning/V5-PROPOSAL.md#fig5a)和[按项目接续](../planning/V5-PROPOSAL.md#fig7)。[V26](../planning/V5-IMPLEMENTATION.md#trim4)合并接续操作，仍分开核实摘要与原句的用途。
+**实施与精简验收。** [M3a 隔离验证](../v5/archive/V5-IMPLEMENTATION.md#m3a-evidence)与 [M3b 原依据复核](../v5/archive/V5-IMPLEMENTATION.md#m3b-evidence)。[V25](../v5/archive/V5-IMPLEMENTATION.md#trim3)区分新执行的持久选择、临时确认和原请求证据。见[撤权时序](../v5/archive/V5-PROPOSAL.md#fig5a)和[按项目接续](../v5/archive/V5-PROPOSAL.md#fig7)。[V26](../v5/archive/V5-IMPLEMENTATION.md#trim4)合并接续操作，仍分开核实摘要与原句的用途。
 
 ## 为什么只扩一小段
 
 当前[项目条目](../../src/governance/schema.sql#L1229)已有进展、决定、限制、待办和下一步。M3b 已让[项目预览](../../src/runtime/project-context.ts)与原依据复核共用[字段和版本](../../src/governance/project-fields.ts)，旧临时背景仍限名称、目标、符合条件的已确认限制和非计划决定。[旧临时确认](../../src/governance/project-disclosure.ts)仍使用进程内 WeakMap，持久选择另按用途核发。重启后缺确认、改决定后旧会话停发、独立摘要可能被拒都是已有的保护取舍。只把 WeakMap 序列化既会复用旧会话依据，也不能补齐接续内容。
 
-[H9](../planning/V5-VALIDATION.md#h9-results) 与[组合补证](../planning/V5-VALIDATION.md#h9-combined)证明只隐藏预览、只中止或只查当前许可都不够。[5A–5C](../planning/V5-VALIDATION.md#h9-maintenance) 促成 v4.1.1 独立修复。[合并后组合验证](../planning/V5-VALIDATION.md#h8-adr26)支持沿用请求级复核。首版只增加**允许哪些新执行复用什么资料**的持久事实，原请求依赖继续按 0026 追溯。
+[H9](../v5/archive/V5-VALIDATION.md#h9-results) 与[组合补证](../v5/archive/V5-VALIDATION.md#h9-combined)证明只隐藏预览、只中止或只查当前许可都不够。[5A–5C](../v5/archive/V5-VALIDATION.md#h9-maintenance) 促成 v4.1.1 独立修复。[合并后组合验证](../v5/archive/V5-VALIDATION.md#h8-adr26)支持沿用请求级复核。首版只增加**允许哪些新执行复用什么资料**的持久事实，原请求依赖继续按 0026 追溯。
 
 <a id="choices"></a>
 
@@ -18,7 +18,7 @@
 
 **用户通常只需决定三件事。** 本次在哪里工作，当前模型能接收什么，这些选择保留多久。普通项目资料和检查后的结果可以在同页一起选择，也可分别取消。确认前展示实际接收方、用途、覆盖的新版本和排除项。读写、索引、必要压缩及期限等细项可展开。可信本机首次不预选，账户委托不能代替模型披露，单独撤销其中一项不会连带取消其他独立许可。
 
-[E1](../planning/V5-VALIDATION.md#e1) 中仅查当前授权会使旧任务在重授后续发，按整个会话锁住旧授权又会误拒新输入。因此把持久选择用于核发**新执行**的依据，原执行仍按 0026 核验。该规则同样适用于同一对话里的不同执行。
+[E1](../v5/archive/V5-VALIDATION.md#e1) 中仅查当前授权会使旧任务在重授后续发，按整个会话锁住旧授权又会误拒新输入。因此把持久选择用于核发**新执行**的依据，原执行仍按 0026 核验。该规则同样适用于同一对话里的不同执行。
 
 可以在对话里一次勾选多项。界面列出实际主体、范围、排除项、是否覆盖以后新增内容、接收方、用途、期限和撤销入口。缺哪项只补哪项，保留草稿。授权内普通操作不逐次打断。每次使用都要重新核实，不能由某一项推断另一项。
 
@@ -37,9 +37,9 @@
 
 ## 项目接续的行为合同
 
-[E2](../planning/V5-VALIDATION.md#e2) 复现了页面显示无项目、实际却注入最近使用项目的错配。以当前会话或新任务明确关联的项目身份为准，缺关联时不注入。最近选择只用于导航建议。目录路径、同名项目、最近一次会话和模型会话标识均不能代替业务关联。多个项目共享目录也要按各自身份核对。
+[E2](../v5/archive/V5-VALIDATION.md#e2) 复现了页面显示无项目、实际却注入最近使用项目的错配。以当前会话或新任务明确关联的项目身份为准，缺关联时不注入。最近选择只用于导航建议。目录路径、同名项目、最近一次会话和模型会话标识均不能代替业务关联。多个项目共享目录也要按各自身份核对。
 
-[项目存储](../../src/governance/project-store.ts#L21) 已能表达五类条目。[当前背景](../../src/governance/project-fields.ts#L9) 按授权区分临时字段和含进展、待办、下一步的持续背景。[M4b](../planning/V5-IMPLEMENTATION.md#m4b) 沿用原版本链，扩充字段时同步更新预览、可披露文本、事实版本和失效判断，独立验证选择与排序，再由运行时按真实用途决定是否发送。无需新建项目系统。
+[项目存储](../../src/governance/project-store.ts#L21) 已能表达五类条目。[当前背景](../../src/governance/project-fields.ts#L9) 按授权区分临时字段和含进展、待办、下一步的持续背景。[M4b](../v5/archive/V5-IMPLEMENTATION.md#m4b) 沿用原版本链，扩充字段时同步更新预览、可披露文本、事实版本和失效判断，独立验证选择与排序，再由运行时按真实用途决定是否发送。无需新建项目系统。
 
 1. **按项目继续是默认入口。** 从当前有效关联和许可重建有界背景，先过滤再排序。包括名称、目标、有效限制、决定、近期进展、待办与下一步。对新增字段同样校验确认状态、来源、隐私、版本与变化。外部摘录、未核实声明、关联全文、已替代或废弃项不进入。计划只能按计划表达，不得手填 `project_verified`。项目说明与背景都不能授予权限。
 2. **资料更新与撤权分别处理。** 区分许可修订和所用事实版本。许可明确覆盖后续普通修订时，新执行可采用最新已确认事实。原执行依赖的旧版本失效后不能借新版本继续。后台未读数等无关变动不应撤销全部选择。旧历史含冲突或撤销资料且无法拆开时，保留历史限制，按项目新开对话。不能修改既有来源记录来重签旧请求。

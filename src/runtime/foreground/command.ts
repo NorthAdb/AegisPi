@@ -1,3 +1,4 @@
+import { commandText, direct } from "./invocation.ts";
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { createServer, type Socket } from "node:net";
@@ -13,7 +14,7 @@ import { groupEmpty, identity } from "./group.ts";
 type Status = "denied" | "exited" | "timeout" | "cancelled" | "revoked" | "closed" | "unknown";
 type Result = NonNullable<Awaited<ReturnType<typeof execute>>>;
 type Request = {
-  cwd: string; scratch: string; command: string; timeoutMs: number;
+  cwd: string; scratch: string; command: string; program?:string; argv?:string[]; timeoutMs: number;
   authorizeRelease?: () => boolean;
   signal: AbortSignal; shell?: string; diagnosticFile?: string; capture?: boolean;
 };
@@ -40,6 +41,12 @@ export async function foreground(request: Request): Promise<Receipt> {
       (request.diagnosticFile !== undefined && !/^[\w.-]{1,64}$/.test(request.diagnosticFile)) ||
       /[\x00-\x1f\x7f]|password|secret|token|api[_-]?key|authorization|bearer|sk-/i.test(sourceIdentifiers(command)) ||
       (request.shell !== undefined && request.shell !== interpreter)) return denied;
+    if (request.argv) {
+      const name=request.program;
+      if (!name || !request.argv.length) return denied;
+      const input={command:name,args:request.argv.slice(1)};
+      if (commandText(input)!==command || direct(input)?.argv[0]!==request.argv[0]) return denied;
+    }
     for (const path of [cwd, scratch]) {
       if (realpathSync.native(path) !== path || !statSync(path).isDirectory()) return denied;
     }
@@ -69,7 +76,7 @@ export async function foreground(request: Request): Promise<Receipt> {
   let clean = false;
   try {
     if (stop.signal.aborted) return { ...denied, status: stop.signal.reason };
-    ({ result, clean } = await (win ? windows : linux)({ cwd, command, diagnosticFile: request.diagnosticFile,capture:request.capture }, control));
+    ({ result, clean } = await (win ? windows : linux)({ cwd, command, argv:request.argv, diagnosticFile: request.diagnosticFile,capture:request.capture }, control));
   } catch {
     // Never return child error messages, raw diagnostics or paths.
   } finally {
@@ -84,7 +91,7 @@ export async function foreground(request: Request): Promise<Receipt> {
     ...(status === "exited" ? { output: result?.output } : {}) };
 }
 
-type Payload = { cwd: string; command: string; diagnosticFile?: string; capture?: boolean };
+type Payload = { cwd: string; command: string; argv?:string[]; diagnosticFile?: string; capture?: boolean };
 type Outcome = { result?: Result; clean: boolean };
 
 function windows(payload: Payload, control: Control): Promise<Outcome> {
@@ -151,7 +158,7 @@ async function linux(payload: Payload, control: Control): Promise<Outcome> {
           !id.start || id.start !== msg.start) return stop();
         leader = { pid: msg.pid, start: id.start };
         if (!control.release()) return stop();
-        peer.write(JSON.stringify({ grant, shell: interpreter, command: payload.command, deadline: control.deadline }) + "\n");
+        peer.write(JSON.stringify({ grant, shell: interpreter, command: payload.command, argv:payload.argv, deadline: control.deadline }) + "\n");
       } catch { stop(); }
     });
   });

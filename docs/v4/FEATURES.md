@@ -179,7 +179,7 @@ AegisPi 是运行在 Windows 或 Linux 上的个人助理。它把日常对话�
 | 技能与回放 | 查看技能正文和候选修改，利用历史记录做影子回放，对照调用、失败、耗时和预算，再决定采用或撤销 | 回放独立计量，可能产生模型费用。脚本仍受审批和沙箱约束 |
 | 自定义 MCP 连接器 | 在高级设置接入可信本地程序或 Node 脚本，核对指纹、测试、确认固定或撤销 | MCP 是模型上下文协议。接入工具前须信任程序及其权限，接入不会把整个知识库开放给外部客户端 |
 
-[工具注册](../../src/runtime/extensions/) · [例程用例](../../tests/runtime/routines-worker.ts) · [影子回放](../../tests/runtime/shadow-replay.ts) · [自定义连接器](../../web/src/views/CustomMcpSettings.tsx) · [外部结果恢复](../../tests/governance/external-effect-recovery.ts)
+[工具注册](../../src/runtime/extensions/) · [例程用例](../../tests/runtime/routines-worker.ts) · [影子回放](https://github.com/NorthAdb/AegisPi/blob/5318c4136f1f5e25889cb20676c161edd94779f3/tests/runtime/shadow-replay.ts) · [自定义连接器](../../web/src/views/CustomMcpSettings.tsx) · [外部结果恢复](../../tests/governance/external-effect-recovery.ts)
 
 <a id="cost"></a>
 

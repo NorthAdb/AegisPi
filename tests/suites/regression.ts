@@ -17,11 +17,11 @@ import { parseTestArgs, rmDirWithRetry } from "../support/cli-helpers.ts";
 import { cleanupWeek2DockerRun } from "../sandbox/resources.ts";
 import { checkLayerBoundary } from "../architecture/layer-boundary.ts";
 
-const EXPECTED_ROOT_LOCK_SHA256 = "7159dbd581f98fff0c3fe8fa03a8e030e28e776a402dc5ecb7025ef1ca459cef";
-const EXPECTED_ROOT_MANIFEST_SHA256 = "632298f6add538e32d20b6fb41b18b261b97bc472f0af85a26e477fbb1d7591c";
+const EXPECTED_ROOT_LOCK_SHA256 = "5436f05ef51e8d3961894a14250874ebf66ce85e7e442c2ab4befdf26485724c";
+const EXPECTED_ROOT_MANIFEST_SHA256 = "1dabc6b2ed9b6744c056608ba2177dc4c57d2a02989cb5d15635ad8f9d244230";
 // ADR-0005 re-pins the two frontend files independently of the performance baseline.
-const EXPECTED_WEB_LOCK_SHA256 = "7aeff77193e84f227cf6c7e2bd2953c1195979d44bc7fc413cc2dba31cd53a58";
-const EXPECTED_WEB_MANIFEST_SHA256 = "dc3ce064776b8441295f31e4bf2ad1a975ed9a42280a144eb598e39898ad54db";
+const EXPECTED_WEB_LOCK_SHA256 = "9754791b743fcb962146088d5a186d876fc2029ada1d6e0d985765c5fc5b8b04";
+const EXPECTED_WEB_MANIFEST_SHA256 = "89ae81cefc9cb7ef4313c7828a0d0a65f5faaf1157cdc4d31a6caf81521d56d0";
 // The two original d159900 pins, including mode. No history fetch required.
 const frozenBlobs = {
   "src/governance/approvals.ts": "a785a9e866bb46e5be8ad9fd50751817bc0af21c",
@@ -56,7 +56,8 @@ function integrityRecordsMatch() {
   const documents = JSON.parse(readFileSync("docs/adr/0012-integrity.json", "utf8"));
   const egress = JSON.parse(readFileSync("docs/adr/0020-integrity.json", "utf8"));
   const policies = ["src/capabilities/web/document.ts", "src/runtime/pi-sdk/vault-history.ts", "src/capabilities/cognitive/research-web.ts"];
-  return egress["src/runtime/pi-sdk/stream-pipeline.ts"] === createHash("sha256")
+  // ADR-0039 and ADR-0043 permit narrow changes only in models.ts. Require the complete frozen set.
+  return Object.keys(egress).length===3 && egress["src/runtime/pi-sdk/stream-pipeline.ts"] === createHash("sha256")
     .update(readFileSync("src/runtime/pi-sdk/stream-pipeline.ts", "utf8").replace(/\r\n/g, "\n")).digest("hex") &&
     egress["src/runtime/pi-sdk/stream-idle.ts"] === createHash("sha256")
     .update(readFileSync("src/runtime/pi-sdk/stream-idle.ts", "utf8").replace(/\r\n/g, "\n")).digest("hex") &&

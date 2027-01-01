@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { ensureVaultStructure } from "../../src/capabilities/cognitive/vault-writer.ts";
 import { HostCredentialVault } from "../../src/governance/credentials.ts";
+import { openOperatorConnections } from "../../src/runtime/operator-connections.ts";
+import { listOperatorModelCatalog } from "../../src/runtime/models.ts";
 import { openOperatorSettings } from "../../src/governance/operator-settings.ts";
 import { createCognitivePipeline } from "../../src/runtime/cognitive-pipeline.ts";
 import { AegisHostRuntime } from "../../src/runtime/harness.ts";
@@ -45,7 +47,8 @@ try {
     durableExtensions: [cognitive.extension], smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "fixture@local.test" },
     beforeResume(ready) { host = ready; vaultWorkspace.attach(ready.govDb); },
   });
-  web = await startWebServer({ host, cognitive, operatorSettings, port: 0, consoleToken: tokens.owner });
+  const operatorConnections=openOperatorConnections(dataDir,async()=>{throw Error("unexpected_connector")});
+  web = await startWebServer({ host, cognitive, operatorSettings, operatorConnections, listOperatorModelCatalog, port: 0, consoleToken: tokens.owner });
   browser = await launchReliableHeadlessBrowser();
   const { cdp } = browser;
   await watchConsole(cdp);
@@ -81,6 +84,30 @@ try {
   assert.equal(await cdp.evalJs("!!document.querySelector('[data-settings-dialog]')"), false);
   assert.equal(await cdp.evalJs("document.querySelector('[data-action=empty-chat-input]').value"), "尚未配置时保留这条草稿");
   await captureConsole(cdp, evidenceDir, "local-without-model");
+  await click("[data-action=open-settings]");
+  await click("[data-settings-section=models]");
+  await cdp.waitFor("!!document.querySelector('[data-edit-connection=model]')");
+  await click("[data-edit-connection=model]");
+  await cdp.waitFor("!!document.querySelector('input[name=secret]:enabled')");
+  assert.equal(await cdp.evalJs("document.querySelector('input[name=secret]').form.querySelector('input[type=search]').required"),false);
+  await click("input[name=secret]");
+  await cdp.send("Input.insertText",{text:"invalid synthetic"});
+  await click("input[name=authorize]");
+  await click("input[name=baseUrl]");
+  await cdp.send("Input.dispatchKeyEvent",{type:"rawKeyDown",key:"End",code:"End",windowsVirtualKeyCode:35});
+  await cdp.send("Input.insertText",{text:"/"});
+  await cdp.waitFor("!document.querySelector('input[name=authorize]').checked && !document.querySelector('input[name=secret]').value");
+  await click("input[name=secret]");
+  await cdp.send("Input.insertText",{text:"invalid synthetic"});
+  await click("input[name=authorize]");
+  await click("[data-settings-dialog] form:has(input[name=secret]) button[type=submit]");
+  await cdp.waitFor("document.body.innerText.includes('空格、换行及长度')");
+  assert.equal(await cdp.evalJs("document.querySelector('input[name=secret]').value"),"");
+  assert(!operatorConnections.active.model);
+  assert.equal(host.govDb.prepare("SELECT count(*) n FROM budget_reservations").get()?.n,0);
+  await click("[aria-label=关闭设置]");
+  await cdp.waitFor("!document.querySelector('[data-settings-dialog]')");
+  console.log("PASS optional search, changed destination clears credential and consent, invalid credential, no requests");
   async function changeVault(value: string) {
     await click("input[placeholder=AegisWiki]");
     await cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "a", code: "KeyA", modifiers: 2, commands: ["selectAll"] });
@@ -146,9 +173,31 @@ try {
   assert.equal(await cdp.evalJs("!!document.querySelector('[data-project-name]')"), false);
   await click("[data-project-new]");
   await cdp.waitFor("document.querySelector('[data-project-name]')?.value === ''");
+  // Type as soon as the first login form mounts, before queued channel messages arrive.
+  await cdp.evalJs(`(() => {
+    window.peer = new BroadcastChannel("aegispi:auth-session");
+    window.notices = 0;
+    window.peer.onmessage = e => { if (e.data === "aegispi:auth-session-ended") window.notices++; };
+    const observer = new MutationObserver(() => {
+      const field = document.querySelector("[data-login-token]");
+      if (!field) return;
+      observer.disconnect();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, "first input");
+      field.dispatchEvent(new Event("input", {bubbles:true}));
+      window.firstField = field;
+    });
+    observer.observe(document.body, {childList:true, subtree:true});
+  })()`);
   await click("[data-action=logout]");
-  await cdp.waitFor("!!document.querySelector('[data-login-token]')");
+  await cdp.waitFor("!!window.firstField && window.notices === 1");
+  assert.equal(await cdp.evalJs(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() =>
+    resolve(window.firstField.isConnected && window.firstField.value === 'first input'))))`), true,
+    "A delayed notification from this page must not discard the next login input");
   assert.equal(host.govDb.prepare("SELECT count(*) n FROM sessions WHERE revoked_at IS NULL AND expires_at>?").get(Date.now())?.n, 0);
+  await cdp.evalJs("window.peer.postMessage('aegispi:auth-session-ended')");
+  await cdp.waitFor("document.querySelector('[data-login-token]')?.value === ''");
+  assert.equal(await cdp.evalJs("window.notices"), 1);
+  console.log("PASS immediate login input, single logout broadcast and independent peer invalidation");
   await cdp.send("Page.navigate", { url: "about:blank" });
   await cdp.waitFor("location.href === 'about:blank'");
   await cdp.send("Page.navigate", { url: web.baseUrl });

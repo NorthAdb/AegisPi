@@ -1,6 +1,6 @@
 # ADR-0034 · 退役产品阶段和生产影子时的模型出口
 
-**已采纳，[M7.5 退役及复验](../planning/V5-IMPLEMENTATION.md#m754)已完成，未授权 M7.6 修改模型出口。** 2026-12-27，用户明确授权。仅补充 [0032](0032-v5-product-retirement.md) 对 [0020](0020-model-egress.md) 的文件范围。基线 `51b2580`，原模型适配文件 LF SHA-256 为 `31a02af9500231d6e1cc685c2b37a8a074f7ff0cd4dd5867ef776fb4f2f8b733`。
+**已采纳，[M7.5 退役及复验](../v5/archive/V5-IMPLEMENTATION.md#m754)已完成，未授权 M7.6 修改模型出口。** 2026-12-27，用户明确授权。仅补充 [0032](0032-v5-product-retirement.md) 对 [0020](0020-model-egress.md) 的文件范围。基线 `51b2580`，原模型适配文件 LF SHA-256 为 `31a02af9500231d6e1cc685c2b37a8a074f7ff0cd4dd5867ef776fb4f2f8b733`。
 
 ## 范围
 

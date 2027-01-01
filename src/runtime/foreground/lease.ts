@@ -1,4 +1,6 @@
-import type { Discovery, Repair } from "./verification.ts";
+import { randomBytes } from "node:crypto";
+import type { Discovery, Repair, RepairReads } from "./verification.ts";
+import type { CommandInput } from "./shell.ts";
 import type { DatabaseSync } from "node:sqlite";
 import type { Identity } from "../../governance/project-disclosure.ts";
 import { selectChoice } from "../../governance/continuity.ts";
@@ -7,9 +9,11 @@ import { localAccount } from "./shell.ts";
 
 type Lease = Identity & {
   session:string; chatKey:string; submissionId?:number; parent:string; until:number;
+  deadline:number; owner:{proof:string;answer?:string;waiting:boolean;completed?:boolean};
   round?:{request:string;success:string[]}; halted?:boolean;
   lastCommand?:{status:string;cleanup?:string;code?:number;passed?:number;failed?:number;elapsedMs?:number;projection?:string;operation?:string};
-  repairs:Map<string,Repair>;
+  repairs:Map<string,Repair & {ref:string;input:CommandInput}>;
+  reads:RepairReads;
   discovery:Discovery;
   observedFailures:Set<string>;
   checkEffects?:boolean;
@@ -38,11 +42,36 @@ export function authorizeOnce(db:DatabaseSync,id:Identity,session:string) {
   pending.set(db,sessions);
 }
 
-export function pulse(db:DatabaseSync,id:Identity,session:string) {
-  const lease = currentLocalSubmission(db,id);
-  if (!lease || lease.session!==session) return false;
-  lease.until = Date.now()+15000;
-  return true;
+// One document and one submission own a live lease. The proof and the rolling
+// challenge never enter durable state, command payloads or URLs.
+export function pagePresence(db:DatabaseSync,id:Identity,session:string,chatKey:string,proof:string,
+  answer:unknown,close:boolean) {
+  const lease=currentLocalSubmission(db,id);
+  const owner=lease?.owner;
+  if (!lease || !owner || lease.session!==session || lease.chatKey!==chatKey || owner.proof!==proof) return;
+  const stop=()=>{
+    if (active.get(db)?.get(id.conversationId)===lease) active.get(db)?.delete(id.conversationId);
+  };
+  if (close) {stop();return}
+  if (owner.waiting || owner.answer!==answer) return;
+  const ended=()=>db.prepare(`SELECT 1 FROM conversation_runs r
+    WHERE runtime_epoch=? AND conversation_id=? AND principal_id=? AND ended_at IS NOT NULL
+    AND EXISTS (SELECT 1 FROM json_each(r.summary_json,'$.inputs') WHERE type='integer' AND value=?)`)
+    .get(id.runtimeEpoch,id.conversationId,id.principalId,lease.submissionId!);
+  if (ended()) {owner.completed=true;return}
+  owner.waiting=true;
+  lease.until=Date.now()+15000;
+  lease.deadline=performance.now()+15000;
+  return {
+    stop,
+    next(){
+      if (currentLocalSubmission(db,id)!==lease) {stop();return}
+      if (ended()) {owner.completed=true;return}
+      owner.waiting=false;
+      owner.answer=randomBytes(32).toString("hex");
+      return owner.answer;
+    }
+  };
 }
 
 export const localNames = ["read","edit","write","shell"] as const;
@@ -58,8 +87,9 @@ export function localDirectory(db:DatabaseSync, epoch:string, conversation:strin
 }
 
 // Preparation must not grant tools, replace an active lease, or consume one-shot approval.
-export function prepareLocalSubmission(db:DatabaseSync,id:Identity,session:string,chatKey:string,parent:string) {
-  const lease:Lease = {...id,repairs:new Map(),discovery:new Map(),observedFailures:new Set(),session,chatKey,parent,until:Date.now()+15000,created:new Map(),pages:new Map(),installed:new Map()};
+export function prepareLocalSubmission(db:DatabaseSync,id:Identity,session:string,chatKey:string,parent:string,pageProof?:string) {
+  if (!pageProof || !/^[0-9a-f]{64}$/.test(pageProof)) return;
+  const lease:Lease = {...id,repairs:new Map(),reads:{files:new Map(),sequence:0},discovery:new Map(),observedFailures:new Set(),session,chatKey,parent,owner:{proof:pageProof,waiting:false},deadline:performance.now()+15000,until:Date.now()+15000,created:new Map(),pages:new Map(),installed:new Map()};
   const valid = () => {
     const choice = validChoice(db,id,lease);
     return choice && (choice.remember || pending.get(db)?.get(parent)===session);
@@ -93,13 +123,23 @@ export class LocalAdmissionDenied extends Error {}
 
 export function currentLocalSubmission(db:DatabaseSync,id:Identity) {
   const lease = active.get(db)?.get(id.conversationId);
-  return lease && validChoice(db,id,lease) ? lease : undefined;
+  return lease && !lease.owner?.completed && validChoice(db,id,lease) ? lease : undefined;
+}
+
+// Receipt reads do not confer execution authority or extend the lease.
+export function observeLocalCommand(db:DatabaseSync,id:Identity,session:string) {
+  const lease=active.get(db)?.get(id.conversationId);
+  if (lease?.session===session && validChoice(db,id,lease)) return lease.lastCommand;
 }
 
 function validChoice(db:DatabaseSync,id:Identity,lease:Lease) {
   const now = Date.now();
+  if (lease.until<=now || lease.deadline<=performance.now()) {
+    if (active.get(db)?.get(id.conversationId)===lease) active.get(db)?.delete(id.conversationId);
+    return;
+  }
   if (!localScope(db,id.scopeId) || lease.runtimeEpoch!==id.runtimeEpoch || lease.scopeId!==id.scopeId ||
-      lease.principalId!==id.principalId || lease.until<=now ||
+      lease.principalId!==id.principalId ||
       !db.prepare("SELECT 1 FROM sessions WHERE token_digest=? AND principal_id=? AND revoked_at IS NULL AND expires_at>?")
         .get(lease.session,id.principalId,now)) return;
   const source = managedRecord(db,id.runtimeEpoch,id.conversationId);

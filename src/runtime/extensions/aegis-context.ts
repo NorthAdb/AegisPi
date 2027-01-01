@@ -1,3 +1,4 @@
+import { sampleTask } from "../foreground/task-review.ts";
 import { WatchdogDoc } from "../watchdog.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { hasProductionConversation } from "../../governance/conversation-authority.ts";
@@ -39,7 +40,7 @@ import {
 } from "../../governance/runs.ts";
 
 export const AEGIS_CONTEXT_EXTENSION_NAME = "aegis-context";
-export const MODEL_PROBE_SCOPE_PREFIX = "scope:model-test:";
+import { MODEL_PROBE_SCOPE_PREFIX } from "../../governance/conversation-authority.ts";
 
 export interface AegisContextExtensionOptions {
   govDb: DatabaseSync;
@@ -59,13 +60,14 @@ export interface AegisContextExtensionOptions {
   resolveSkillLockKey?: (conversationId: string) => string;
   workspacePolicyEnabled?: boolean | (() => boolean);
   workspaceVaultEnabled?: () => boolean;
+  reviewSecrets?:()=>string[];
   onRunFinished?: (conversationId: string, run: RunSummary) => void;
   now?: () => number;
 }
 
 export function createAegisContextExtension(options: AegisContextExtensionOptions): Extension {
   const nowFn = options.now ?? (() => Date.now());
-  const trackRun = (conversationId: string, run: Pick<LiveRun, "first" | "taskId">): string | undefined => {
+  const trackRun = (conversationId: string, run: Pick<LiveRun, "first" | "taskId"> & Partial<Pick<LiveRun,"inputs">>): string | undefined => {
     if (run.first === undefined) return undefined;
     const runtimeEpoch = options.getRuntimeEpoch();
     const { principalId, scopeId } = options.resolveConversationAuth(conversationId);
@@ -73,12 +75,14 @@ export function createAegisContextExtension(options: AegisContextExtensionOption
     const parentRun = getWorkerConversationRun(options.govDb, runtimeEpoch, conversationId);
     const runId = parentRun ?? conversationRunId(runtimeEpoch, conversationId, Number(run.first));
     if (!parentRun) {
+      if (run.inputs?.length===1 && options.reviewSecrets) sampleTask(options.govDb,{principalId,scopeId,runtimeEpoch,conversationId},Number(run.first),options.reviewSecrets);
       const trigger = options.govDb.prepare(
         `SELECT t.routine_id, t.trigger_id FROM routine_triggers t JOIN chat_commands c ON c.chat_key = t.correlation_key
           WHERE c.runtime_epoch = ? AND c.conversation_id = ? LIMIT 1`,
       ).get(runtimeEpoch, conversationId) as { routine_id: string; trigger_id: string } | undefined;
       startOrUpdateConversationRun(options.govDb, {
         runId, runtimeEpoch, conversationId, principalId, scopeId, firstEntryId: Number(run.first),
+        submissionIds: run.inputs?.map(Number),
         piGenerationTaskId: String(run.taskId), routineId: trigger?.routine_id, triggerId: trigger?.trigger_id, now: nowFn(),
       });
     }
@@ -248,6 +252,8 @@ export function createAegisContextExtension(options: AegisContextExtensionOption
             })),
             now: nowFn(),
           });
+          if (options.reviewSecrets) sampleTask(options.govDb,{...options.resolveConversationAuth(convId),runtimeEpoch,
+            conversationId:convId},Number(run.first),options.reviewSecrets,true);
           options.onRunFinished?.(convId, run);
           return undefined;
         },

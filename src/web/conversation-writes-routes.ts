@@ -1,4 +1,8 @@
+import {taskReview} from "../runtime/foreground/task-review.ts";
+import { setTimeout as delay } from "node:timers/promises";
+import { pagePresence } from "../runtime/foreground/lease.ts";
 import { directConsole } from "./local-request.ts";
+import { readTaskFacts } from "../governance/task-facts.ts";
 import { directoryPin, managedRecord } from "../governance/managed-directory.ts";
 import { writeAuditEvent } from "../governance/db.ts";
 import { analysisOnly, restrictToAnalysis, setWorkspacePaused, workspacePaused } from "../governance/conversation-workspace.ts";
@@ -103,6 +107,61 @@ export function registerConversationWrites(app: WebApp, services: Pick<RouteServ
     });
   });
 
+  // Keys are never carried in a URL. This is deliberately separate from
+  // admission/reconciliation, both of which can change durable state.
+  app.post("/api/conversations/:id/facts",bodyLimit({maxSize:2048}),async c=>{
+    c.header("cache-control","no-store");
+    const body=await c.req.json().catch(()=>null);
+    const principalId=c.get("authSession").principalId;
+    const conversationId=c.req.param("id");
+    const {govDb:db,runtimeEpoch}=config.host;
+    if (!body || typeof body.chatKey!=="string" || !body.chatKey.trim() ||
+        (body.files!==undefined && body.files!==true) || Object.keys(body).some(key=>!["runtimeEpoch","chatKey","files"].includes(key))) return c.json({ok:false},400);
+    if (runtimeEpoch!==body.runtimeEpoch) return c.json({ok:false},403);
+    try {
+      if (!verifyActiveEpochConversationAccess(conversationId,principalId)) return c.json({ok:false},403);
+      const scope=db.prepare("SELECT scope_id FROM conversation_scopes WHERE principal_id=? AND runtime_epoch=? AND conversation_id=?")
+        .get(principalId,runtimeEpoch,conversationId);
+      if (!scope) return c.json({ok:false},403);
+      const facts=readTaskFacts(db,{principalId,runtimeEpoch,conversationId,scopeId:String(scope.scope_id)},body.chatKey.trim());
+      if (!facts) return c.json({ok:false},403);
+      const files=body.files===true && facts.run && facts.run.inputs===1 && directConsole(config,c.env,c.req.raw) &&
+        principalId===(config.host.config.defaultPrincipalId ?? "owner") ?
+        taskReview(db,{runtimeEpoch,conversationId,principalId,scopeId:String(scope.scope_id)},
+          [...config.host.config.vault.registeredSecretMarkersForAudit(),...(config.host.config.consoleCredentials?.values() ?? [])],body.chatKey.trim()) : undefined;
+      return c.json({ok:true,runtimeEpoch,conversationId,...facts,files});
+    } catch { return c.json({ok:false,code:"facts_unavailable"},503); }
+  });
+
+  app.post("/api/conversations/:id/presence",bodyLimit({maxSize:2048}),async c=>{
+    c.header("cache-control","no-store");
+    const session=c.get("authSession");
+    const {govDb:db,runtimeEpoch}=config.host;
+    const {principalId,tokenDigest}=session;
+    const conversationId=c.req.param("id");
+    const body=await c.req.json().catch(()=>null);
+    if (!directConsole(config,c.env,c.req.raw) || body?.runtimeEpoch!==runtimeEpoch ||
+        typeof body.proof!=="string" || typeof body.chatKey!=="string" ||
+        !verifyActiveEpochConversationAccess(conversationId,principalId)) return c.json({ok:false},403);
+    const scope=db.prepare("SELECT scope_id FROM conversation_scopes WHERE principal_id=? AND runtime_epoch=? AND conversation_id=?")
+      .get(principalId,runtimeEpoch,conversationId);
+    if (!scope) return c.json({ok:false},403);
+    const pulse=pagePresence(db,{principalId,runtimeEpoch,conversationId,scopeId:String(scope.scope_id)},
+      tokenDigest,body.chatKey,body.proof,body.answer,body.close===true);
+    if (!pulse) return c.json({ok:false});
+    const {signal}=c.req.raw;
+    try {
+      // Wait on the host so a throttled hidden document needs no local timer.
+      await delay(2500,undefined,{signal});
+      const challenge=pulse.next();
+      if (!challenge) return c.json({ok:false});
+      return c.json({ok:true,challenge});
+    } catch {
+      pulse.stop();
+      return c.json({ok:false});
+    }
+  });
+
   // V04: Idempotent cross-DB chat admission requiring explicit runtimeEpoch and chatKey
   app.post("/api/conversations/:id/chat", async (c) => {
     if (!config.host.isAcceptingCommands) {
@@ -169,7 +228,10 @@ export function registerConversationWrites(app: WebApp, services: Pick<RouteServ
 
     if (body.runtimeEpoch.trim() === config.host.runtimeEpoch &&
         !verifyActiveEpochConversationAccess(convIdStr,session.principalId)) return c.json({error:"forbidden"},403);
+    const pageProof=c.req.header("x-aegis-page");
+    if (pageProof!==undefined && !/^[a-f0-9]{64}$/.test(pageProof)) return c.json({ok:false},400);
     const res = await config.host.submitChatCommand({
+      pageProof,
       principalId: session.principalId,
       runtimeEpoch: body.runtimeEpoch.trim(),
       conversationId: convIdStr,
@@ -184,6 +246,10 @@ export function registerConversationWrites(app: WebApp, services: Pick<RouteServ
     });
 
     if (res.ok && !res.idempotentReplay) {
+      if (pageProof && directConsole(config,c.env,c.req.raw)) {
+        const record=managedRecord(config.host.govDb,config.host.runtimeEpoch,convIdStr);
+        if (record && directoryPin(record).local) c.header("x-aegis-presence","1");
+      }
       await projectionHub.notifyConversationChanged({
         runtimeEpoch: config.host.runtimeEpoch,
         conversationId: convIdStr,
@@ -261,8 +327,10 @@ export function registerConversationWrites(app: WebApp, services: Pick<RouteServ
       if (typeof body.paused !== "boolean") return c.json({ ok: false }, 400);
       setWorkspacePaused(host.govDb, owner, body.paused);
     }
-    return c.json({ ok: true, paused: workspacePaused(host.govDb, owner), analysis:analysisOnly(host.govDb,owner),
-      canRead:host.canUseTool(owner.conversationId,"managed_read") || host.canUseTool(owner.conversationId,"workspace_read_file") });
+    const source=managedRecord(host.govDb,owner.runtimeEpoch,owner.conversationId);
+    const trusted=!!source && !!directoryPin(source).local;
+    return c.json({ ok: true, trusted, paused: workspacePaused(host.govDb, owner), analysis:analysisOnly(host.govDb,owner),
+      canRead:trusted ? host.canUseTool(owner.conversationId,"read") : host.canUseTool(owner.conversationId,"managed_read") || host.canUseTool(owner.conversationId,"workspace_read_file") });
   });
 
   app.patch("/api/conversations/:id/thinking-level", bodyLimit({ maxSize: 1024 }), async (c) => {

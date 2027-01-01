@@ -10,6 +10,7 @@ import { listOperatorModelCatalog, resolveOperatorModel } from "../../src/runtim
 import { killProcessForce } from "../fakes/platform-helpers.ts";
 import { rmDirWithRetry } from "../support/cli-helpers.ts";
 import { eventually } from "../fakes/cognitive-fixture.ts";
+import { pageHeaders } from "../../evals/v5-m6/prepare.ts";
 
 const catalog = listOperatorModelCatalog();
 for (const id of ["deepseek", "openai", "anthropic", "google", "mistral"]) {
@@ -74,8 +75,8 @@ try {
   const origin = await eventually(() => Promise.resolve(/"baseUrl":"(http:\/\/127\.0\.0\.1:\d+)"/u.exec(stdout)?.[1]), 20_000)
     .catch(() => { throw new Error("Host startup failed: " + stderr.replaceAll(root, "<fixture>")); });
   let cookie = "";
-  const call = (url: string, method = "GET", body?: unknown) => fetch(origin + url, {
-    method, headers: { origin, cookie: cookie || "", ...(body !== undefined ? { "content-type": "application/json" } : {}) },
+  const call = (url: string, method = "GET", body?: unknown, headers: Record<string,string> = {}) => fetch(origin + url, {
+    method, headers: { origin, cookie: cookie || "", ...headers, ...(body !== undefined ? { "content-type": "application/json" } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const auth = await call("/api/auth/login", "POST", { token });
@@ -203,7 +204,11 @@ try {
       fingerprint: directory.fingerprint, read: true, disclose: true, acceptAccountRisk: true } });
     const localRoute = "conversations/" + local.conversationId;
     const before = observed.length;
-    await post(localRoute + "/chat", { runtimeEpoch, chatKey: "local-after-switch", content: "Synthetic local turn" });
+    const endpoint = "/api/" + localRoute + "/chat";
+    const turn = { runtimeEpoch, chatKey: "local-after-switch", content: "Synthetic local turn" };
+    assert.equal((await call(endpoint, "POST", turn)).status, 409);
+    assert.equal(observed.length, before);
+    assert.equal((await call(endpoint, "POST", turn, pageHeaders())).status, 200);
     await eventually(async () => observed.length > before && !(await (await call("/api/" + localRoute + "/snapshot")).json()).foreground?.running);
     assert.deepEqual(observed.slice(before), [{ key: "none", cap: 4096 }]);
   } finally { await rmDirWithRetry(work); }

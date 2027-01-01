@@ -233,6 +233,7 @@ export interface ChatMessage {
   stopped?: boolean;
   stopCode?: string;
   truncated?: boolean;
+  continuation?: boolean;
   timestamp?: number;
   durationMs?: number;
   toolResult?: { callId: string; name: string; failed: boolean };
@@ -426,6 +427,8 @@ export interface OperatorPreferences {
   routerMaxTokens: number;
   workerMaxTokens: number;
   gmailMailbox: string | null;
+  retryUnsent?: boolean;
+  continueText?: boolean;
   githubWritesEnabled: boolean;
 }
 
@@ -886,6 +889,17 @@ export const cognitiveApi = {
     "/api/v3/wiki/file?path=" + encodeURIComponent(path)),
 };
 
+export function chatAdmission({status,data}:Awaited<ReturnType<typeof api.sendChat>>,
+  chatKey:string, conversation:string, epoch:string) {
+  if (status === 202 || status >= 500 || data?.code === "pending_reconcile" ||
+      data?.code === "local_admission_unconfirmed") return "pending";
+  if (status === 200 && data?.ok === true && data.status === "ADMITTED" &&
+      data.chatKey === chatKey && data.conversationId === conversation && data.runtimeEpoch === epoch &&
+      (data.code === "admitted" || data.code === "idempotent_replay")) return "admitted";
+  return status >= 400 && data?.ok === false && data.status === "FAILED" &&
+    data.code !== "chat_key_conflict" ? "failed" : "pending";
+}
+
 export const api = {
   me: () =>
     reqJson<{ ok: boolean; principalId?: string; activeRuntimeEpoch?: string; mobileHttpsEnabled?: boolean; canManageSettings?: boolean; canManageWorkspace?: boolean }>(
@@ -939,16 +953,18 @@ export const api = {
       { method: "PATCH", body: JSON.stringify({ runtimeEpoch, thinkingLevel }) },
     ),
   sendChat: (conversationId: string, params: { managedFile?:{path:string;version:string}; content: string; chatKey: string; runtimeEpoch: string; whenBusy?: "followUp" | "steer";
-    attachmentIds?: string[]; authorizeAttachments?: boolean; attachmentDestination?: string }) =>
+    attachmentIds?: string[]; authorizeAttachments?: boolean; attachmentDestination?: string }, pageProof?:string) =>
     reqJson<{
       ok: boolean;
       code?: string;
       status?: string;
       uiStatusLabel?: string;
       chatKey?: string;
+      conversationId?: string;
+      runtimeEpoch?: string;
       message?: string;
     }>(`/api/conversations/${encodeURIComponent(conversationId)}/chat`, {
-      method: "POST",
+      method: "POST",headers:pageProof ? {"x-aegis-page":pageProof} : {},
       body: JSON.stringify(params),
     }),
   uploadChatAttachment: (conversationId: string, runtimeEpoch: string, file: File) =>
@@ -1030,7 +1046,7 @@ export const api = {
     ),
   getConnectorsStatus: () => reqJson<{ ok: boolean; status: ConnectorsStatus }>("/api/connectors/status"),
   workspaceAccess: (id: string, runtimeEpoch: string, paused?: boolean, analysis?: true) =>
-    reqJson<{ ok: boolean; paused: boolean; analysis:boolean; canRead:boolean }>("/api/conversations/" + encodeURIComponent(id) + "/workspace-access",
+    reqJson<{ ok: boolean; paused: boolean; analysis:boolean; trusted:boolean; canRead:boolean }>("/api/conversations/" + encodeURIComponent(id) + "/workspace-access",
       { method: "POST", body: JSON.stringify({ runtimeEpoch, paused, analysis }) }),
   getWorkspaceDisclosure: (slotName: DisclosureSlot = "router", purpose: DisclosurePurpose = "conversation") =>
     reqJson<WorkspaceDisclosure>("/api/operator-settings/workspace-disclosure?" + new URLSearchParams({ slotName, purpose })),
@@ -1212,6 +1228,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify(params),
     }),
+  cancelTodoDraft: (draft: RoutineDraftView) =>
+    reqJson<{ok:boolean}>(`/api/routine-drafts/${encodeURIComponent(draft.draftId)}/cancel-todo`, {
+      method: "POST",
+      body: JSON.stringify({expectedVersion:draft.version, expectedPreviewHash:draft.previewHash}),
+    }),
   confirmRoutineDraft: (
     draftId: string,
     params: { expectedVersion: number; expectedPreviewHash?: string; confirmIdempotencyKey?: string; rememberRule?: boolean },
@@ -1287,7 +1308,7 @@ export const api = {
     );
   },
   getPersona: () => reqJson<PersonaResponse>("/api/persona"),
-  savePersona: (params: { contentText: string; authorizeDestination?: boolean }) =>
+  savePersona: (params: { expectedVersion?:number; contentText: string; authorizeDestination?: boolean }) =>
     reqJson<PersonaResponse & { error?: string }>("/api/persona", {
       method: "PUT",
       body: JSON.stringify(params),
