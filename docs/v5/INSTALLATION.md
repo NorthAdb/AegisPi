@@ -1,13 +1,13 @@
 # AegisPi v5.1.0 安装、登录与恢复
 
-[发行候选说明](CHANGELOG.md) · [试用示例](../v5.1/PREVIEW.md) · [验收边界](../v5.1/RESULTS.md#delivery) · [v5.0.0 原版指南](https://github.com/NorthAdb/AegisPi/blob/v5.0.0/docs/planning/V5-INSTALLATION.md)
+[发行说明](CHANGELOG.md) · [试用示例](../v5.1/PREVIEW.md) · [验收边界](../v5.1/RESULTS.md#delivery) · [v5.0.0 原版指南](https://github.com/NorthAdb/AegisPi/blob/v5.0.0/docs/planning/V5-INSTALLATION.md)
 
 | 你的目标 | 使用哪个目录 |
 |---|---|
 | 第一次试用 v5.1.0 | [初始化](#新建实例)独立的新目录。不要复制旧库、配置或凭据 |
 | 重开现有实例 | 用原程序、原构建和原目录[正常启动](#console)。不要重复初始化 |
 | 检查配对备份 | 使用相同构建，停机后还原到独立空目录。[还原件只供离线核对](#普通重启和恢复)，不能为它创建日常入口或恢复调度 |
-| 回到旧版 | 先核对候选的未决操作与费用，关闭专用浏览器并停止候选宿主。用旧程序打开其原实例，避免两个实例操作同一批资料 |
+| 回到旧版 | 先核对新版实例的未决操作与费用，关闭专用浏览器并停止新版宿主。用旧程序打开其原实例，避免两个实例操作同一批资料 |
 
 [构建身份](../../src/governance/generation.ts)包含 `src`、`web/src`、两套包清单和锁文件。版本号相同也可能属于不同构建。迁移与模型边界见 [ADR-0032](../adr/0032-v5-product-retirement.md)、[0033](../adr/0033-v5-fresh-install.md)、[0034](../adr/0034-v5-model-retirement.md)。
 

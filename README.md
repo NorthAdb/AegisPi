@@ -2,7 +2,7 @@
 
 **在自己电脑上运行的 AI 工作台**，用来接续学习、整理资料和修改代码。每个项目都可以保留进度、来源和操作回执。需要执行命令时，由你决定模型能看哪些内容、能用哪些工具。
 
-**v5.1.0 发行候选，尚未发布** · [发行说明](docs/v5/CHANGELOG.md) · [试用示例](docs/v5.1/PREVIEW.md) · [快速启动](#双端快速启动) · [验证记录](docs/v5.1/RESULTS.md#delivery) · [已发行的 v5.0.0](https://github.com/NorthAdb/AegisPi/tree/v5.0.0)
+**[AegisPi v5.1.0](https://github.com/NorthAdb/AegisPi/releases/tag/v5.1.0)** · [发行说明](docs/v5/CHANGELOG.md) · [试用示例](docs/v5.1/PREVIEW.md) · [快速启动](#双端快速启动) · [验证记录](docs/v5.1/RESULTS.md#delivery) · [已发行的 v5.0.0](https://github.com/NorthAdb/AegisPi/tree/v5.0.0)
 
 ## 这次提交会带上哪一处改动？
 
@@ -41,7 +41,7 @@
 
 ## 双端快速启动
 
-请从可信的候选检出根目录运行。当前候选见 [PR #13](https://github.com/NorthAdb/AegisPi/pull/13)。只使用新目录，保留原程序和原数据。**不支持原地升级**。不要沿用旧的 `.env`、凭据或实例目录。
+请检出 [v5.1.0](https://github.com/NorthAdb/AegisPi/tree/v5.1.0)，在仓库根目录运行以下命令。只使用新目录，保留原程序和原数据。**不支持原地升级**。不要沿用旧的 `.env`、凭据或实例目录。
 
 核对 Node.js `22.23.5`、内置 SQLite `3.54.1`、npm `10.9.9`。安装两套锁定依赖，由宿主提供构建后的静态页面。演示时不要启动 Vite 开发服务器。[四项依赖风险仍保留](docs/v5.1/RESULTS.md#delivery-deps)。
 
